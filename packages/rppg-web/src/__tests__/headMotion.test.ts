@@ -1,4 +1,4 @@
-import { PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules } from "../pulseCheck";
+import { PulseCheck, PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules } from "../pulseCheck";
 import { HEAD_MIN_SIZE, HEAD_MIN_SNR_DB, type HeadRow, headKeepsTime } from "../headMotion";
 
 // Rule headMotion: a rate the head keeps time with (a nod, a walk's steps, or a stride's sway at half the rate) is not a pulse.
@@ -41,5 +41,48 @@ describe("rule headMotion", () => {
 	it("a head bobbing at another rate does not take a pulse away", () => {
 		const bob = rows((a) => (a === "y" ? 2.0 : 0), 20);
 		expect(headKeepsTime(bob, end, 72)).toBe(false);
+	});
+	it("a small steady nod at the rate keeps time with it even when the head's spread is under the moving bar", async () => {
+		const { headMoving, HEAD_STILL_NOD_SIZE } = await import("../headMotion");
+		expect(HEAD_STILL_NOD_SIZE).toBe(0.01);
+		// the packed release check's nod: 3 px up and down on a 200 px face (1.5%), once a second
+		const nod = rows((a) => (a === "y" ? 1.0 : 0), 3);
+		expect(headMoving(nod, end)).toBe(false);
+		expect(headKeepsTime(nod, end, 60)).toBe(true);
+		expect(headKeepsTime(nod, end, 72)).toBe(false);
+	});
+	// The release check's scene (scripts/verify-test-release.mjs check 6): no pulse, the face's shading and the head
+	// nodding together at 60 a minute, 3 px on a 190 px face. Red from test.55 (deletion pass 3) to the test.68 candidate.
+	const scene = (o: { nod?: number; pulse?: number; rules?: Record<string, boolean> }) => {
+		let s = 7;
+		const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5;
+		const c = new PulseCheck({ rules: o.rules ?? {} });
+		const shown: number[] = [];
+		for (let i = 0; i <= 60 * 30; i++) {
+			const t = (i * 1000) / 30;
+			const w = (bpm?: number) => (bpm ? Math.sin((2 * Math.PI * bpm * t) / 60000) : 0);
+			const n = w(o.nod);
+			const q = 0.01 * w(o.pulse) + (o.nod ? 0.008 * n : 0);
+			const reg = () => ({ r: 0.59 * (1 - 0.3 * q) + 0.0008 * rnd(), g: 0.47 * (1 - q) + 0.0008 * rnd(), b: 0.39 * (1 - 0.6 * q) + 0.0008 * rnd() });
+			const wall = { r: 0.5 + 0.0008 * rnd(), g: 0.5 + 0.0008 * rnd(), b: 0.5 + 0.0008 * rnd() };
+			const head = { x: 320 + 0.6 * n + 0.05 * rnd(), y: 240 + 3 * n + 0.05 * rnd(), faceWidth: 190 };
+			c.push(t, [reg(), reg(), reg()], wall, undefined, head);
+			if (i % 30 === 0 && i > 0) {
+				const st = c.getState();
+				if (st.verdict === "measured" && st.bpm != null) shown.push(st.bpm);
+			}
+		}
+		return shown;
+	};
+	it("a nod with no pulse shows nothing; with headMotion off it shows its 60 (the scene tests the rule)", () => {
+		expect(scene({ nod: 60 })).toEqual([]);
+		const off = scene({ nod: 60, rules: { headMotion: false } });
+		expect(off.length).toBeGreaterThanOrEqual(20);
+		expect(off.every((b) => Math.abs(b - 60) <= 2)).toBe(true);
+	});
+	it("a pulse at 70 under a nod at 90 still shows 70", () => {
+		const shown = scene({ pulse: 70, nod: 90 });
+		expect(shown.length).toBeGreaterThanOrEqual(20);
+		expect(shown.every((b) => Math.abs(b - 70) <= 2)).toBe(true);
 	});
 });
