@@ -1,3 +1,4 @@
+import { eyeOpening } from "./eyeOpening";
 import { FOREHEAD_POOL_SIZE, facePatchesFromFrame, foreheadPoolFromFrame } from "./facePatches";
 import { ForeheadPool } from "./foreheadPool";
 import { type FaceLight, LIGHT_START, type LightLevel, type LightState, centreLightFromFrame, faceLightFromFrame, lightAfter } from "./lightLevel";
@@ -48,6 +49,8 @@ import {
 export type LastBlendshapes = {
 	blendshapes: FrameBlendshape[];
 	atMs: number;
+	/** Record-only: [left, right] eye opening by the face mesh in the head's own frame (eyeOpening), null without a mesh. */
+	eyeOpen?: [number, number] | null;
 };
 
 export type LastFaceBox = {
@@ -493,6 +496,7 @@ export class DemoRunner {
 			this.lastBlendshapes = {
 				blendshapes: frame.blendshapes,
 				atMs: frame.timestampMs ?? Date.now(),
+				eyeOpen: eyeOpening(frame.landmarks, frame.width, frame.height),
 			};
 		}
 		// The box below the chin, for breathing from chest motion (opt-in): every analysed frame,

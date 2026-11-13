@@ -13,6 +13,8 @@ import { type RoiGeometryProfile } from "./roiProfile.js";
 export type LastBlendshapes = {
     blendshapes: FrameBlendshape[];
     atMs: number;
+    /** Record-only: [left, right] eye opening by the face mesh in the head's own frame (eyeOpening), null without a mesh. */
+    eyeOpen?: [number, number] | null;
 };
 export type LastFaceBox = {
     /** Normalized (0..1) head box — the mesh bounds padded out to the head. */

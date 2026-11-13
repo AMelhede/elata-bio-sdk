@@ -8,6 +8,7 @@ export type { Backend, Metrics, BpmEvidence, BpmEvidenceSource, BpmResolutionRes
 export { BpmBayesTracker, DEFAULT_BPM_TRACKER_CONFIG_V1, parseBpmTrackerConfigV1, } from "./bpmBayesTracker.js";
 export type { BpmTrackerConfigV1, BpmEvidenceQuality, BpmEvidenceQualityProvider, BpmBayesSnapshot, EstimatorMeasurement, TrackerReferenceOrigin, TrackerReferenceState, TrackerEstimate, TrackerContext, TrackerSource, HarmonicMode, } from "./bpmBayesTracker.js";
 export { DemoRunner } from "./demoRunner.js";
+export { EYE_MESH, eyeOpening } from "./eyeOpening.js";
 export type { DemoRunnerOptions, DemoRunnerDiagnostics, DemoRunnerDropReason, } from "./demoRunner.js";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
 export { ANALYSIS_RATE_FLOOR_FPS, FACE_HOLD_KEEP_SHIFT, FACE_HOLD_MAX_MS, FINDER_COST_RUNS, landmarkShift, MediaPipeFaceFrameSource, type RateFloorRecord, } from "./mediaPipeFaceFrameSource.js";
@@ -77,7 +78,7 @@ export { RppgSessionRecorder } from "./rppgSessionRecorder.js";
 export type { RppgRecorderOptions, RecordMetricsContext, } from "./rppgSessionRecorder.js";
 export { aggregateComparisons, maeOf, summarizeReplaySession, } from "./replayBenchmark.js";
 export type { AbsErrorAccumulator, CorpusComparison, SessionComparison, } from "./replayBenchmark.js";
-export { PulseCheck, type PulseCheckState, type PulseCheckResume, type PulseCheckRules, type ResolvedPulseCheckRules, PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules, shownPulseBpm, pulseCheckCause, pulseCheckColourDamaged, BlinkDetector, BLINK_RISE, BLINK_BASE_MS, BLINK_MAX_MS, eyeBlink, type PulseCheckCause, streakNeeded, countingStreak, pulseProgress, steadyLightAllows, STEADY_LIGHT_MAX_STEPS, BUILDING_MIN_SNR_DB, COHERENT_BUILDING_STREAK, SHORT_BUILDING_STREAK, buildingStreak, relockVerdict, RELOCK_MS, RELOCK_STREAK, RELOCK_MIN_SNR_DB, HEAD_LANDMARKS, headCentre, type HeadPosition, type HeadRow, } from "./pulseCheck.js";
+export { PulseCheck, type PulseCheckState, type PulseCheckResume, type PulseCheckRules, type ResolvedPulseCheckRules, PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules, shownPulseBpm, pulseCheckCause, pulseCheckColourDamaged, BlinkDetector, BLINK_RISE, BLINK_BASE_MS, BLINK_SMALL_FLOOR, BLINK_SMALL_K, BLINK_SMALL_POWER, BLINK_SMALL_WINDOW_MS, eyeBlink, type PulseCheckCause, streakNeeded, countingStreak, pulseProgress, steadyLightAllows, STEADY_LIGHT_MAX_STEPS, BUILDING_MIN_SNR_DB, COHERENT_BUILDING_STREAK, SHORT_BUILDING_STREAK, buildingStreak, relockVerdict, RELOCK_MS, RELOCK_STREAK, RELOCK_MIN_SNR_DB, HEAD_LANDMARKS, headCentre, type HeadPosition, type HeadRow, } from "./pulseCheck.js";
 export { PassiveReader, type PassiveOptions, type PassiveReading, PASSIVE_DEFAULTS, PASSIVE_EVERY_S, PASSIVE_HALF_AGREE_BPM, PASSIVE_MIN_SNR_DB, PASSIVE_RECENT_AGREE_BPM, PASSIVE_RECENT_S, PASSIVE_RESET_GAP_MS, PASSIVE_WINDOW_S, rawRoiSampleOf, } from "./passiveReader.js";
 export { PulseDisplay, type PulseDisplayView, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_HYST_HOLD_MS, PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_LIVE_MS, PULSE_DISPLAY_RECENT_MS, PULSE_DISPLAY_RECOMMENDED, PULSE_DISPLAY_SHOW_EVERY_MS, } from "./pulseDisplay.js";
 export { SlowSwitch, type SlowSwitchRecord, SLOW_SWITCH_AFTER_S, SLOW_SWITCH_FPS, SLOW_SWITCH_RULES, SLOW_SWITCH_WINDOW_S, SLOW_SWITCH_WARMUP_MS, } from "./slowSwitch.js";
@@ -89,7 +90,7 @@ export { ForeheadPool, FOREHEAD_TAU_SKIN, FOREHEAD_TAU_SWING, FOREHEAD_PRUNE } f
 export { foreheadPoolFromFrame, FOREHEAD_POOL_SIZE } from "./facePatches.js";
 export { CENTRE_BOX, type FaceLight, LIGHT_CLIP_MAX, LIGHT_LATCH_MS, LIGHT_START, type LightLevel, type LightState, RED_CLIP_LEVEL, centreLightFromFrame, faceLightFromFrame, lightAfter, lumaOfRgb, } from "./lightLevel.js";
 export { LAST_RATE_KEY, LAST_RATE_MAX_AGE_MS, type LastRateStore, type LastReading, PERSONAL_RATE_MAX_AGE_MS, PERSONAL_RATE_HALF_LIFE_DAYS, PERSONAL_RATE_SESSIONS, readLastReading, readPersonalPrior, readPersonalRate, writeLastReading, } from "./lastRate.js";
-export { ADVICE_HOLD_MS, ADVICE_TEXT, type Advice, adviceFor, type CoachInput, cameraStarved, type GuideCause, needsYou, PulseGuide, shownAfter, } from "./pulseGuide.js";
+export { ADVICE_HOLD_MS, ADVICE_TEXT, type Advice, adviceFor, BLINK_ASK_S, type CoachInput, cameraStarved, type GuideCause, needsYou, PulseGuide, shownAfter, } from "./pulseGuide.js";
 export * from "./camera.js";
 export { BACKGROUND_HOLD_MS, BACKGROUND_MAX_BURST_MS, BackgroundDuty, type BackgroundBurst, type BackgroundDutyOptions, type BackgroundFrameFeed, type BackgroundReadingMark, createBackgroundFrameFeed, } from "./backgroundFrames.js";
 //# sourceMappingURL=index.d.ts.map

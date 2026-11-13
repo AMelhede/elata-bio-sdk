@@ -1,3 +1,4 @@
+import { eyeOpening } from "./eyeOpening.js";
 import { FOREHEAD_POOL_SIZE, facePatchesFromFrame, foreheadPoolFromFrame } from "./facePatches.js";
 import { ForeheadPool } from "./foreheadPool.js";
 import { LIGHT_START, centreLightFromFrame, faceLightFromFrame, lightAfter } from "./lightLevel.js";
@@ -253,6 +254,7 @@ export class DemoRunner {
             this.lastBlendshapes = {
                 blendshapes: frame.blendshapes,
                 atMs: frame.timestampMs ?? Date.now(),
+                eyeOpen: eyeOpening(frame.landmarks, frame.width, frame.height),
             };
         }
         // The box below the chin, for breathing from chest motion (opt-in): every analysed frame,

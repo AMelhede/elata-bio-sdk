@@ -538,17 +538,38 @@ export declare const BLINK_BASE_MS = 2000;
  * (OWN_PULSE_WINDOW_S), so it still describes most of the window the check is reading.
  */
 export declare const BLINK_HOLD_MS = 5000;
-/** Rule blinkGate: a blink ends within this long (a real blink lasts about 100 to 400 ms, Caffier 2003). */
-export declare const BLINK_MAX_MS = 500;
+/**
+ * Rule blinkGate, small blinks added up (evidence repo SPEC-LIVE-1 T5): a blink-shaped rise smaller than BLINK_RISE still
+ * counts, as min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER, and the eyes have blinked once the rises of the last
+ * BLINK_SMALL_WINDOW_MS add up to 1. A rise counts from max(BLINK_SMALL_FLOOR, BLINK_SMALL_K x the 2 s score noise), at most
+ * BLINK_RISE, so one blink of today's size is 1 alone. A face seen from below starts half shut and blinks small, its rises
+ * just under BLINK_RISE, so with one bar it never opens; added up, its small blinks open the gate. Photos stay shut at every
+ * score rate tested (the numbers are in the evidence repo, SPEC-LIVE-1 T5).
+ */
+export declare const BLINK_SMALL_FLOOR = 0.07;
+export declare const BLINK_SMALL_K = 3;
+export declare const BLINK_SMALL_POWER = 4;
+export declare const BLINK_SMALL_WINDOW_MS = 30000;
 /**
  * Rule blinkGate: a blink detector over blink scores in time order. Feed every frame's score; `seen` turns true once a
  * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus
- * BLINK_RISE within BLINK_MAX_MS. Needs half of BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second).
+ * BLINK_RISE, or once the small blinks of the last BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Needs half of
+ * BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second). No time limit on the closure (a 500 ms cap
+ * until 2026-11-12): a slow or deliberate blink counts, and at a few scores a second a short blink can span a second of
+ * samples; eyes that stay shut never fall back, so they still never count. The cap bought nothing on the lab: with it
+ * off, photos still never open and every person who blinks still does, at every score rate tested (evidence repo
+ * SPEC-LIVE-1 T3).
  */
 export declare class BlinkDetector {
     private scores;
     private start;
+    /** The small-blink rise under way: its 2 s median, the bar it crossed and its largest rise so far. */
+    private small;
+    /** The rises of the last BLINK_SMALL_WINDOW_MS: [time it fell back, largest rise]. */
+    private rises;
     seen: boolean;
+    /** The rises of the last BLINK_SMALL_WINDOW_MS added up, min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER each. */
+    get riseSum(): number;
     push(t: number, score: number): void;
     reset(): void;
 }

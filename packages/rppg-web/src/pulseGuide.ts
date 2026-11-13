@@ -75,7 +75,8 @@ export type Advice =
 	| "flicker"
 	| "moving"
 	| "still"
-	| "almost";
+	| "almost"
+	| "blink";
 
 /** The words for each instruction: what to do, in a few plain words. */
 export const ADVICE_TEXT: Record<Advice, string> = {
@@ -89,6 +90,7 @@ export const ADVICE_TEXT: Record<Advice, string> = {
 	moving: "Hold still",
 	still: "Hold still",
 	almost: "Hold still. Almost there",
+	blink: "Blink a couple of times",
 };
 
 /** True when the instruction asks the person to do something; only these are shown (progress is carried by the display). */
@@ -100,9 +102,20 @@ export function needsYou(a: Advice): boolean {
 		a === "brighter_screen" ||
 		a === "more_light" ||
 		a === "flicker" ||
-		a === "moving"
+		a === "moving" ||
+		a === "blink"
 	);
 }
+
+/**
+ * Rule blinkGate's ask: once a face has waited this long with no number (searchingMs: from the moment the face
+ * appeared, or a number went, whatever the cause was meanwhile), the line asks for a blink instead of "almost"
+ * whenever the check's cause is waitingForBlink. 15.5 s is the 90th percentile of the first blink over test-page
+ * sessions with a blink score, measured with the blink's 500 ms cap off (evidence repo SPEC-LIVE-1 T2), so most people
+ * who blink are never asked. A light or movement cause keeps its own advice while it is the cause, and does not restart
+ * the wait.
+ */
+export const BLINK_ASK_S = 15.5;
 
 
 /** What one moment of guidance is decided from. */
@@ -249,6 +262,7 @@ function adviceUnburnt(s: CoachInput): Advice {
 			moving,
 			s.movementNow != null && s.movementNow <= MOVE_STILL_MAX,
 			s.starved === true,
+			s.searchingMs ?? 0,
 		);
 	}
 	if (face < LUMA_FLOOR) return s.lampOn ? "more_light" : "brighter_screen";
@@ -264,6 +278,7 @@ function adviceForCause(
 	moving: boolean,
 	stillNow: boolean,
 	starved: boolean,
+	searchingMs = 0,
 ): Advice {
 	switch (cause) {
 		// The window fills after a start or a return; a head moving then spoils it, so "hold still" is the fix there too.
@@ -291,8 +306,10 @@ function adviceForCause(
 			if (starved) return "more_light";
 			return moving ? "moving" : "still";
 		case "agreeing":
-		case "waitingForBlink":
 			return moving ? "moving" : "almost";
+		case "waitingForBlink":
+			if (moving) return "moving";
+			return searchingMs >= BLINK_ASK_S * 1000 ? "blink" : "almost";
 	}
 }
 
@@ -322,6 +339,9 @@ export function shownAfter(
 	if (raw === "moving" && prev.advice !== "moving")
 		return { advice: raw, pending: null, since: now };
 	if (prev.advice === "moving" && raw !== "moving")
+		return { advice: raw, pending: null, since: now };
+	// The blink ask shows at once: its wait (BLINK_ASK_S, 15.5 s with no number) has already been held (SPEC-LIVE-1).
+	if (raw === "blink" && prev.advice !== "blink")
 		return { advice: raw, pending: null, since: now };
 	if (raw === prev.advice)
 		return { advice: prev.advice, pending: null, since: now };

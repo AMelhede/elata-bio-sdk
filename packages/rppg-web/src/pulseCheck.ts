@@ -721,18 +721,50 @@ export const BLINK_BASE_MS = 2000;
  * (OWN_PULSE_WINDOW_S), so it still describes most of the window the check is reading.
  */
 export const BLINK_HOLD_MS = 5000;
-/** Rule blinkGate: a blink ends within this long (a real blink lasts about 100 to 400 ms, Caffier 2003). */
-export const BLINK_MAX_MS = 500;
+
+/**
+ * Rule blinkGate, small blinks added up (evidence repo SPEC-LIVE-1 T5): a blink-shaped rise smaller than BLINK_RISE still
+ * counts, as min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER, and the eyes have blinked once the rises of the last
+ * BLINK_SMALL_WINDOW_MS add up to 1. A rise counts from max(BLINK_SMALL_FLOOR, BLINK_SMALL_K x the 2 s score noise), at most
+ * BLINK_RISE, so one blink of today's size is 1 alone. A face seen from below starts half shut and blinks small, its rises
+ * just under BLINK_RISE, so with one bar it never opens; added up, its small blinks open the gate. Photos stay shut at every
+ * score rate tested (the numbers are in the evidence repo, SPEC-LIVE-1 T5).
+ */
+export const BLINK_SMALL_FLOOR = 0.07;
+export const BLINK_SMALL_K = 3;
+export const BLINK_SMALL_POWER = 4;
+export const BLINK_SMALL_WINDOW_MS = 30_000;
+
+const medianOf = (xs: number[]): number => {
+	const sorted = [...xs].sort((a, b) => a - b);
+	const n = sorted.length;
+	return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+};
 
 /**
  * Rule blinkGate: a blink detector over blink scores in time order. Feed every frame's score; `seen` turns true once a
  * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus
- * BLINK_RISE within BLINK_MAX_MS. Needs half of BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second).
+ * BLINK_RISE, or once the small blinks of the last BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Needs half of
+ * BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second). No time limit on the closure (a 500 ms cap
+ * until 2026-11-12): a slow or deliberate blink counts, and at a few scores a second a short blink can span a second of
+ * samples; eyes that stay shut never fall back, so they still never count. The cap bought nothing on the lab: with it
+ * off, photos still never open and every person who blinks still does, at every score rate tested (evidence repo
+ * SPEC-LIVE-1 T3).
  */
 export class BlinkDetector {
 	private scores: [number, number][] = [];
 	private start: { t: number; base: number } | null = null;
+	/** The small-blink rise under way: its 2 s median, the bar it crossed and its largest rise so far. */
+	private small: { base: number; bar: number; peak: number } | null = null;
+	/** The rises of the last BLINK_SMALL_WINDOW_MS: [time it fell back, largest rise]. */
+	private rises: [number, number][] = [];
 	seen = false;
+	/** The rises of the last BLINK_SMALL_WINDOW_MS added up, min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER each. */
+	get riseSum(): number {
+		let sum = 0;
+		for (const [, r] of this.rises) sum += Math.min(1, r / BLINK_RISE) ** BLINK_SMALL_POWER;
+		return sum;
+	}
 	push(t: number, score: number): void {
 		const prev = this.scores
 			.filter(([u]) => u >= t - BLINK_BASE_MS && u < t)
@@ -742,21 +774,30 @@ export class BlinkDetector {
 			this.scores.shift();
 		const covered =
 			prev.length >= 2 && t - this.scores[0][0] >= BLINK_BASE_MS / 2;
+		const base = covered && (this.start == null || this.small == null) ? medianOf(prev) : 0;
 		if (this.start == null) {
-			if (!covered) return;
-			const sorted = [...prev].sort((a, b) => a - b);
-			const n = sorted.length;
-			const base =
-				n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
-			if (score >= base + BLINK_RISE) this.start = { t, base };
+			if (covered && score >= base + BLINK_RISE) this.start = { t, base };
 		} else if (score < this.start.base + BLINK_RISE) {
-			if (t - this.start.t <= BLINK_MAX_MS) this.seen = true;
+			this.seen = true;
 			this.start = null;
 		}
+		if (this.small == null) {
+			if (!covered) return;
+			const noise = prev.length >= 4 ? 1.4826 * medianOf(prev.map((v) => Math.abs(v - base))) : Number.POSITIVE_INFINITY;
+			const bar = Math.min(BLINK_RISE, Math.max(BLINK_SMALL_FLOOR, BLINK_SMALL_K * noise));
+			if (score >= base + bar) this.small = { base, bar, peak: score - base };
+		} else if (score < this.small.base + this.small.bar) {
+			this.rises.push([t, this.small.peak]);
+			while (this.rises.length && this.rises[0][0] < t - BLINK_SMALL_WINDOW_MS) this.rises.shift();
+			if (this.riseSum >= 1) this.seen = true;
+			this.small = null;
+		} else this.small.peak = Math.max(this.small.peak, score - this.small.base);
 	}
 	reset(): void {
 		this.scores = [];
 		this.start = null;
+		this.small = null;
+		this.rises = [];
 		this.seen = false;
 	}
 }

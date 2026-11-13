@@ -1,4 +1,4 @@
-import { BLINK_MAX_MS, BlinkDetector, PulseCheck, resolvePulseCheckRules, shownPulseBpm } from "../pulseCheck";
+import { BLINK_RISE, BlinkDetector, PulseCheck, resolvePulseCheckRules, shownPulseBpm } from "../pulseCheck";
 
 // Rule blinkGate: no rate until the eyes have blinked since the face appeared; a photo does not blink.
 
@@ -24,9 +24,52 @@ describe("BlinkDetector", () => {
 		expect(seen(scores(60, 0.06, 0.03))).toBe(false);
 		expect(seen(scores(60, 0.4, 0.06))).toBe(false);
 	});
-	it("does not take eyes closed longer than a blink, or a blink before 1 s of open eyes, as a blink", () => {
-		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: BLINK_MAX_MS + 300 }]))).toBe(false);
+	it("takes a slow blink as a blink, but not eyes that stay shut, or a blink before 1 s of open eyes", () => {
+		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: 800 }]))).toBe(true);
+		expect(seen(scores(8, 0.06, 0.03, [{ at: 3, ms: 1500 }]))).toBe(true);
+		expect(seen(scores(8, 0.06, 0.03, [{ at: 3, ms: 5000 }]))).toBe(false);
 		expect(seen(scores(5, 0.06, 0.03, [{ at: 0.3, ms: 200 }]))).toBe(false);
+	});
+	it("sees a slow blink at the few blink scores a second a slow phone or laptop gives", () => {
+		const thin = (xs: [number, number][], hz: number) => xs.filter(([t], i) => i === 0 || Math.floor((t * hz) / 1000) !== Math.floor((xs[i - 1][0] * hz) / 1000));
+		expect(seen(thin(scores(8, 0.06, 0.03, [{ at: 4, ms: 700 }]), 5.5))).toBe(true);
+		expect(seen(thin(scores(60, 0.4, 0.06), 5.5))).toBe(false);
+	});
+});
+
+describe("BlinkDetector: small blinks added up (SPEC-LIVE-1 T5)", () => {
+	/** Open eyes at `level` with a little jitter, 30 scores a second, and rises of `size` lasting 300 ms at the given times. */
+	const smallBlinks = (s: number, level: number, size: number, at: number[]): [number, number][] => {
+		const out: [number, number][] = [];
+		for (let i = 0; i < s * 30; i++) {
+			const t = (i * 1000) / 30;
+			const up = at.some((x) => t >= x * 1000 && t < x * 1000 + 300);
+			out.push([t, level + (up ? size : 0) + 0.004 * 2 * rnd()]);
+		}
+		return out;
+	};
+	const firstSeen = (xs: [number, number][]) => { const d = new BlinkDetector(); for (const [t, v] of xs) { d.push(t, v); if (d.seen) return t / 1000; } return null; };
+	it("opens on three 0.15 rises in 30 s, as a face seen from below blinks (6c03d8b8: largest rise 0.151)", () => {
+		expect(0.15).toBeLessThan(BLINK_RISE);
+		const t = firstSeen(smallBlinks(40, 0.43, 0.15, [5, 15, 25]));
+		expect(t).not.toBeNull();
+		expect(t!).toBeGreaterThan(15);
+		expect(t!).toBeLessThan(26);
+		// One small rise alone, or small rises further apart than 30 s, are not enough.
+		expect(firstSeen(smallBlinks(40, 0.43, 0.15, [5]))).toBeNull();
+		expect(firstSeen(smallBlinks(80, 0.43, 0.15, [5, 40, 75]))).toBeNull();
+	});
+	it("never opens on a photo whose score shakes by 0.11, however long", () => {
+		expect(seen(scores(120, 0.4, 0.055))).toBe(false);
+		expect(seen(scores(120, 0.06, 0.055))).toBe(false);
+		const d = new BlinkDetector();
+		for (const [t, v] of scores(120, 0.4, 0.055)) d.push(t, v);
+		expect(d.riseSum).toBeLessThan(1);
+	});
+	it("still opens at once on one blink of today's size", () => {
+		const t = firstSeen(smallBlinks(10, 0.1, 0.16, [3]));
+		expect(t).not.toBeNull();
+		expect(t!).toBeLessThan(3.5);
 	});
 });
 

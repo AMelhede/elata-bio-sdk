@@ -63,6 +63,7 @@ export const ADVICE_TEXT = {
     moving: "Hold still",
     still: "Hold still",
     almost: "Hold still. Almost there",
+    blink: "Blink a couple of times",
 };
 /** True when the instruction asks the person to do something; only these are shown (progress is carried by the display). */
 export function needsYou(a) {
@@ -72,8 +73,18 @@ export function needsYou(a) {
         a === "brighter_screen" ||
         a === "more_light" ||
         a === "flicker" ||
-        a === "moving");
+        a === "moving" ||
+        a === "blink");
 }
+/**
+ * Rule blinkGate's ask: once a face has waited this long with no number (searchingMs: from the moment the face
+ * appeared, or a number went, whatever the cause was meanwhile), the line asks for a blink instead of "almost"
+ * whenever the check's cause is waitingForBlink. 15.5 s is the 90th percentile of the first blink over test-page
+ * sessions with a blink score, measured with the blink's 500 ms cap off (evidence repo SPEC-LIVE-1 T2), so most people
+ * who blink are never asked. A light or movement cause keeps its own advice while it is the cause, and does not restart
+ * the wait.
+ */
+export const BLINK_ASK_S = 15.5;
 /** A camera starved of light: its exposure (Chrome exposureTime, 100 microsecond units) is a frame long at 30 fps or more. */
 export const EXPOSURE_STARVED = 333;
 export const cameraStarved = (exposureTime) => exposureTime != null &&
@@ -162,7 +173,7 @@ function adviceUnburnt(s) {
     if (s.cause) {
         // No light instruction on time alone: the stall line ("Move closer to the light" after 30 s with exposure unknown)
         // measured no light, and on Macs a number followed it 0 of 4 times (2026-11-02); removed.
-        return adviceForCause(s.cause, face, s.lampOn, moving, s.movementNow != null && s.movementNow <= MOVE_STILL_MAX, s.starved === true);
+        return adviceForCause(s.cause, face, s.lampOn, moving, s.movementNow != null && s.movementNow <= MOVE_STILL_MAX, s.starved === true, s.searchingMs ?? 0);
     }
     if (face < LUMA_FLOOR)
         return s.lampOn ? "more_light" : "brighter_screen";
@@ -172,7 +183,7 @@ function adviceUnburnt(s) {
         return "brighter_screen";
     return "still";
 }
-function adviceForCause(cause, face, lampOn, moving, stillNow, starved) {
+function adviceForCause(cause, face, lampOn, moving, stillNow, starved, searchingMs = 0) {
     switch (cause) {
         // The window fills after a start or a return; a head moving then spoils it, so "hold still" is the fix there too.
         // A face under LUMA_FLOOR gets the light ask from the first frames, as a per-frame face-brightness check does in
@@ -203,8 +214,11 @@ function adviceForCause(cause, face, lampOn, moving, stillNow, starved) {
                 return "more_light";
             return moving ? "moving" : "still";
         case "agreeing":
-        case "waitingForBlink":
             return moving ? "moving" : "almost";
+        case "waitingForBlink":
+            if (moving)
+                return "moving";
+            return searchingMs >= BLINK_ASK_S * 1000 ? "blink" : "almost";
     }
 }
 /** A new instruction shows once it has held this long, but "hold still", which follows the head at once; a number on screen clears it. */
@@ -222,6 +236,9 @@ export function shownAfter(prev, raw, now, numberOnScreen) {
     if (raw === "moving" && prev.advice !== "moving")
         return { advice: raw, pending: null, since: now };
     if (prev.advice === "moving" && raw !== "moving")
+        return { advice: raw, pending: null, since: now };
+    // The blink ask shows at once: its wait (BLINK_ASK_S, 15.5 s with no number) has already been held (SPEC-LIVE-1).
+    if (raw === "blink" && prev.advice !== "blink")
         return { advice: raw, pending: null, since: now };
     if (raw === prev.advice)
         return { advice: prev.advice, pending: null, since: now };

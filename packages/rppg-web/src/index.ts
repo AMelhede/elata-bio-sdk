@@ -41,6 +41,7 @@ export type {
 	HarmonicMode,
 } from "./bpmBayesTracker";
 export { DemoRunner } from "./demoRunner";
+export { EYE_MESH, eyeOpening } from "./eyeOpening";
 export type {
 	DemoRunnerOptions,
 	DemoRunnerDiagnostics,
@@ -383,7 +384,10 @@ export {
 	BlinkDetector,
 	BLINK_RISE,
 	BLINK_BASE_MS,
-	BLINK_MAX_MS,
+	BLINK_SMALL_FLOOR,
+	BLINK_SMALL_K,
+	BLINK_SMALL_POWER,
+	BLINK_SMALL_WINDOW_MS,
 	eyeBlink,
 	type PulseCheckCause,
 	streakNeeded,
@@ -511,6 +515,7 @@ export {
 	ADVICE_TEXT,
 	type Advice,
 	adviceFor,
+	BLINK_ASK_S,
 	type CoachInput,
 	cameraStarved,
 	type GuideCause,

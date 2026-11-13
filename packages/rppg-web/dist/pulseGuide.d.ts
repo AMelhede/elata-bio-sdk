@@ -23,11 +23,20 @@ export declare function meter(data: ArrayLike<number>, size: number): {
     room: number;
 } | null;
 /** One instruction per state. */
-export type Advice = "no_camera" | "no_face" | "backlit" | "night_light" | "more_light" | "brighter_screen" | "flicker" | "moving" | "still" | "almost";
+export type Advice = "no_camera" | "no_face" | "backlit" | "night_light" | "more_light" | "brighter_screen" | "flicker" | "moving" | "still" | "almost" | "blink";
 /** The words for each instruction: what to do, in a few plain words. */
 export declare const ADVICE_TEXT: Record<Advice, string>;
 /** True when the instruction asks the person to do something; only these are shown (progress is carried by the display). */
 export declare function needsYou(a: Advice): boolean;
+/**
+ * Rule blinkGate's ask: once a face has waited this long with no number (searchingMs: from the moment the face
+ * appeared, or a number went, whatever the cause was meanwhile), the line asks for a blink instead of "almost"
+ * whenever the check's cause is waitingForBlink. 15.5 s is the 90th percentile of the first blink over test-page
+ * sessions with a blink score, measured with the blink's 500 ms cap off (evidence repo SPEC-LIVE-1 T2), so most people
+ * who blink are never asked. A light or movement cause keeps its own advice while it is the cause, and does not restart
+ * the wait.
+ */
+export declare const BLINK_ASK_S = 15.5;
 /** What one moment of guidance is decided from. */
 export interface CoachInput {
     readonly light: {
