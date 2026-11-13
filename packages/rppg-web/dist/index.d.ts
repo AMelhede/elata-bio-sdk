@@ -22,6 +22,8 @@ export { BaselineCalibrator, DEFAULT_BASELINE_CALIBRATOR_CONFIG, } from "./basel
 export type { BaselineCalibratorConfig, BaselineCalibrationResult, CalibrationCaptureGate, CalibrationStall, } from "./baselineCalibrator.js";
 export { CAPTURE_MOTION_RELIABILITY, CaptureConfidenceScorer, DEFAULT_CAPTURE_CONFIDENCE_CONFIG, scoreCaptureFeatures, } from "./captureConfidence.js";
 export type { CaptureConfidenceConfig, CaptureConfidenceResult, CaptureFeatureInputs, CaptureFrameSample, CaptureLimiting, } from "./captureConfidence.js";
+export { preloadRppg } from "./rppgPreload.js";
+export type { PreloadRppgOptions } from "./rppgPreload.js";
 export { loadWasmBackend } from "./wasmBackend.js";
 export { createUnavailableBackend } from "./wasmBackend.js";
 export type { LoadWasmBackendOptions, WasmImporter } from "./wasmBackend.js";
