@@ -13,7 +13,7 @@ fields aside). It exists so the team can try
 the changes in real apps before anything is proposed to the official SDK. It is published
 under the npm `test` tag only; `latest` never points at it.
 
-- Version: `0.15.0-test.66` (also exported as `RPPG_WEB_BUILD_VERSION`, for logging results
+- Version: `0.15.0-test.67` (also exported as `RPPG_WEB_BUILD_VERSION`, for logging results
   against the exact build).
 - Source: https://github.com/AMelhede/elata-bio-sdk, branch `release/test-1`.
 - Everything below the "Switches" section is Elata's documentation from that same main
@@ -25,7 +25,7 @@ Keep every import as it is (`@elata-biosciences/rppg-web`) and point the depende
 build with an npm alias, one line in the app's `package.json`:
 
 ```json
-"@elata-biosciences/rppg-web": "npm:@amelhede/rppg-web@0.15.0-test.66"
+"@elata-biosciences/rppg-web": "npm:@amelhede/rppg-web@0.15.0-test.67"
 ```
 
 Then reinstall (`npm install`, `pnpm install` or `yarn`). Subpath imports such as
@@ -200,8 +200,26 @@ Heart Rate does while it measures: on real-device recordings half the changes a 
 Two more options, each off (today's display) unless set, for a check whose tracker already smooths: `medianMs` (how far
 back the median reaches, 5000 by default; 0 shows the newest number alone) and `hystBpm` (the number on screen changes
 only by hystBpm or more, or by less once the new number has held for `PULSE_DISPLAY_HYST_HOLD_MS`, 3 s; 0 by default).
+Off unless set (test.67): `smoothS` (seconds; one smoother over wall time, so every number counts by the time it covers
+however many reads carried it, in place of the median, the refresh clock and `follow`) and `bandBpm` (with `smoothS`,
+the number on screen moves once the smoothed value is this far from it, `PULSE_DISPLAY_BAND_BPM`, 2). They change no reading.
 
 ## Slow devices
+
+`analysisRateFloor: true` (off unless set): the pulse keeps its samples on any CPU. The pulse sample is the mean colour
+of skin regions read from the face the finder last placed; the finder only says where the face is. Where a frame the
+finder runs on takes longer than a camera frame, each run costs frames the camera delivered. With the option, a finder
+run the schedule asks for is put off and the frame reads its regions from the held face while all of these hold: the
+schedule would give under `ANALYSIS_RATE_FLOOR_FPS` (9) analysed frames a second (`unheldRate`, from the median time of
+the device's last `FINDER_COST_RUNS` (5) finder frames and the camera's measured frame interval); the finder frame is
+longer than the camera's interval; the face is predicted to have moved under 2% of its width since it was found; it was
+found at most `FACE_HOLD_MAX_MS` (1.5 s, so the finder's rhythm stays under the pulse band) ago; the check's blink gate is open. A find after held frames moves the regions
+only when the points moved more than `FACE_HOLD_KEEP_SHIFT` (2% of the face's width), so a still face is read from the
+same pixels. Nothing is latched or remembered, no worker is needed, and every browser engine runs it; a device over
+the floor never holds. Pass a number for another floor, or `{ fps, keepShift, holdMs }`. `session.getRateFloor()` gives
+`{ fps, keep_shift, hold_ms, held_frames, finder_runs, kept_finds, finder_ms_median, camera_frame_ms, unheld_fps,
+max_age_ms }` for the saved file (null without the option). It acts on the finder on the page's thread and on visible
+frames; with the finder in its worker (`faceFinderWorker`, or after a slow switch) it does nothing.
 
 `slowSwitch: true` (off unless set) watches the frames that reach the check: under `SLOW_SWITCH_FPS` (9) a second on
 average across the `SLOW_SWITCH_WINDOW_S` (16) whole seconds of the analysis window, in a row, counted only while the face

@@ -50,9 +50,12 @@ describe("off-by-default switch inventory", () => {
 const SESSION_SWITCHES: Record<string, string> = {
 	faceFinderWorker: "2026-12-31", // the finder in a worker; the slow-device switch turns it on where frames are too few
 	backgroundFrames: "2026-12-31", // reading while hidden; the page turns it on per device kind
-	slowSwitch: "2026-12-31", // the slow-device switch; the page turns it on per device kind after the slow cells
+	slowSwitch: "2026-11-30", // superseded by analysisRateFloor (evsave specs/SPEC-L1-SLOW.md): off on every kind since the 90 s slow cells showed no gain (TRIED 2026-11-11 15:40); deleted with its page wiring once the floor's gate is read, or by this date
+	analysisRateFloor: "2026-12-10", // the pulse keeps its samples on any CPU; the page turns it on per device kind on the slow cells' gate, or it is removed
 };
-const MAX_SESSION_OFF = 3;
+// 4 on 2026-11-12 on purpose, for analysisRateFloor beside the slowSwitch it replaces; back to 3 when slowSwitch is
+// deleted (its expiry above).
+const MAX_SESSION_OFF = 4;
 
 describe("off-by-default session switch inventory", () => {
 	const src = (require("fs") as { readFileSync: (p: string, e: string) => string }).readFileSync(

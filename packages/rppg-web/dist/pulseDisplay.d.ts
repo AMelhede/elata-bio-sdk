@@ -27,6 +27,12 @@ export declare const PULSE_DISPLAY_FOLLOW_FRESH_MS = 15000;
  */
 export declare const PULSE_DISPLAY_HYST_HOLD_MS = 3000;
 /**
+ * With `smoothS`: the number on screen changes only when the smoothed value is this far from it (bpm), then goes to it.
+ * 1 bpm gave 9.4 changes a minute on recorded lab webcam sessions, 3 bpm made every change a 3 bpm jump; 2 holds a
+ * steady heart (70 +- 1) still and follows a 14 bpm step within 5 bpm in 3 s (evsave specs/SPEC-L2-DISPLAY.md).
+ */
+export declare const PULSE_DISPLAY_BAND_BPM = 2;
+/**
  * Up to this long after the last number the value is shown greyed as recent; after it, as the last reading with its age.
  * At rest a true heart rate (finger reference) stays within 5 bpm of itself for 10 s in 85% of cases and for 30 s in 67%,
  * so past 10 s it is a past reading, not the current rate.
@@ -77,6 +83,10 @@ export declare class PulseDisplay {
     /** With `hystBpm`: since when, and in which direction, the new number has differed by less than hystBpm, or null. */
     private hystPending;
     private last;
+    private readonly smoothS;
+    private readonly bandBpm;
+    /** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
+    private smooth;
     /**
      * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
      * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -101,9 +111,21 @@ export declare class PulseDisplay {
         follow?: number;
         medianMs?: number;
         hystBpm?: number;
+        smoothS?: number;
+        bandBpm?: number;
     });
     /** One read of the check: the number it shows now (shownPulseBpm), or null when it shows none. */
     push(atMs: number, bpm: number | null): void;
+    /**
+     * `smoothS`: one smoother and one band in place of the median, the refresh clock and follow (which it ignores). Each
+     * number pulls the smoothed value by 1 - exp(-dt / smoothS), dt the seconds since the push before, so a number weighs
+     * by the wall time it covers, whatever the frame rate (the page pushes on every read; repeats of one number compose to
+     * one pull over the same time). The number on screen moves to the smoothed value, rounded, once that is `bandBpm` or
+     * more away from it. A number more than PULSE_DISPLAY_FOLLOW_FRESH_MS after the one before starts afresh. Replayed
+     * per read on received recordings (2026-11-12, smoothS 3, bandBpm 2): changes a minute 4.4 to 3.0 on Windows Chromium
+     * and 2.9 to 2.4 on Android Chromium at the same references within the bar; lab MAE 2.61 to 2.42 bpm.
+     */
+    private pushSmooth;
     /**
      * `hystBpm`: the number a refresh puts on screen, given the one it would put there without the option. A smaller
      * change waits until it has held PULSE_DISPLAY_HYST_HOLD_MS in the same direction; a change of direction starts over.

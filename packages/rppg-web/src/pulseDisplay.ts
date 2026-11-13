@@ -30,6 +30,13 @@ export const PULSE_DISPLAY_FOLLOW_FRESH_MS = 15000;
 export const PULSE_DISPLAY_HYST_HOLD_MS = 3000;
 
 /**
+ * With `smoothS`: the number on screen changes only when the smoothed value is this far from it (bpm), then goes to it.
+ * 1 bpm gave 9.4 changes a minute on recorded lab webcam sessions, 3 bpm made every change a 3 bpm jump; 2 holds a
+ * steady heart (70 +- 1) still and follows a 14 bpm step within 5 bpm in 3 s (evsave specs/SPEC-L2-DISPLAY.md).
+ */
+export const PULSE_DISPLAY_BAND_BPM = 2;
+
+/**
  * Up to this long after the last number the value is shown greyed as recent; after it, as the last reading with its age.
  * At rest a true heart rate (finger reference) stays within 5 bpm of itself for 10 s in 85% of cases and for 30 s in 67%,
  * so past 10 s it is a past reading, not the current rate.
@@ -75,6 +82,10 @@ export class PulseDisplay {
 	/** With `hystBpm`: since when, and in which direction, the new number has differed by less than hystBpm, or null. */
 	private hystPending: { dir: number; sinceMs: number } | null = null;
 	private last: { bpm: number; atMs: number } | null = null;
+	private readonly smoothS: number;
+	private readonly bandBpm: number;
+	/** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
+	private smooth: { x: number; atMs: number } | null = null;
 	/**
 	 * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
 	 * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -100,6 +111,8 @@ export class PulseDisplay {
 			follow?: number;
 			medianMs?: number;
 			hystBpm?: number;
+			smoothS?: number;
+			bandBpm?: number;
 		} = {},
 	) {
 		this.recentMs = options.recentMs ?? PULSE_DISPLAY_RECENT_MS;
@@ -116,11 +129,23 @@ export class PulseDisplay {
 		if (!(h >= 0 && Number.isFinite(h)))
 			throw new RangeError(`PulseDisplay hystBpm must be 0 or more, not ${h}`);
 		this.hystBpm = h;
+		const sm = options.smoothS ?? 0;
+		if (!(sm >= 0 && Number.isFinite(sm)))
+			throw new RangeError(`PulseDisplay smoothS must be 0 or more, not ${sm}`);
+		this.smoothS = sm;
+		const bb = options.bandBpm ?? PULSE_DISPLAY_BAND_BPM;
+		if (!(bb >= 0 && Number.isFinite(bb)))
+			throw new RangeError(`PulseDisplay bandBpm must be 0 or more, not ${bb}`);
+		this.bandBpm = bb;
 	}
 
 	/** One read of the check: the number it shows now (shownPulseBpm), or null when it shows none. */
 	push(atMs: number, bpm: number | null): void {
 		if (bpm == null || !Number.isFinite(bpm)) return;
+		if (this.smoothS > 0) {
+			this.pushSmooth(atMs, bpm);
+			return;
+		}
 		const newest = { atMs, bpm };
 		this.numbers.push(newest);
 		this.numbers = this.numbers.filter(
@@ -144,6 +169,29 @@ export class PulseDisplay {
 		let onScreen = keep && this.shown ? this.shown.bpm : Math.round(next);
 		if (!keep && this.hystBpm > 0) onScreen = this.hysteresis(atMs, onScreen);
 		this.shown = { atMs, bpm: onScreen };
+	}
+
+	/**
+	 * `smoothS`: one smoother and one band in place of the median, the refresh clock and follow (which it ignores). Each
+	 * number pulls the smoothed value by 1 - exp(-dt / smoothS), dt the seconds since the push before, so a number weighs
+	 * by the wall time it covers, whatever the frame rate (the page pushes on every read; repeats of one number compose to
+	 * one pull over the same time). The number on screen moves to the smoothed value, rounded, once that is `bandBpm` or
+	 * more away from it. A number more than PULSE_DISPLAY_FOLLOW_FRESH_MS after the one before starts afresh. Replayed
+	 * per read on received recordings (2026-11-12, smoothS 3, bandBpm 2): changes a minute 4.4 to 3.0 on Windows Chromium
+	 * and 2.9 to 2.4 on Android Chromium at the same references within the bar; lab MAE 2.61 to 2.42 bpm.
+	 */
+	private pushSmooth(atMs: number, bpm: number): void {
+		const s = this.smooth;
+		if (!s || !this.shown || atMs - s.atMs > PULSE_DISPLAY_FOLLOW_FRESH_MS) {
+			this.smooth = { x: bpm, atMs };
+			this.shown = { atMs, bpm: Math.round(bpm) };
+			return;
+		}
+		const dt = Math.max(0, atMs - s.atMs) / 1000;
+		const x = s.x + (1 - Math.exp(-dt / this.smoothS)) * (bpm - s.x);
+		this.smooth = { x, atMs };
+		const on = this.shown.bpm;
+		this.shown = { atMs, bpm: Math.abs(x - on) >= this.bandBpm ? Math.round(x) : on };
 	}
 
 	/**
@@ -205,5 +253,6 @@ export class PulseDisplay {
 		this.shown = null;
 		this.lastRefreshMs = Number.NEGATIVE_INFINITY;
 		this.hystPending = null;
+		this.smooth = null;
 	}
 }

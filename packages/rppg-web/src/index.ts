@@ -47,7 +47,15 @@ export type {
 	DemoRunnerDropReason,
 } from "./demoRunner";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource";
-export { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource";
+export {
+	ANALYSIS_RATE_FLOOR_FPS,
+	FACE_HOLD_KEEP_SHIFT,
+	FACE_HOLD_MAX_MS,
+	FINDER_COST_RUNS,
+	landmarkShift,
+	MediaPipeFaceFrameSource,
+	type RateFloorRecord,
+} from "./mediaPipeFaceFrameSource";
 export { loadFaceLandmarker } from "./mediapipeLoader";
 export type {
 	FaceLandmarkerLike,
@@ -92,6 +100,7 @@ export { createUnavailableBackend } from "./wasmBackend";
 export type { LoadWasmBackendOptions, WasmImporter } from "./wasmBackend";
 export {
 	createRppgSession,
+	resolveAnalysisRateFloor,
 	RppgSession,
 } from "./rppgSession";
 export type {
@@ -414,6 +423,7 @@ export {
 	type PulseDisplayView,
 	PULSE_DISPLAY_MEDIAN_MS,
 	PULSE_DISPLAY_HYST_HOLD_MS,
+	PULSE_DISPLAY_BAND_BPM,
 	PULSE_DISPLAY_LIVE_MS,
 	PULSE_DISPLAY_RECENT_MS,
 	PULSE_DISPLAY_RECOMMENDED,
