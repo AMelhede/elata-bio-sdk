@@ -29,7 +29,7 @@ export declare const ADVICE_TEXT: Record<Advice, string>;
 /** True when the instruction asks the person to do something; only these are shown (progress is carried by the display). */
 export declare function needsYou(a: Advice): boolean;
 /**
- * Rule blinkGate's ask: once a face has waited this long with no number (searchingMs: from the moment the face
+ * Rule blinkGate's ask, off unless CoachInput.blinkAsk is true (an test switch an app turns on for a trial): once a face has waited this long with no number (searchingMs: from the moment the face
  * appeared, or a number went, whatever the cause was meanwhile), the line asks for a blink instead of "almost"
  * whenever the check's cause is waitingForBlink. 15.5 s is the 90th percentile of the first blink over test-page
  * sessions with a blink score, measured with the blink's 500 ms cap off (evidence repo SPEC-LIVE-1 T2), so most people
@@ -48,6 +48,8 @@ export interface CoachInput {
     readonly lampOn: boolean;
     readonly hasNumber: boolean;
     readonly searchingMs?: number;
+    /** The blink ask (BLINK_ASK_S), off unless true: an test switch an app turns on for a trial (evidence repo SPEC-LIVE-1 T2); off, the guide says "almost" as before. */
+    readonly blinkAsk?: boolean;
     readonly movement?: number | null;
     /** Head movement over the last MOVE_NOW_WINDOW_MS (movementOf with that window), or null when too few rows. */
     readonly movementNow?: number | null;

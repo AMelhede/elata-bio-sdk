@@ -348,6 +348,12 @@ export type PulseCheckRules = {
      * floor of the whole window. Nothing is fitted and no reference is used; a window of even noise reads as before.
      */
     localSpread?: boolean;
+    /**
+     * OFF unless true, an test switch an app turns on for a trial (2026-11-13, evidence repo SPEC-LIVE-1 T3 and T5): rule blinkGate also counts a slow
+     * blink (no BLINK_MAX_MS cap on the closure) and small blinks added up over BLINK_SMALL_WINDOW_MS (BlinkDetector with
+     * smallBlinks). Off, the blink rule is the one before it, unchanged. Its held-out lab check failed on photos.
+     */
+    smallBlinks?: boolean;
 };
 /**
  * Rule bridgeGap: the longest frame gap read across, set to take the camera stalls seen while the page stays visible
@@ -373,7 +379,7 @@ export declare const HELD_MAX_SHARE = 0.1;
 /** Rule heldFrames: the share of the window's frames (OWN_PULSE_WINDOW_S up to atMs) held in runs (see HELD_EPS). */
 export declare function heldFrameShare(samples: readonly (readonly number[])[], atMs: number): number;
 export type ResolvedPulseCheckRules = Required<PulseCheckRules>;
-export declare const PULSE_CHECK_RULE_NAMES: readonly ["screenLight", "restBand", "moreReadings", "blinkGate", "coherentFusion", "clearWindows", "shortStreak", "steadyLight", "roomLight", "followRecent", "coherentStart", "oneRegion", "headMotion", "driftLine", "slowDouble", "lightTaint", "quickerProof", "keptFollow", "movingFollow", "bridgeGap", "heldFrames", "allPatches", "skinFallback", "fpsCeiling", "tracker", "startEvidence", "localSpread"];
+export declare const PULSE_CHECK_RULE_NAMES: readonly ["screenLight", "restBand", "moreReadings", "blinkGate", "coherentFusion", "clearWindows", "shortStreak", "steadyLight", "roomLight", "followRecent", "coherentStart", "oneRegion", "headMotion", "driftLine", "slowDouble", "lightTaint", "quickerProof", "keptFollow", "movingFollow", "bridgeGap", "heldFrames", "allPatches", "skinFallback", "fpsCeiling", "tracker", "startEvidence", "localSpread", "smallBlinks"];
 /**
  * Rule moreReadings (re-lock): how long a proven rate stays the one a new streak may return to. Measured on recorded webcam sessions
  * (lane/sessionbar): 15, 30 and 60 s gave the same shown seconds and wrong rate, so the middle one; about two of the
@@ -538,6 +544,8 @@ export declare const BLINK_BASE_MS = 2000;
  * (OWN_PULSE_WINDOW_S), so it still describes most of the window the check is reading.
  */
 export declare const BLINK_HOLD_MS = 5000;
+/** Rule blinkGate: a blink ends within this long (a real blink lasts about 100 to 400 ms, Caffier 2003). Rule smallBlinks lifts it. */
+export declare const BLINK_MAX_MS = 500;
 /**
  * Rule blinkGate, small blinks added up (evidence repo SPEC-LIVE-1 T5): a blink-shaped rise smaller than BLINK_RISE still
  * counts, as min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER, and the eyes have blinked once the rises of the last
@@ -552,15 +560,14 @@ export declare const BLINK_SMALL_POWER = 4;
 export declare const BLINK_SMALL_WINDOW_MS = 30000;
 /**
  * Rule blinkGate: a blink detector over blink scores in time order. Feed every frame's score; `seen` turns true once a
- * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus
- * BLINK_RISE, or once the small blinks of the last BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Needs half of
- * BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second). No time limit on the closure (a 500 ms cap
- * until 2026-11-12): a slow or deliberate blink counts, and at a few scores a second a short blink can span a second of
- * samples; eyes that stay shut never fall back, so they still never count. The cap bought nothing on the lab: with it
- * off, photos still never open and every person who blinks still does, at every score rate tested (evidence repo
- * SPEC-LIVE-1 T3).
+ * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus BLINK_RISE
+ * within BLINK_MAX_MS. Needs half of BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second).
+ * With rule smallBlinks (off unless true, an test switch an app turns on for a trial): no BLINK_MAX_MS cap on the closure, so a slow blink counts
+ * and eyes that stay shut still never fall back, and the gate also opens once the small blinks of the last
+ * BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Its held-out lab check failed on photos (evidence repo SPEC-LIVE-1).
  */
 export declare class BlinkDetector {
+    readonly smallBlinks: boolean;
     private scores;
     private start;
     /** The small-blink rise under way: its 2 s median, the bar it crossed and its largest rise so far. */
@@ -568,9 +575,13 @@ export declare class BlinkDetector {
     /** The rises of the last BLINK_SMALL_WINDOW_MS: [time it fell back, largest rise]. */
     private rises;
     seen: boolean;
+    /** smallBlinks (rule smallBlinks, off unless true): no BLINK_MAX_MS cap, and small blinks added up. Off: the rule as before it. */
+    constructor(smallBlinks?: boolean);
     /** The rises of the last BLINK_SMALL_WINDOW_MS added up, min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER each. */
     get riseSum(): number;
     push(t: number, score: number): void;
+    /** The blink rule before smallBlinks (test.66), unchanged: one rise of BLINK_RISE that falls back within BLINK_MAX_MS. */
+    private pushCapped;
     reset(): void;
 }
 /**

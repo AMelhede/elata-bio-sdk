@@ -77,7 +77,7 @@ export function needsYou(a) {
         a === "blink");
 }
 /**
- * Rule blinkGate's ask: once a face has waited this long with no number (searchingMs: from the moment the face
+ * Rule blinkGate's ask, off unless CoachInput.blinkAsk is true (an test switch an app turns on for a trial): once a face has waited this long with no number (searchingMs: from the moment the face
  * appeared, or a number went, whatever the cause was meanwhile), the line asks for a blink instead of "almost"
  * whenever the check's cause is waitingForBlink. 15.5 s is the 90th percentile of the first blink over test-page
  * sessions with a blink score, measured with the blink's 500 ms cap off (evidence repo SPEC-LIVE-1 T2), so most people
@@ -173,7 +173,7 @@ function adviceUnburnt(s) {
     if (s.cause) {
         // No light instruction on time alone: the stall line ("Move closer to the light" after 30 s with exposure unknown)
         // measured no light, and on Macs a number followed it 0 of 4 times (2026-11-02); removed.
-        return adviceForCause(s.cause, face, s.lampOn, moving, s.movementNow != null && s.movementNow <= MOVE_STILL_MAX, s.starved === true, s.searchingMs ?? 0);
+        return adviceForCause(s.cause, face, s.lampOn, moving, s.movementNow != null && s.movementNow <= MOVE_STILL_MAX, s.starved === true, s.blinkAsk === true ? (s.searchingMs ?? 0) : 0);
     }
     if (face < LUMA_FLOOR)
         return s.lampOn ? "more_light" : "brighter_screen";

@@ -163,8 +163,10 @@ test("with the check's own cause, the instruction names its fix and never says n
   assert.equal(adviceFor({ ...base, light: lit, cause: 'lightFlicker' }), 'flicker');
   assert.equal(adviceFor({ ...base, light: lit, cause: 'headMotion' }), 'moving');
   assert.equal(adviceFor({ ...base, light: lit, cause: 'agreeing' }), 'almost');
-  assert.equal(adviceFor({ ...base, light: lit, cause: 'waitingForBlink' }), 'blink');
-  assert.equal(adviceFor({ ...base, light: lit, cause: 'waitingForBlink', searchingMs: 10_000 }), 'almost');
+  // The blink ask is off unless asked for (blinkAsk): by default a blink wait says "almost", as before it, however long.
+  assert.equal(adviceFor({ ...base, light: lit, cause: 'waitingForBlink' }), 'almost');
+  assert.equal(adviceFor({ ...base, light: lit, cause: 'waitingForBlink', blinkAsk: true }), 'blink');
+  assert.equal(adviceFor({ ...base, light: lit, cause: 'waitingForBlink', blinkAsk: true, searchingMs: 10_000 }), 'almost');
   assert.equal(adviceFor({ ...base, light: lit, movement: 0.2, cause: 'agreeing' }), 'moving');
   assert.equal(adviceFor({ ...base, light: lit, cause: 'noFace' }), 'no_face');
   assert.equal(adviceFor({ ...base, light: lit, hasNumber: true, cause: 'shown' }), 'still');
@@ -217,8 +219,12 @@ test('only an instruction that asks the person to do something is shown', () => 
 
 test('a ready rate withheld for want of a blink asks for one once a face has waited BLINK_ASK_S with no number (SPEC-LIVE-1 T2)', async () => {
   const { BLINK_ASK_S, PulseGuide } = await import('../pulseGuide');
-  const base = { light: lit, faceFound: true, lampOn: false, hasNumber: false, movement: 0.01, cause: 'waitingForBlink' as const };
+  const base = { light: lit, faceFound: true, lampOn: false, hasNumber: false, movement: 0.01, cause: 'waitingForBlink' as const, blinkAsk: true };
   assert.equal(BLINK_ASK_S, 15.5);
+  // Off by default (an owner-run test): without blinkAsk the guide never asks, however long the wait.
+  const off = { ...base, blinkAsk: undefined };
+  for (const ms of [0, BLINK_ASK_S * 1000, 60_000, 600_000]) assert.equal(adviceFor({ ...off, searchingMs: ms }), 'almost');
+  const g0 = new PulseGuide(); for (let t = 0; t <= 60_000; t += 500) assert.equal(g0.next(t, { ...off, searchingMs: t }, false).text, null);
   assert.equal(needsYou('blink'), true);
   assert.equal(ADVICE.blink, 'Blink a couple of times');
   assert.equal(adviceFor({ ...base }), 'almost');

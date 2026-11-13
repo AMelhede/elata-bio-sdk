@@ -13,6 +13,7 @@ const OFF_SWITCHES: Record<string, string> = {
 	skinFallback: "2026-12-15", // patch layout v2 files from Mac, Windows and Firefox, the bench colour-cast copies and the full gate before it is turned on (evsave QUEUE FB2-M)
 	fpsCeiling: "2026-11-30", // being measured on received files and the full gate before it is turned on
 	startEvidence: "2026-12-10", // the first number's sequential start test: blind check and full gate, then on with the tracker or removed (evsave TRIED FB3)
+	smallBlinks: "2026-12-10", // the blink rule's slow and small blinks (evidence repo SPEC-LIVE-1 T3, T5): an owner-run test after its held-out lab check failed on photos; on by the owner's trade or removed
 	localSpread: "2026-12-10", // the line over its own local spread (movement bursts): blind check and full gate, then on by kind or removed (evsave TRIED ML4)
 	tracker: "2026-12-31", // the one-model redesign: measured on every received file, the lab and the full gate before it replaces the streak rules
 	blinkGate: "2026-11-30",
@@ -26,7 +27,9 @@ const OFF_SWITCHES: Record<string, string> = {
 // Still 6 on 2026-10-30: shortStreak decided on received recordings and turned on (its off slot gone), followRecent in.
 // 7 on 2026-11-11 for startEvidence, until 2026-12-10 (decided on the blind check and the gate: on, or removed). Back to 6 then.
 // 8 on 2026-11-11 for localSpread, until 2026-12-10 (decided on the blind check and the gate: on, or removed).
-const MAX_OFF = 8;
+// 9 on 2026-11-13 on purpose, for smallBlinks (an owner-run test: its held-out lab check failed on photos, received files
+// better), until 2026-12-10: on by the owner's trade, or removed. Back to 8 then.
+const MAX_OFF = 9;
 
 describe("off-by-default switch inventory", () => {
 	it("every rule off by default is listed with an expiry, and nothing listed is gone", () => {

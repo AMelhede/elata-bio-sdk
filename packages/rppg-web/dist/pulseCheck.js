@@ -141,6 +141,7 @@ export const PULSE_CHECK_RULE_NAMES = [
     "tracker",
     "startEvidence",
     "localSpread",
+    "smallBlinks",
 ];
 /**
  * Rule moreReadings (re-lock): how long a proven rate stays the one a new streak may return to. Measured on recorded webcam sessions
@@ -329,6 +330,8 @@ export const BLINK_BASE_MS = 2000;
  * (OWN_PULSE_WINDOW_S), so it still describes most of the window the check is reading.
  */
 export const BLINK_HOLD_MS = 5000;
+/** Rule blinkGate: a blink ends within this long (a real blink lasts about 100 to 400 ms, Caffier 2003). Rule smallBlinks lifts it. */
+export const BLINK_MAX_MS = 500;
 /**
  * Rule blinkGate, small blinks added up (evidence repo SPEC-LIVE-1 T5): a blink-shaped rise smaller than BLINK_RISE still
  * counts, as min(1, rise / BLINK_RISE) ^ BLINK_SMALL_POWER, and the eyes have blinked once the rises of the last
@@ -348,16 +351,16 @@ const medianOf = (xs) => {
 };
 /**
  * Rule blinkGate: a blink detector over blink scores in time order. Feed every frame's score; `seen` turns true once a
- * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus
- * BLINK_RISE, or once the small blinks of the last BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Needs half of
- * BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second). No time limit on the closure (a 500 ms cap
- * until 2026-11-12): a slow or deliberate blink counts, and at a few scores a second a short blink can span a second of
- * samples; eyes that stay shut never fall back, so they still never count. The cap bought nothing on the lab: with it
- * off, photos still never open and every person who blinks still does, at every score rate tested (evidence repo
- * SPEC-LIVE-1 T3).
+ * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus BLINK_RISE
+ * within BLINK_MAX_MS. Needs half of BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second).
+ * With rule smallBlinks (off unless true, an test switch an app turns on for a trial): no BLINK_MAX_MS cap on the closure, so a slow blink counts
+ * and eyes that stay shut still never fall back, and the gate also opens once the small blinks of the last
+ * BLINK_SMALL_WINDOW_MS add up (`riseSum` reaches 1). Its held-out lab check failed on photos (evidence repo SPEC-LIVE-1).
  */
 export class BlinkDetector {
-    constructor() {
+    /** smallBlinks (rule smallBlinks, off unless true): no BLINK_MAX_MS cap, and small blinks added up. Off: the rule as before it. */
+    constructor(smallBlinks = false) {
+        this.smallBlinks = smallBlinks;
         this.scores = [];
         this.start = null;
         /** The small-blink rise under way: its 2 s median, the bar it crossed and its largest rise so far. */
@@ -374,6 +377,8 @@ export class BlinkDetector {
         return sum;
     }
     push(t, score) {
+        if (!this.smallBlinks)
+            return this.pushCapped(t, score);
         const prev = this.scores
             .filter(([u]) => u >= t - BLINK_BASE_MS && u < t)
             .map(([, v]) => v);
@@ -408,6 +413,30 @@ export class BlinkDetector {
         }
         else
             this.small.peak = Math.max(this.small.peak, score - this.small.base);
+    }
+    /** The blink rule before smallBlinks (test.66), unchanged: one rise of BLINK_RISE that falls back within BLINK_MAX_MS. */
+    pushCapped(t, score) {
+        const prev = this.scores
+            .filter(([u]) => u >= t - BLINK_BASE_MS && u < t)
+            .map(([, v]) => v);
+        this.scores.push([t, score]);
+        while (this.scores.length && this.scores[0][0] < t - BLINK_BASE_MS)
+            this.scores.shift();
+        const covered = prev.length >= 2 && t - this.scores[0][0] >= BLINK_BASE_MS / 2;
+        if (this.start == null) {
+            if (!covered)
+                return;
+            const sorted = [...prev].sort((a, b) => a - b);
+            const n = sorted.length;
+            const base = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+            if (score >= base + BLINK_RISE)
+                this.start = { t, base };
+        }
+        else if (score < this.start.base + BLINK_RISE) {
+            if (t - this.start.t <= BLINK_MAX_MS)
+                this.seen = true;
+            this.start = null;
+        }
     }
     reset() {
         this.scores = [];
@@ -507,6 +536,7 @@ export function resolvePulseCheckRules(rules) {
         tracker: rules?.tracker === true,
         startEvidence: rules?.startEvidence === true,
         localSpread: rules?.localSpread === true,
+        smallBlinks: rules?.smallBlinks === true,
     };
 }
 /**
@@ -765,8 +795,6 @@ export class PulseCheck {
         this.headHandedOver = false;
         this.history = [];
         this.held = null;
-        /** Rule blinkGate: the blinks seen since the face appeared. */
-        this.blinks = new BlinkDetector();
         /** Rule moreReadings (re-lock): the latest proven rate and when it was proven, or null. */
         this.lastProven = null;
         /** Rule followRecent across a break: the last proven number, kept through a reset (FOLLOW_RESUME_MS). */
@@ -802,6 +830,7 @@ export class PulseCheck {
         this.unsupported = 0;
         this.evaluationCount = 0;
         this.rulesNow = resolvePulseCheckRules(opts.rules);
+        this.blinks = new BlinkDetector(this.rulesNow.smallBlinks);
         const pr = opts.personalRate;
         if (pr != null && !(pr > 0 && Number.isFinite(pr)))
             throw new RangeError(`personalRate must be a finite bpm above 0, not ${pr}`);

@@ -1,4 +1,4 @@
-import { BLINK_RISE, BlinkDetector, PulseCheck, resolvePulseCheckRules, shownPulseBpm } from "../pulseCheck";
+import { BLINK_MAX_MS, BLINK_RISE, BLINK_BASE_MS, BlinkDetector, PulseCheck, resolvePulseCheckRules, shownPulseBpm } from "../pulseCheck";
 
 // Rule blinkGate: no rate until the eyes have blinked since the face appeared; a photo does not blink.
 
@@ -14,9 +14,10 @@ function scores(s: number, level: number, jitter: number, blinks: { at: number; 
 	}
 	return out;
 }
-const seen = (xs: [number, number][]) => { const d = new BlinkDetector(); for (const [t, v] of xs) d.push(t, v); return d.seen; };
+/** With rule smallBlinks (an owner-run test, off unless true): no cap on a blink's closure, and small blinks added up. */
+const seen = (xs: [number, number][], small = true) => { const d = new BlinkDetector(small); for (const [t, v] of xs) d.push(t, v); return d.seen; };
 
-describe("BlinkDetector", () => {
+describe("BlinkDetector with smallBlinks (SPEC-LIVE-1 T3)", () => {
 	it("sees a real blink over open eyes", () => {
 		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: 200 }]))).toBe(true);
 	});
@@ -48,7 +49,7 @@ describe("BlinkDetector: small blinks added up (SPEC-LIVE-1 T5)", () => {
 		}
 		return out;
 	};
-	const firstSeen = (xs: [number, number][]) => { const d = new BlinkDetector(); for (const [t, v] of xs) { d.push(t, v); if (d.seen) return t / 1000; } return null; };
+	const firstSeen = (xs: [number, number][]) => { const d = new BlinkDetector(true); for (const [t, v] of xs) { d.push(t, v); if (d.seen) return t / 1000; } return null; };
 	it("opens on three 0.15 rises in 30 s, as a face seen from below blinks (6c03d8b8: largest rise 0.151)", () => {
 		expect(0.15).toBeLessThan(BLINK_RISE);
 		const t = firstSeen(smallBlinks(40, 0.43, 0.15, [5, 15, 25]));
@@ -62,7 +63,7 @@ describe("BlinkDetector: small blinks added up (SPEC-LIVE-1 T5)", () => {
 	it("never opens on a photo whose score shakes by 0.11, however long", () => {
 		expect(seen(scores(120, 0.4, 0.055))).toBe(false);
 		expect(seen(scores(120, 0.06, 0.055))).toBe(false);
-		const d = new BlinkDetector();
+		const d = new BlinkDetector(true);
 		for (const [t, v] of scores(120, 0.4, 0.055)) d.push(t, v);
 		expect(d.riseSum).toBeLessThan(1);
 	});
@@ -70,6 +71,69 @@ describe("BlinkDetector: small blinks added up (SPEC-LIVE-1 T5)", () => {
 		const t = firstSeen(smallBlinks(10, 0.1, 0.16, [3]));
 		expect(t).not.toBeNull();
 		expect(t!).toBeLessThan(3.5);
+	});
+});
+
+/** The blink detector of 0.15.0-test.66, copied byte for byte in behaviour: the reference the default must equal. */
+class Test66Blink {
+	private scores: [number, number][] = [];
+	private start: { t: number; base: number } | null = null;
+	seen = false;
+	push(t: number, score: number): void {
+		const prev = this.scores.filter(([u]) => u >= t - BLINK_BASE_MS && u < t).map(([, v]) => v);
+		this.scores.push([t, score]);
+		while (this.scores.length && this.scores[0][0] < t - BLINK_BASE_MS) this.scores.shift();
+		const covered = prev.length >= 2 && t - this.scores[0][0] >= BLINK_BASE_MS / 2;
+		if (this.start == null) {
+			if (!covered) return;
+			const sorted = [...prev].sort((a, b) => a - b);
+			const n = sorted.length;
+			const base = n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+			if (score >= base + 0.1574) this.start = { t, base };
+		} else if (score < this.start.base + 0.1574) {
+			if (t - this.start.t <= 500) this.seen = true;
+			this.start = null;
+		}
+	}
+}
+
+describe("BlinkDetector by default: the blink rule of test.66, unchanged (smallBlinks off)", () => {
+	const openAt = (d: { push(t: number, v: number): void; seen: boolean }, xs: [number, number][]) => { for (const [t, v] of xs) { d.push(t, v); if (d.seen) return t; } return null; };
+	const thin = (xs: [number, number][], hz: number) => xs.filter(([t], i) => i === 0 || Math.floor((t * hz) / 1000) !== Math.floor((xs[i - 1][0] * hz) / 1000));
+	it("keeps test.66's constants and its rule off unless asked", () => {
+		expect(BLINK_MAX_MS).toBe(500);
+		expect(BLINK_RISE).toBe(0.1574);
+		expect(resolvePulseCheckRules().smallBlinks).toBe(false);
+		expect(resolvePulseCheckRules({ smallBlinks: true }).smallBlinks).toBe(true);
+		expect(new BlinkDetector().smallBlinks).toBe(false);
+	});
+	it("refuses a slow blink over 500 ms, eyes that stay shut and small blinks, as test.66 did", () => {
+		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: 800 }]), false)).toBe(false);
+		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: BLINK_MAX_MS + 300 }]), false)).toBe(false);
+		expect(seen(scores(8, 0.06, 0.03, [{ at: 3, ms: 1500 }]), false)).toBe(false);
+		expect(seen(scores(5, 0.06, 0.03, [{ at: 3, ms: 200 }]), false)).toBe(true);
+		expect(seen(scores(5, 0.06, 0.03, [{ at: 0.3, ms: 200 }]), false)).toBe(false);
+		expect(seen(thin(scores(8, 0.06, 0.03, [{ at: 4, ms: 700 }]), 5.5), false)).toBe(false);
+	});
+	it("opens at exactly test.66's moment on every trace: blinks of 100 to 1500 ms, photos, small rises, 30 to 3.3 scores a second", () => {
+		let n = 0, opened = 0;
+		for (const level of [0.06, 0.2, 0.43]) for (const jitter of [0.01, 0.03, 0.06]) for (const ms of [100, 200, 400, 480, 520, 700, 1500])
+			for (const hz of [30, 15, 10, 5.5, 3.3]) for (const blinkAt of [[] as number[], [0.5], [3], [3, 9]]) {
+				const xs = thin(scores(12, level, jitter, blinkAt.map((at) => ({ at, ms }))), hz);
+				const a = openAt(new BlinkDetector(), xs), b = openAt(new Test66Blink(), xs);
+				expect(a).toBe(b); n++; if (b != null) opened++;
+			}
+		// Small rises just under the bar (the face seen from below) stay shut by default, as in test.66.
+		const small: [number, number][] = []; for (let i = 0; i < 60 * 30; i++) { const t = (i * 1000) / 30; small.push([t, 0.43 + ([5, 15, 25, 35].some((x) => t >= x * 1000 && t < x * 1000 + 300) ? 0.15 : 0) + 0.004 * 2 * rnd()]); }
+		expect(openAt(new BlinkDetector(), small)).toBe(openAt(new Test66Blink(), small));
+		expect(openAt(new BlinkDetector(), small)).toBeNull();
+		expect(openAt(new BlinkDetector(true), small)).not.toBeNull();
+		expect(n).toBe(3 * 3 * 7 * 5 * 4);
+		expect(opened).toBeGreaterThan(50);
+	});
+	it("a PulseCheck builds its detector from the rule: off by default, on with smallBlinks", () => {
+		expect((new PulseCheck({ rules: { blinkGate: true } }) as unknown as { blinks: BlinkDetector }).blinks.smallBlinks).toBe(false);
+		expect((new PulseCheck({ rules: { blinkGate: true, smallBlinks: true } }) as unknown as { blinks: BlinkDetector }).blinks.smallBlinks).toBe(true);
 	});
 });
 
