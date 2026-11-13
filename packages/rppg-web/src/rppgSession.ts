@@ -17,6 +17,7 @@ import {
 } from "./lastRate";
 import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
+import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
 import { SLOW_SWITCH_RULES, SlowSwitch, type SlowSwitchRecord } from "./slowSwitch";
 import {
 	PulseCheck,
@@ -1340,7 +1341,9 @@ async function resolveFaceMesh(
 	}
 
 	try {
-		const faceMesh = await loadFaceLandmarker();
+		// A face model preloadRppg started (rppgPreload.ts) is used when it loaded; else this loads one, as without it.
+		const preloaded = takePreloadedFaceModel();
+		const faceMesh = (preloaded ? await preloaded : null) ?? (await loadFaceLandmarker());
 		return { faceMesh, error: null };
 	} catch (cause) {
 		return {
@@ -1374,11 +1377,16 @@ async function resolveBackend(
 	// that reads nothing, but now says why through onError: before, a bundler that could not serve
 	// the WASM gave a session that ran, found a face and never produced a number, with no error.
 	try {
-		const backend = await loadWasmBackend(options.wasmImporter, {
-			strict: true,
-			jsUrl: options.wasmJsUrl,
-			binaryUrl: options.wasmBinaryUrl,
-		});
+		// The engine preloadRppg started with the same loader options (rppgPreload.ts) is used when it loaded; else
+		// (none, other options, or it failed) this loads it, as without it.
+		const preloaded = preloadedEngine({ importer: options.wasmImporter, jsUrl: options.wasmJsUrl, binaryUrl: options.wasmBinaryUrl });
+		const backend =
+			(preloaded ? await preloaded : null) ??
+			(await loadWasmBackend(options.wasmImporter, {
+				strict: true,
+				jsUrl: options.wasmJsUrl,
+				binaryUrl: options.wasmBinaryUrl,
+			}));
 		if (backend) return { backend, mode: "wasm" };
 		throw new Error("rPPG WASM backend loaded no pipeline.");
 	} catch (cause) {

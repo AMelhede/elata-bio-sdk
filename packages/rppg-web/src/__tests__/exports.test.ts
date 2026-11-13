@@ -126,6 +126,7 @@ describe('@elata-biosciences/rppg-web exports', () => {
       'averageGreenInROI',
       'loadWasmBackend',
       'createRppgSession',
+      'preloadRppg',
       'createManagedRppgSession',
       'computeWaveformPeriodicityProfile',
       'computeTraceWaveformDebug',

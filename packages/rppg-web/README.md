@@ -521,6 +521,10 @@ Advanced:
 - Drop to `RppgProcessor`, `DemoRunner`, frame sources, or generated WASM bindings only when you need custom orchestration that the session helper does not cover.
 - If you are debugging the SDK itself, compare against `createRppgSession()` first so you know whether the problem is in your app wiring or lower-level runtime behavior.
 
+`preloadRppg({ wasmJsUrl, wasmBinaryUrl })` starts loading the engine and the face model at page load, before the
+camera is asked for; the next `createRppgSession()` with the same WASM options uses them instead of loading again. It is
+safe to call more than once, and if it fails the session loads on its own as it would without it.
+
 `loadWasmBackend()` looks for packaged WASM bundles at common paths such as
 `/pkg/rppg_wasm.js` and `/rppg_wasm.js`.
 
@@ -531,6 +535,7 @@ and `get_metrics` or camelCase equivalents.
 ## Key Exports
 
 - `createRppgSession`
+- `preloadRppg`
 - `createManagedRppgSession`
 - `RppgSession`
 - `RppgProcessor`

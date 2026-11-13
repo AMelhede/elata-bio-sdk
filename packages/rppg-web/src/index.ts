@@ -88,6 +88,8 @@ export type {
 	CaptureFrameSample,
 	CaptureLimiting,
 } from "./captureConfidence";
+export { preloadRppg } from "./rppgPreload";
+export type { PreloadRppgOptions } from "./rppgPreload";
 export { loadWasmBackend } from "./wasmBackend";
 export { createUnavailableBackend } from "./wasmBackend";
 export type { LoadWasmBackendOptions, WasmImporter } from "./wasmBackend";
