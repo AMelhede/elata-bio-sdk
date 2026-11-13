@@ -1,5 +1,5 @@
 import { LIGHT_CLIP_MAX } from "./lightLevel.js";
-import { ANALYSIS_RATE_FLOOR_FPS, FACE_HOLD_KEEP_SHIFT, FACE_HOLD_MAX_MS, MediaPipeFaceFrameSource, } from "./mediaPipeFaceFrameSource.js";
+import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
 import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalPrior, writeLastReading, } from "./lastRate.js";
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
@@ -255,15 +255,6 @@ export class RppgSession {
     backgroundBursts() {
         const src = this.source;
         return (src.backgroundDuty?.bursts ?? []).map((b) => ({ ...b }));
-    }
-    /**
-     * With `analysisRateFloor`: what it did this session (frames read from a held face, finder runs and how many kept
-     * the held points, the finder's median time, the oldest face read), in the field names of a saved file's
-     * device.rate_floor; null without the option or the face mesh.
-     */
-    getRateFloor() {
-        const src = this.source;
-        return typeof src.rateFloorRecord === "function" ? src.rateFloorRecord() : null;
     }
     /**
      * With `slowSwitch`: what the switch did (when, the analysed rate before and after, whether it started switched from
@@ -543,21 +534,6 @@ export class RppgSession {
  * backend → {@link RppgSession}. Configure WASM loading with `wasmImporter` or
  * `wasmJsUrl` / `wasmBinaryUrl` when your bundler cannot resolve default paths.
  */
-/**
- * Session option analysisRateFloor as the frame source takes it: null for off (unset, false, or a floor that is not a
- * positive number), else the floor in frames a second and the kept-find shift, each at its default unless given.
- */
-export function resolveAnalysisRateFloor(option) {
-    if (option == null || option === false)
-        return null;
-    const o = option === true ? {} : typeof option === "number" ? { fps: option } : option;
-    const fps = o.fps ?? ANALYSIS_RATE_FLOOR_FPS;
-    const keepShift = o.keepShift ?? FACE_HOLD_KEEP_SHIFT;
-    const holdMs = o.holdMs ?? FACE_HOLD_MAX_MS;
-    if (!(Number.isFinite(fps) && fps > 0) || !(Number.isFinite(keepShift) && keepShift >= 0) || !(Number.isFinite(holdMs) && holdMs > 0))
-        return null;
-    return { fps, keepShift, holdMs };
-}
 export async function createRppgSession(options) {
     const sampleRate = options.sampleRate ?? 30;
     const windowSec = options.windowSec ?? 10;
@@ -610,9 +586,6 @@ export async function createRppgSession(options) {
     const source = faceMeshResult.faceMesh
         ? new MediaPipeFaceFrameSource(options.video, faceMeshResult.faceMesh, sampleRate, options.roiGeometryProfile, options.fixes)
         : new MediaPipeFrameSource(options.video, { fps: sampleRate });
-    const rateFloor = resolveAnalysisRateFloor(options.analysisRateFloor);
-    if (rateFloor && source instanceof MediaPipeFaceFrameSource)
-        source.rateFloor = rateFloor;
     // faceFinderWorker: the worker loads its model in the background and takes over once ready; until then the finder on
     // this thread runs, so a session never waits seconds for a phone to load a second model. The worker closes with the
     // session, so a restart never leaves a second model running.

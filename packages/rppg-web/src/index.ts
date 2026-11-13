@@ -48,15 +48,7 @@ export type {
 	DemoRunnerDropReason,
 } from "./demoRunner";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource";
-export {
-	ANALYSIS_RATE_FLOOR_FPS,
-	FACE_HOLD_KEEP_SHIFT,
-	FACE_HOLD_MAX_MS,
-	FINDER_COST_RUNS,
-	landmarkShift,
-	MediaPipeFaceFrameSource,
-	type RateFloorRecord,
-} from "./mediaPipeFaceFrameSource";
+export { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource";
 export { loadFaceLandmarker } from "./mediapipeLoader";
 export type {
 	FaceLandmarkerLike,
@@ -101,7 +93,6 @@ export { createUnavailableBackend } from "./wasmBackend";
 export type { LoadWasmBackendOptions, WasmImporter } from "./wasmBackend";
 export {
 	createRppgSession,
-	resolveAnalysisRateFloor,
 	RppgSession,
 } from "./rppgSession";
 export type {

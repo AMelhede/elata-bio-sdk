@@ -14,8 +14,9 @@ import { PULSE_CHECK_RULE_NAMES } from "../pulseCheck";
 // debt: the line over its own local spread, for windows a movement burst falls inside. Deleted, the line always read
 // that way, or its code removed, by its expiry; evsave TRIED ML4). 28 on 2026-11-13 for smallBlinks (off; named debt: an
 // owner-run test of the blink rule's slow and small blinks after its held-out lab check failed on photos. On by the
-// owner's trade, or its code removed, by 2026-12-10; evidence repo SPEC-LIVE-1).
-const RULE_CEILING = 28;
+// owner's trade, or its code removed, by 2026-12-10; evidence repo SPEC-LIVE-1). 27 on 2026-11-13: startEvidence removed
+// (blind check failed, net value 28.64 to 26.58; owner 2026-11-13: delete it).
+const RULE_CEILING = 27;
 
 describe("rule ceiling", () => {
 	it("the count of the pulse check's rules never grows without a deliberate change here", () => {

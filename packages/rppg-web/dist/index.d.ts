@@ -11,7 +11,7 @@ export { DemoRunner } from "./demoRunner.js";
 export { EYE_MESH, eyeOpening } from "./eyeOpening.js";
 export type { DemoRunnerOptions, DemoRunnerDiagnostics, DemoRunnerDropReason, } from "./demoRunner.js";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
-export { ANALYSIS_RATE_FLOOR_FPS, FACE_HOLD_KEEP_SHIFT, FACE_HOLD_MAX_MS, FINDER_COST_RUNS, landmarkShift, MediaPipeFaceFrameSource, type RateFloorRecord, } from "./mediaPipeFaceFrameSource.js";
+export { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 export { loadFaceLandmarker } from "./mediapipeLoader.js";
 export type { FaceLandmarkerLike, FaceLandmarkerResult, LoadFaceLandmarkerOptions, } from "./mediapipeLoader.js";
 export { averageGreenInROI } from "./frameSource.js";
@@ -25,7 +25,7 @@ export type { CaptureConfidenceConfig, CaptureConfidenceResult, CaptureFeatureIn
 export { loadWasmBackend } from "./wasmBackend.js";
 export { createUnavailableBackend } from "./wasmBackend.js";
 export type { LoadWasmBackendOptions, WasmImporter } from "./wasmBackend.js";
-export { createRppgSession, resolveAnalysisRateFloor, RppgSession, } from "./rppgSession.js";
+export { createRppgSession, RppgSession, } from "./rppgSession.js";
 export type { CreateRppgSessionOptions, ExperimentalHrvWindow, ExperimentalVitals, RppgSessionBackendMode, RppgSessionBackendPreference, RppgSessionDiagnostics, RppgSessionError, RppgSessionErrorCode, RppgSessionFaceTrackingMode, RppgSessionIssueCode, RppgSessionState, RppgSessionStatePhase, RppgSessionStateReason, RppgSessionStateStatus, } from "./rppgSession.js";
 export { createManagedRppgSession, ManagedRppgSession, } from "./managedRppgSession.js";
 export type { CreateManagedRppgSessionOptions, ManagedRppgSessionState, ManagedRppgSessionStatus, } from "./managedRppgSession.js";

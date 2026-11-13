@@ -53,79 +53,6 @@ export const LANDMARK_REUSE_MAX_MS = 150;
 export const LANDMARK_STILL_REUSE_FRAMES = 5;
 export const LANDMARK_STILL_REUSE_MAX_MS = 300;
 export const LANDMARK_STILL_SHIFT = 0.02;
-/**
- * Session option analysisRateFloor (off unless set): the pulse keeps its samples on any CPU. The pulse sample is the
- * mean colour of skin regions, read from the face box the finder last placed; the finder only says where the face is.
- * Where the finder takes longer than a camera frame, every run costs frames the camera delivered, and the fixed ages
- * above (150 and 300 ms) then end the reuse before it starts: the slowed bench analysed 4 to 9 of 15 frames a second,
- * each one a finder frame 200 to 330 ms apart (evsave TRIED 2026-11-12, L1). With the option, a finder run that the
- * schedule above asks for is put off, and the frame reads its regions from the held face, while ALL of these hold:
- *   1. the device is starved: with the finder frame as long as this device's last five took (their median, measured)
- *      and the camera's measured frame interval, the schedule above gives fewer than `fps` analysed frames a second
- *      (unheldRate: a prediction from two measurements, no window to fill, so it holds from the first second);
- *   2. a finder frame takes longer than the camera's frame interval (it costs frames; a slow camera on a fast CPU is
- *      left alone, holding would buy it nothing);
- *   3. the face is predicted to have moved under LANDMARK_STILL_SHIFT of its width since it was found, from its speed
- *      between the last two finds (the still-face rule above is this at 300 ms);
- *   4. it was found at most FACE_HOLD_MAX_MS ago (a head that starts to move is seen within that time, and the finder's
- *      own rhythm, one run per hold, stays under the pulse band);
- *   5. the check's blink gate is open (as for the still-face reuse: until then the finder keeps sampling the eyes).
- * A hold runs to limits 3 and 4, because a still face found again sooner tells the pulse nothing: the analysed rate
- * then follows the camera, less the one finder run every FACE_HOLD_MAX_MS. Nothing is latched and nothing is
- * remembered: a device over the floor never holds, and one that speeds up stops holding once three of its last five
- * finder frames say so.
- * `fps` comes from the band: a 180 bpm pulse is 3 Hz and the check trusts a line up to a third of the frame rate (rule
- * fpsCeiling's share), so 9 frames a second.
- *
- * A find that follows held frames moves the regions only when the face moved: when the new points lie within
- * `keepShift` of the face's width of the held ones on average, the held ones stay in use, so a still face is read from
- * the same pixels for as long as it stays, and the regions never re-snap at the finder's own rhythm (about once a
- * second on a slow device, inside the pulse band; testbed DECISIONS face-worker 2026-10-31).
- */
-export const ANALYSIS_RATE_FLOOR_FPS = 9;
-/**
- * The longest a found face is held, ms. From the band: one finder frame per hold is a rhythm in the samples, and it must
- * sit under the lowest rate the check reads (0.7 Hz, a period of 1429 ms), so the hold is the next half second above.
- * On the head tracks of 82 received files (evsave tools/headhold.mjs, a 267 ms finder frame on a 15 fps camera) the
- * frames held this way are more than 5% of the face's width from the held points in 5.3% (phones) and 5.8% (laptops)
- * of cases, against 7.4% and 6.8% for the plain 150 ms reuse every device runs today; 1000 ms gives 4.1% and 4.2% with
- * a rhythm inside the band, 2000 ms 6.1% and 6.3%.
- */
-export const FACE_HOLD_MAX_MS = 1500;
-export const FACE_HOLD_KEEP_SHIFT = 0.02;
-/** Finder frames whose median time stands for this device's (one slow run, a collector's pause, does not start a hold). */
-export const FINDER_COST_RUNS = 5;
-/**
- * Frames a second that reach pulse analysis under the still-face schedule (a find, then up to
- * LANDMARK_STILL_REUSE_FRAMES frames no older than LANDMARK_STILL_REUSE_MAX_MS) when a finder frame takes
- * `finderFrameMs` and the camera delivers a frame every `frameMs`: the first frame after the finder returns is frame
- * k0, the frames up to the age limit reuse it, the next one is the next find. `reuse` false is the finder on every
- * frame (fix landmarkEveryOther off).
- */
-export function unheldRate(finderFrameMs, frameMs, reuse = true) {
-    if (!(frameMs > 0) || !(finderFrameMs >= 0))
-        return Infinity;
-    const k0 = Math.floor(finderFrameMs / frameMs + 1e-6) + 1;
-    const r = reuse
-        ? Math.max(0, Math.min(LANDMARK_STILL_REUSE_FRAMES, Math.floor(LANDMARK_STILL_REUSE_MAX_MS / frameMs + 1e-6) - k0 + 1))
-        : 0;
-    return ((1 + r) * 1000) / ((k0 + r) * frameMs);
-}
-/** Mean distance between two finds' points, as a share of the newer face's width. */
-export function landmarkShift(a, b) {
-    const n = Math.min(a.length, b.length);
-    if (!n)
-        return Infinity;
-    let sum = 0, lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < n; i++) {
-        sum += Math.hypot(b[i].x - a[i].x, b[i].y - a[i].y);
-        if (b[i].x < lo)
-            lo = b[i].x;
-        if (b[i].x > hi)
-            hi = b[i].x;
-    }
-    return sum / n / Math.max(1e-6, hi - lo);
-}
 /** Centre and width of a set of landmarks, in the landmarks' own (normalised) units. */
 function faceSpan(lm) {
     let sx = 0, sy = 0, lo = Infinity, hi = -Infinity;
@@ -171,25 +98,6 @@ export class MediaPipeFaceFrameSource {
          * so it never gets the longer reuse. Without a check, never.
          */
         this.blinkGateOpen = () => false;
-        /**
-         * Session option analysisRateFloor (see ANALYSIS_RATE_FLOOR_FPS): null for off. Acts on the finder on this thread and
-         * on visible frames only; the worker finder and the hidden-page feed keep their own schedules.
-         */
-        this.rateFloor = null;
-        /** The clock a finder run is timed on (a test hands its own). */
-        this.clock = () => performance.now();
-        /** How long the last FINDER_COST_RUNS frames the finder ran on took on this thread, draw to handed on, ms. */
-        this.finderCosts = [];
-        /** The camera's frame interval as frameIntervalMs last gave it, for the record. */
-        this.lastFrameMs = null;
-        /** The callbacks of about the last second with the camera's own frame count, for its frame interval. */
-        this.presented = [];
-        /** The newest find's centre, width and time, and the face's speed between the last two finds (share of width per ms). */
-        this.lastSpan = null;
-        this.facePerMs = Infinity;
-        /** A frame since the last finder run read a held face. */
-        this.heldSinceFind = false;
-        this.floorStats = { held: 0, runs: 0, kept: 0, maxAge: 0, costs: [] };
         /**
          * Session option backgroundFrames (backgroundFrames.ts): while the page is hidden, frames come from the camera track
          * read in a worker instead of the video element, which gets no frame callbacks hidden. Set before start().
@@ -376,11 +284,6 @@ export class MediaPipeFaceFrameSource {
         this.lastFound = null;
         this.reuseRun = 0;
         this.faceStill = false;
-        this.lastSpan = null;
-        this.facePerMs = Infinity;
-        this.heldSinceFind = false;
-        this.finderCosts = [];
-        this.presented = [];
         // A result from before the stop belongs to the old frames: drop it, so a restart never places regions from it.
         this.asyncFinder?.take();
         this.pendingBlendshapes = undefined;
@@ -412,8 +315,6 @@ export class MediaPipeFaceFrameSource {
             : { width: w, height: h };
     }
     detectAndEmit(now, metadata, trackFrame) {
-        // analysisRateFloor: a frame the finder ran on is timed whole (draw, find, read, handed on): the thread's time.
-        const frameT0 = this.rateFloor ? this.clock() : 0;
         // A frame the feed's worker already drew at the analysis size and read: its bytes go on the canvas (for the face
         // finder) and are the frame's pixels, the same bytes this source's own draw and read give (checked by the feed).
         const read = trackFrame != null && "pixels" in trackFrame ? trackFrame : null;
@@ -450,7 +351,6 @@ export class MediaPipeFaceFrameSource {
         }
         let landmarks = null;
         let blendshapes;
-        let ranFinder = false;
         if (this.asyncFinder) {
             const finder = this.asyncFinder;
             for (const r of finder.take()) {
@@ -495,57 +395,23 @@ export class MediaPipeFaceFrameSource {
                 this.lastFound != null &&
                 this.reuseRun < maxFrames &&
                 now - this.lastFound.atMs <= maxMs;
-            // analysisRateFloor: the finder is put off and the frame reads the held face (holdFace: all five conditions).
-            const floor = trackFrame ? null : this.rateFloor;
-            if (floor)
-                this.notePresented(now, metadata);
-            const hold = !reuse && floor != null && this.lastFound != null && this.holdFace(now, floor.fps, floor.holdMs);
-            if ((reuse || hold) && this.lastFound) {
+            if (reuse && this.lastFound) {
                 landmarks = this.lastFound.landmarks;
-                if (reuse)
-                    this.reuseRun += 1;
-                else {
-                    this.heldSinceFind = true;
-                    this.floorStats.held += 1;
-                }
-                if (floor)
-                    this.floorStats.maxAge = Math.max(this.floorStats.maxAge, now - this.lastFound.atMs);
+                this.reuseRun += 1;
             }
             else
                 try {
                     this.reuseRun = 0;
-                    ranFinder = floor != null;
                     const result = this.faceLandmarker.detectForVideo(this.fixes.analysisWidth || trackFrame ? this.canvas : this.video, now);
                     landmarks = result?.faceLandmarks?.[0] ?? null;
                     const prev = this.lastFound;
-                    if (floor)
-                        this.floorStats.runs += 1;
-                    // The face's speed is read between the two newest finds; with the floor a kept find leaves older points in
-                    // lastFound, so the newest find's own span is kept beside it (equal to lastFound's without the option).
-                    const from = floor && prev && this.lastSpan && this.lastSpan.atMs === prev.atMs
-                        ? this.lastSpan
-                        : prev
-                            ? { ...faceSpan(prev.landmarks), atMs: prev.atMs }
-                            : null;
-                    if (landmarks && landmarks.length && from && prev && now > from.atMs) {
-                        const b = faceSpan(landmarks);
-                        const perMs = Math.hypot(b.x - from.x, b.y - from.y) / b.w / (now - from.atMs);
+                    if (landmarks && landmarks.length && prev && now > prev.atMs) {
+                        const a = faceSpan(prev.landmarks), b = faceSpan(landmarks);
+                        const perMs = Math.hypot(b.x - a.x, b.y - a.y) / b.w / (now - prev.atMs);
                         this.faceStill = perMs * LANDMARK_STILL_REUSE_MAX_MS < LANDMARK_STILL_SHIFT;
-                        this.facePerMs = perMs;
                     }
-                    else {
+                    else
                         this.faceStill = false;
-                        this.facePerMs = Infinity;
-                    }
-                    if (floor) {
-                        this.lastSpan = landmarks && landmarks.length ? { ...faceSpan(landmarks), atMs: now } : null;
-                        // A find after held frames moves the regions only when the face moved (FACE_HOLD_KEEP_SHIFT).
-                        if (this.heldSinceFind && landmarks && landmarks.length && prev && landmarkShift(prev.landmarks, landmarks) <= floor.keepShift) {
-                            landmarks = prev.landmarks;
-                            this.floorStats.kept += 1;
-                        }
-                        this.heldSinceFind = false;
-                    }
                     this.lastFound = landmarks ? { landmarks, atMs: now } : null;
                     const categories = result?.faceBlendshapes?.[0]?.categories;
                     if (categories && categories.length) {
@@ -593,86 +459,6 @@ export class MediaPipeFaceFrameSource {
         catch (error) {
             this.reportError("capture_failed", "capture", error);
         }
-        if (ranFinder) {
-            const cost = this.clock() - frameT0;
-            this.finderCosts.push(cost);
-            if (this.finderCosts.length > FINDER_COST_RUNS)
-                this.finderCosts.shift();
-            this.floorStats.costs.push(cost);
-            if (this.floorStats.costs.length > 200)
-                this.floorStats.costs.shift();
-        }
-    }
-    /**
-     * analysisRateFloor: whether this frame, for which the schedule asks for the finder, reads the held face instead
-     * (the five conditions at ANALYSIS_RATE_FLOOR_FPS).
-     */
-    holdFace(now, fps, holdMs) {
-        const found = this.lastFound;
-        if (!found)
-            return false;
-        const age = now - found.atMs;
-        if (!(age <= holdMs))
-            return false;
-        if (!(this.facePerMs * age <= LANDMARK_STILL_SHIFT))
-            return false;
-        if (!this.blinkGateOpen())
-            return false;
-        const cost = this.finderFrameMs();
-        const frameMs = this.frameIntervalMs(now);
-        if (cost == null || !(cost > frameMs))
-            return false;
-        return unheldRate(cost, frameMs, this.fixes.landmarkEveryOther) < fps;
-    }
-    /** The median time of the last FINDER_COST_RUNS frames the finder ran on, ms; null until that many were timed. */
-    finderFrameMs() {
-        if (this.finderCosts.length < FINDER_COST_RUNS)
-            return null;
-        const c = [...this.finderCosts].sort((x, y) => x - y);
-        return c[c.length >> 1];
-    }
-    /** The video frame callback's count of frames the camera has delivered (read or not), kept for about a second. */
-    notePresented(now, metadata) {
-        const n = metadata?.presentedFrames;
-        if (typeof n !== "number" || !Number.isFinite(n))
-            return;
-        const p = this.presented;
-        p.push({ at: now, n });
-        while (p.length > 2 && p[1].at <= now - 1000)
-            p.shift();
-    }
-    /**
-     * The camera's frame interval, ms: from the frames the video presented over about the last second, else (the timer
-     * path, or the first callback) from the rate the source was started at.
-     */
-    frameIntervalMs(now) {
-        const first = this.presented[0];
-        const last = this.presented[this.presented.length - 1];
-        const ms = first && last && last.n > first.n && last.at > first.at && last.at >= now - 1000
-            ? (last.at - first.at) / (last.n - first.n)
-            : 1000 / this.fps;
-        this.lastFrameMs = ms;
-        return ms;
-    }
-    /** analysisRateFloor: what it did this session (device.rate_floor of a saved file), or null without the option. */
-    rateFloorRecord() {
-        if (!this.rateFloor)
-            return null;
-        const c = [...this.floorStats.costs].sort((x, y) => x - y);
-        return {
-            fps: this.rateFloor.fps,
-            keep_shift: this.rateFloor.keepShift,
-            hold_ms: this.rateFloor.holdMs,
-            held_frames: this.floorStats.held,
-            finder_runs: this.floorStats.runs,
-            kept_finds: this.floorStats.kept,
-            finder_ms_median: c.length ? Math.round(c[c.length >> 1] * 10) / 10 : null,
-            camera_frame_ms: this.lastFrameMs != null ? Math.round(this.lastFrameMs * 10) / 10 : null,
-            unheld_fps: c.length && this.lastFrameMs != null
-                ? Math.round(unheldRate(c[c.length >> 1], this.lastFrameMs, this.fixes.landmarkEveryOther) * 10) / 10
-                : null,
-            max_age_ms: Math.round(this.floorStats.maxAge),
-        };
     }
     landmarksToROI(landmarks, width, height) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

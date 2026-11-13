@@ -76,7 +76,6 @@ describe("PulseCheck light rules, one switch each", () => {
 			skinFallback: false,
 			fpsCeiling: false,
 			tracker: false,
-			startEvidence: false,
 			localSpread: false,
 			smallBlinks: false,
 			slowDouble: true,

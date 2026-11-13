@@ -1,6 +1,5 @@
 import { type LightLevel } from "./lightLevel.js";
 import type { FrameSource } from "./frameSource.js";
-import { type RateFloorRecord } from "./mediaPipeFaceFrameSource.js";
 import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
@@ -130,20 +129,6 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * keeps the finder on this thread. Being measured: frames analysed on slowed browsers and phones.
      */
     faceFinderWorker?: boolean;
-    /**
-     * The pulse keeps its samples on any CPU (mediaPipeFaceFrameSource.ts, ANALYSIS_RATE_FLOOR_FPS), off unless set:
-     * while fewer than `fps` frames a second reach pulse analysis because the face finder takes longer than a camera
-     * frame, the finder is put off and each frame reads its regions from the face as last found, for as long as the face
-     * is predicted to have moved under 2% of its width and at most FACE_HOLD_MAX_MS; a find after held frames moves the
-     * regions only when the face moved more than `keepShift` of its width. Nothing is latched or remembered: a device
-     * over the floor is untouched. `true` is { fps: 9, keepShift: 0.02, holdMs: FACE_HOLD_MAX_MS }; a number sets `fps`. With the face mesh only,
-     * the finder on this thread, visible frames. `getRateFloor()` gives what it did, for the saved file.
-     */
-    analysisRateFloor?: boolean | number | {
-        fps?: number;
-        keepShift?: number;
-        holdMs?: number;
-    };
     /**
      * Slow-device switch (slowSwitch.ts), off unless set: when fewer than SLOW_SWITCH_FPS frames a second reach the
      * check on average across the SLOW_SWITCH_WINDOW_S whole seconds of its analysis window, all in a row (face tracked,
@@ -423,12 +408,6 @@ export declare class RppgSession {
      */
     backgroundBursts(): BackgroundBurst[];
     /**
-     * With `analysisRateFloor`: what it did this session (frames read from a held face, finder runs and how many kept
-     * the held points, the finder's median time, the oldest face read), in the field names of a saved file's
-     * device.rate_floor; null without the option or the face mesh.
-     */
-    getRateFloor(): RateFloorRecord | null;
-    /**
      * With `slowSwitch`: what the switch did (when, the analysed rate before and after, whether it started switched from
      * memory), in the field names of a saved file's device.slow_switch; null while it has not switched or without the
      * option. A copy.
@@ -499,15 +478,6 @@ export declare class RppgSession {
  * backend → {@link RppgSession}. Configure WASM loading with `wasmImporter` or
  * `wasmJsUrl` / `wasmBinaryUrl` when your bundler cannot resolve default paths.
  */
-/**
- * Session option analysisRateFloor as the frame source takes it: null for off (unset, false, or a floor that is not a
- * positive number), else the floor in frames a second and the kept-find shift, each at its default unless given.
- */
-export declare function resolveAnalysisRateFloor(option: CreateRppgSessionOptions["analysisRateFloor"]): {
-    fps: number;
-    keepShift: number;
-    holdMs: number;
-} | null;
 export declare function createRppgSession(options: CreateRppgSessionOptions): Promise<RppgSession>;
 /**
  * The pulse check a session runs with these options: none with `pulseCheck: false`; one that also

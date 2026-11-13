@@ -16,6 +16,7 @@
 //      nod at 90, and under a light at 96, shows 70;
 //   7. the packed ChestMotion (experimentalVitals' breathing) on generated frames: a chest moving 15 times a minute
 //      reads 15 within 1, a still one gives no clear line;
+// BREAK=6 leaves tracker out of DEFAULT_OFF (the rule defaults check goes red).
 // BREAK=3 makes check 7 expect 20 breaths a minute instead of 15.
 // BREAK=1 makes check 4 expect 90 bpm instead of 72, to see it go red; BREAK=2 makes check 6
 // expect the nod's 60 to show with headMotion on.
@@ -37,6 +38,13 @@ const run = (cmd, args, cwd) => {
 	if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
 	return r.stdout;
 };
+
+// The pulse-check rules off by default in this release (src/pulseCheck.ts resolvePulseCheckRules). Kept in step with the
+// release's default diff: a rule turned on by default leaves this list, a new off rule joins it, in the same change.
+// 2026-11-13 (test.68): startEvidence deleted, so it is no longer listed. BREAK=6 drops tracker from it to see it go red.
+const DEFAULT_OFF = ["moreReadings", "blinkGate", "skinFallback", "fpsCeiling", "tracker", "localSpread", "smallBlinks"].filter(
+	(n) => !(process.env.BREAK === "6" && n === "tracker"),
+);
 
 let failed = false;
 try {
@@ -85,12 +93,16 @@ const pipe = new glue.WasmRppgPipeline(30, 10);
 assert.equal(pipe.colour_projection_fix(), true, "fix on by default in the core");
 pipe.set_colour_projection_fix(false);
 assert.equal(pipe.colour_projection_fix(), false, "switch reaches the core");
-// Every fix switch and every pulse-check rule on by default (read from the package's own lists so a
-// new switch cannot be missed the way the count of five once went stale).
+// Every fix switch on by default, and every pulse-check rule at its default: off for the rules in DEFAULT_OFF, on for
+// every other (read from the package's own lists so a new switch cannot be missed the way the count of five once went
+// stale). DEFAULT_OFF is this release's list of rules off by default, kept in step with the release's default diff
+// (evsave tools/releasediff.mjs): a default flipped by accident either way turns this red.
+const DEFAULT_OFF = ${JSON.stringify(DEFAULT_OFF)};
 assert.deepEqual(Object.keys(sdk.resolveFixSwitches()).sort(), [...sdk.FIX_SWITCH_NAMES].sort());
 for (const [name, on] of Object.entries(sdk.resolveFixSwitches())) assert.equal(on, true, "default of fix " + name);
 assert.deepEqual(Object.keys(sdk.resolvePulseCheckRules()).sort(), [...sdk.PULSE_CHECK_RULE_NAMES].sort());
-for (const [name, on] of Object.entries(sdk.resolvePulseCheckRules())) assert.equal(on, true, "default of pulse-check rule " + name);
+for (const name of DEFAULT_OFF) assert.ok([...sdk.PULSE_CHECK_RULE_NAMES].includes(name), "DEFAULT_OFF names a rule the package does not have: " + name);
+for (const [name, on] of Object.entries(sdk.resolvePulseCheckRules())) assert.equal(on, !DEFAULT_OFF.includes(name), "default of pulse-check rule " + name);
 // everySecond: read once a second as an app does (the processor's rate history and tracker move with its reads);
 // otherwise once, at the end.
 function read(bpm, fixes, everySecond = false) {

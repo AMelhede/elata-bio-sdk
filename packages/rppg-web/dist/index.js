@@ -8,7 +8,7 @@ export { BpmBayesTracker, DEFAULT_BPM_TRACKER_CONFIG_V1, parseBpmTrackerConfigV1
 export { DemoRunner } from "./demoRunner.js";
 export { EYE_MESH, eyeOpening } from "./eyeOpening.js";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
-export { ANALYSIS_RATE_FLOOR_FPS, FACE_HOLD_KEEP_SHIFT, FACE_HOLD_MAX_MS, FINDER_COST_RUNS, landmarkShift, MediaPipeFaceFrameSource, } from "./mediaPipeFaceFrameSource.js";
+export { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 export { loadFaceLandmarker } from "./mediapipeLoader.js";
 export { averageGreenInROI } from "./frameSource.js";
 export { AffectTracker } from "./affectTracker.js";
@@ -16,7 +16,7 @@ export { BaselineCalibrator, DEFAULT_BASELINE_CALIBRATOR_CONFIG, } from "./basel
 export { CAPTURE_MOTION_RELIABILITY, CaptureConfidenceScorer, DEFAULT_CAPTURE_CONFIDENCE_CONFIG, scoreCaptureFeatures, } from "./captureConfidence.js";
 export { loadWasmBackend } from "./wasmBackend.js";
 export { createUnavailableBackend } from "./wasmBackend.js";
-export { createRppgSession, resolveAnalysisRateFloor, RppgSession, } from "./rppgSession.js";
+export { createRppgSession, RppgSession, } from "./rppgSession.js";
 export { createManagedRppgSession, ManagedRppgSession, } from "./managedRppgSession.js";
 export { computeWaveformPeriodicityProfile } from "./rppgDiagnostics.js";
 export { computeTraceWaveformDebug } from "./rppgDiagnostics.js";

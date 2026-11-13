@@ -12,7 +12,6 @@ const OFF_SWITCHES: Record<string, string> = {
 	moreReadings: "2026-11-30", // testers' paired runs; shows more numbers on photos, needs liveness first
 	skinFallback: "2026-12-15", // patch layout v2 files from Mac, Windows and Firefox, the bench colour-cast copies and the full gate before it is turned on (evsave QUEUE FB2-M)
 	fpsCeiling: "2026-11-30", // being measured on received files and the full gate before it is turned on
-	startEvidence: "2026-12-10", // the first number's sequential start test: blind check and full gate, then on with the tracker or removed (evsave TRIED FB3)
 	smallBlinks: "2026-12-10", // the blink rule's slow and small blinks (evidence repo SPEC-LIVE-1 T3, T5): an owner-run test after its held-out lab check failed on photos; on by the owner's trade or removed
 	localSpread: "2026-12-10", // the line over its own local spread (movement bursts): blind check and full gate, then on by kind or removed (evsave TRIED ML4)
 	tracker: "2026-12-31", // the one-model redesign: measured on every received file, the lab and the full gate before it replaces the streak rules
@@ -29,7 +28,8 @@ const OFF_SWITCHES: Record<string, string> = {
 // 8 on 2026-11-11 for localSpread, until 2026-12-10 (decided on the blind check and the gate: on, or removed).
 // 9 on 2026-11-13 on purpose, for smallBlinks (an owner-run test: its held-out lab check failed on photos, received files
 // better), until 2026-12-10: on by the owner's trade, or removed. Back to 8 then.
-const MAX_OFF = 9;
+// 8 on 2026-11-13: startEvidence removed (its blind check failed, net value 28.64 to 26.58; owner 2026-11-13: delete it).
+const MAX_OFF = 8;
 
 describe("off-by-default switch inventory", () => {
 	it("every rule off by default is listed with an expiry, and nothing listed is gone", () => {
@@ -53,12 +53,11 @@ describe("off-by-default switch inventory", () => {
 const SESSION_SWITCHES: Record<string, string> = {
 	faceFinderWorker: "2026-12-31", // the finder in a worker; the slow-device switch turns it on where frames are too few
 	backgroundFrames: "2026-12-31", // reading while hidden; the page turns it on per device kind
-	slowSwitch: "2026-11-30", // superseded by analysisRateFloor (evsave specs/SPEC-L1-SLOW.md): off on every kind since the 90 s slow cells showed no gain (TRIED 2026-11-11 15:40); deleted with its page wiring once the floor's gate is read, or by this date
-	analysisRateFloor: "2026-12-10", // the pulse keeps its samples on any CPU; the page turns it on per device kind on the slow cells' gate, or it is removed
+	slowSwitch: "2026-11-30", // the page turns it on for slow Chromium devices (owner, 2026-11-13); on in the library or removed by this date
 };
-// 4 on 2026-11-12 on purpose, for analysisRateFloor beside the slowSwitch it replaces; back to 3 when slowSwitch is
-// deleted (its expiry above).
-const MAX_SESSION_OFF = 4;
+// 4 on 2026-11-12 on purpose, for analysisRateFloor beside the slowSwitch it was to replace. 3 on 2026-11-13:
+// analysisRateFloor removed (no lab replay, no blind check; owner 2026-11-13: delete it), slowSwitch kept and on by the page.
+const MAX_SESSION_OFF = 3;
 
 describe("off-by-default session switch inventory", () => {
 	const src = (require("fs") as { readFileSync: (p: string, e: string) => string }).readFileSync(

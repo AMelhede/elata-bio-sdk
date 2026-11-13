@@ -4,13 +4,7 @@ import type {
 	FrameSourceError,
 	FrameSourceWithErrors,
 } from "./frameSource";
-import {
-	ANALYSIS_RATE_FLOOR_FPS,
-	FACE_HOLD_KEEP_SHIFT,
-	FACE_HOLD_MAX_MS,
-	MediaPipeFaceFrameSource,
-	type RateFloorRecord,
-} from "./mediaPipeFaceFrameSource";
+import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource";
 import {
 	defaultLastRateStore,
@@ -226,16 +220,6 @@ export type CreateRppgSessionOptions = Omit<
 	 * keeps the finder on this thread. Being measured: frames analysed on slowed browsers and phones.
 	 */
 	faceFinderWorker?: boolean;
-	/**
-	 * The pulse keeps its samples on any CPU (mediaPipeFaceFrameSource.ts, ANALYSIS_RATE_FLOOR_FPS), off unless set:
-	 * while fewer than `fps` frames a second reach pulse analysis because the face finder takes longer than a camera
-	 * frame, the finder is put off and each frame reads its regions from the face as last found, for as long as the face
-	 * is predicted to have moved under 2% of its width and at most FACE_HOLD_MAX_MS; a find after held frames moves the
-	 * regions only when the face moved more than `keepShift` of its width. Nothing is latched or remembered: a device
-	 * over the floor is untouched. `true` is { fps: 9, keepShift: 0.02, holdMs: FACE_HOLD_MAX_MS }; a number sets `fps`. With the face mesh only,
-	 * the finder on this thread, visible frames. `getRateFloor()` gives what it did, for the saved file.
-	 */
-	analysisRateFloor?: boolean | number | { fps?: number; keepShift?: number; holdMs?: number };
 	/**
 	 * Slow-device switch (slowSwitch.ts), off unless set: when fewer than SLOW_SWITCH_FPS frames a second reach the
 	 * check on average across the SLOW_SWITCH_WINDOW_S whole seconds of its analysis window, all in a row (face tracked,
@@ -731,16 +715,6 @@ export class RppgSession {
 	}
 
 	/**
-	 * With `analysisRateFloor`: what it did this session (frames read from a held face, finder runs and how many kept
-	 * the held points, the finder's median time, the oldest face read), in the field names of a saved file's
-	 * device.rate_floor; null without the option or the face mesh.
-	 */
-	getRateFloor(): RateFloorRecord | null {
-		const src = this.source as { rateFloorRecord?: () => RateFloorRecord | null };
-		return typeof src.rateFloorRecord === "function" ? src.rateFloorRecord() : null;
-	}
-
-	/**
 	 * With `slowSwitch`: what the switch did (when, the analysed rate before and after, whether it started switched from
 	 * memory), in the field names of a saved file's device.slow_switch; null while it has not switched or without the
 	 * option. A copy.
@@ -1056,22 +1030,6 @@ export class RppgSession {
  * backend → {@link RppgSession}. Configure WASM loading with `wasmImporter` or
  * `wasmJsUrl` / `wasmBinaryUrl` when your bundler cannot resolve default paths.
  */
-/**
- * Session option analysisRateFloor as the frame source takes it: null for off (unset, false, or a floor that is not a
- * positive number), else the floor in frames a second and the kept-find shift, each at its default unless given.
- */
-export function resolveAnalysisRateFloor(
-	option: CreateRppgSessionOptions["analysisRateFloor"],
-): { fps: number; keepShift: number; holdMs: number } | null {
-	if (option == null || option === false) return null;
-	const o = option === true ? {} : typeof option === "number" ? { fps: option } : option;
-	const fps = o.fps ?? ANALYSIS_RATE_FLOOR_FPS;
-	const keepShift = o.keepShift ?? FACE_HOLD_KEEP_SHIFT;
-	const holdMs = o.holdMs ?? FACE_HOLD_MAX_MS;
-	if (!(Number.isFinite(fps) && fps > 0) || !(Number.isFinite(keepShift) && keepShift >= 0) || !(Number.isFinite(holdMs) && holdMs > 0)) return null;
-	return { fps, keepShift, holdMs };
-}
-
 export async function createRppgSession(
 	options: CreateRppgSessionOptions,
 ): Promise<RppgSession> {
@@ -1140,8 +1098,6 @@ export async function createRppgSession(
 				options.fixes,
 			)
 		: new MediaPipeFrameSource(options.video, { fps: sampleRate });
-	const rateFloor = resolveAnalysisRateFloor(options.analysisRateFloor);
-	if (rateFloor && source instanceof MediaPipeFaceFrameSource) source.rateFloor = rateFloor;
 	// faceFinderWorker: the worker loads its model in the background and takes over once ready; until then the finder on
 	// this thread runs, so a session never waits seconds for a phone to load a second model. The worker closes with the
 	// session, so a restart never leaves a second model running.
