@@ -3,6 +3,7 @@ import type { FrameSource } from "./frameSource.js";
 import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
+import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
 import { PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
 import { type PulseCheckRecording } from "./pulseCheckRecording.js";
 import { ChestMotion, type ChestSample } from "./chestBreathing.js";
@@ -88,6 +89,16 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * pulseCheck.ts). For testing one rule at a time; leave out in an app.
      */
     pulseCheckRules?: PulseCheckRules;
+    /**
+     * With `pulseCheck`: run the rules gated for this device kind, the operating system plus the browser engine
+     * (kindDefaults.ts: the tracker and the face patches on Windows Chromium and iPhone WebKit, localSpread on the same
+     * two, fpsCeiling on Android Chromium, the agreeing rules off on Mac Safari and Windows Firefox). The kind's rules sit
+     * under `pulseCheckRules`, so an app's explicit rule wins. On unless false; false runs the plain library defaults
+     * (for A/B runs and the `pulseCheck: false` comparisons). `getKindDefaults()` says which kind and rules were used.
+     */
+    kindDefaults?: boolean;
+    /** With `kindDefaults`: the device the kind is read from, in place of `navigator` (tests and replays). */
+    device?: DeviceKindInput;
     /**
      * With `pulseCheck` and its rule followRecent: the rate the previous session proved (its getPulseCheckResume),
      * when this session replaces it after a camera restart. The same heart then shows again about 6 s in instead of 16,
@@ -293,6 +304,8 @@ type SessionInternals = {
     /** Where the last proven rate is kept (rememberRate), and the reading kept when the session started. */
     rateStore?: LastRateStore | null;
     lastReading?: LastReading | null;
+    /** With `kindDefaults`: the device kind and the rules and display it gets; null with the table off. */
+    kindDefaults?: KindDefaults | null;
     chestMotion?: ChestMotion | null;
     experimentalVitals?: boolean;
     /** The tracking-band timer's frames (experimentalHrv "tracking"); left out or null: the engine's HRV. */
@@ -392,6 +405,12 @@ export declare class RppgSession {
     exposureTime(): number | null;
     /** The person's last reading kept on the device when this session started (rememberRate), for the display; or null. */
     getLastReading(): LastReading | null;
+    /**
+     * The device kind this session read and the rules and display that kind gets (kindDefaults.ts), or null with
+     * `kindDefaults: false`. The rules the check runs are getBuildSwitches().pulseCheckRules (the app's own win);
+     * the display is the app's to build: `new PulseDisplay(session.getKindDefaults()?.display)`.
+     */
+    getKindDefaults(): KindDefaults | null;
     private keptAt;
     /** This session's name in the kept rates (its start): one entry per session in the person's own rate. */
     private readonly keptSession;

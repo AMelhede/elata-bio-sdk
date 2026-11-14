@@ -6,6 +6,7 @@ import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
 import { SLOW_SWITCH_RULES, SlowSwitch } from "./slowSwitch.js";
+import { kindDefaults, MESH_RULE_DEFAULTS } from "./kindDefaults.js";
 import { PulseCheck, pulseCheckCause, pulseCheckColourDamaged, shownPulseBpm, } from "./pulseCheck.js";
 import { RecordingPulseCheck, } from "./pulseCheckRecording.js";
 import { ChestMotion } from "./chestBreathing.js";
@@ -228,6 +229,14 @@ export class RppgSession {
     /** The person's last reading kept on the device when this session started (rememberRate), for the display; or null. */
     getLastReading() {
         return this.internals.lastReading ?? null;
+    }
+    /**
+     * The device kind this session read and the rules and display that kind gets (kindDefaults.ts), or null with
+     * `kindDefaults: false`. The rules the check runs are getBuildSwitches().pulseCheckRules (the app's own win);
+     * the display is the app's to build: `new PulseDisplay(session.getKindDefaults()?.display)`.
+     */
+    getKindDefaults() {
+        return this.internals.kindDefaults ?? null;
     }
     /** A rate proven on this face (not itself a hand-over) is kept for the next session. */
     keepLastRate(check) {
@@ -553,9 +562,12 @@ export async function createRppgSession(options) {
         : readLastReading(rateStore, Date.now());
     // slowSwitch: a camera remembered as slow starts with the switched rules (and below, the finder in its worker).
     const slowRemembered = typeof options.slowSwitch === "object" && options.slowSwitch?.remembered === true;
+    // kindDefaults: the gated rules of this device kind under the app's own (kindDefaults.ts); off, the app's rules alone.
+    const kind = options.kindDefaults === false ? null : kindDefaults(options.device ?? {});
+    const appRules = kind ? { ...kind.rules, ...options.pulseCheckRules } : options.pulseCheckRules;
     const startRules = slowRemembered
-        ? { ...options.pulseCheckRules, ...SLOW_SWITCH_RULES }
-        : options.pulseCheckRules;
+        ? { ...appRules, ...SLOW_SWITCH_RULES }
+        : appRules;
     const checkOptions = {
         ...options,
         pulseCheckRules: startRules,
@@ -730,6 +742,7 @@ export async function createRppgSession(options) {
         video: options.video,
         rateStore,
         lastReading,
+        kindDefaults: kind,
         chestMotion,
         experimentalVitals: options.experimentalVitals === true,
         hrvRegions,
@@ -765,7 +778,7 @@ export async function createRppgSession(options) {
  */
 /** The rule settings a session with the face mesh starts from; an app's own settings win. */
 export function meshRuleDefaults(rules) {
-    return { moreReadings: true, blinkGate: true, ...(rules ?? {}) };
+    return { ...MESH_RULE_DEFAULTS, ...(rules ?? {}) };
 }
 export function sessionPulseCheck(options) {
     if (options.pulseCheck === false)

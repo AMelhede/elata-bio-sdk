@@ -149,15 +149,34 @@ Things to know while testing:
 - Every result worth keeping should be logged with `RPPG_WEB_BUILD_VERSION` and
   `session.getBuildSwitches()`.
 
+## Per device kind: the gated rules and display by default
+
+A session reads its device kind, the operating system plus the browser engine (`resolveDeviceKind()`: Windows Chromium,
+iPhone WebKit, Mac Safari, ...), and runs the pulse-check rules gated for that kind with no rules passed: the tracker with
+the face patches and `localSpread` on Windows Chromium and iPhone WebKit, `fpsCeiling` on Android Chromium, the agreeing
+rules (`clearWindows`, `coherentStart`, `steadyLight`) off on Mac Safari and Windows Firefox, every other rule at its
+default. A switch reaches only the kinds whose received sessions were scored with it; each carries its count
+(`KIND_EVIDENCE`), and a test fails when a kind is switched on with none. An app's own `pulseCheckRules` sit on top
+(an explicit rule wins); `kindDefaults: false` runs the plain defaults (for A/B runs and the `pulseCheck: false`
+comparisons); `session.getKindDefaults()` says which kind, rules and display were used.
+
+```ts
+const session = await createRppgSession({ video }); // the kind's rules
+const display = new PulseDisplay(session.getKindDefaults()?.display ?? kindDisplayOptions()); // the kind's display
+```
+
+The display per kind (`DISPLAY_BY_KIND`) is `PULSE_DISPLAY_RECOMMENDED` with its 5 s median everywhere, and a 3 s smoother
+with a 2 bpm band in place of the median on Windows Chromium and Android Chromium.
+
 ## Guidance, camera helpers and the last reading
 
 What every camera heart-rate app needs around the number, in the library so every app behaves the same:
 
 ```ts
-import { createRppgSession, PulseDisplay, PULSE_DISPLAY_RECOMMENDED, PulseGuide, keepScreenOn, watchCameraReturn } from "@elata-biosciences/rppg-web";
+import { createRppgSession, kindDisplayOptions, PulseDisplay, PulseGuide, keepScreenOn, watchCameraReturn } from "@elata-biosciences/rppg-web";
 
 const session = await createRppgSession({ video, pulseCheckResume: previous?.getPulseCheckResume() });
-const display = new PulseDisplay(PULSE_DISPLAY_RECOMMENDED); // a 5 s step, recent for 30 s, 60% follow
+const display = new PulseDisplay(kindDisplayOptions()); // this device kind's display: a 5 s step, recent for 30 s, 60% follow
 const last = session.getLastReading(); // the person's last reading on this device (rememberRate, on unless false)
 if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs }); // shown with its age until a new number
 const guide = new PulseGuide();

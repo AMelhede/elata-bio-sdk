@@ -1,0 +1,230 @@
+/**
+ * The gated setting per device kind: the pulse check's rules and the display each kind gets by default, so every app
+ * runs what the received recordings of that kind were scored on, with no rules of its own (test.69).
+ *
+ * A device kind is the operating system plus the browser engine (Windows Chromium, iPhone WebKit, Mac Safari, ...). A
+ * switch reaches only the kinds it was tested on; every other kind keeps the last setting proven on it. Each switch on
+ * for a kind carries the count of received sessions of that exact kind that ran it (KIND_EVIDENCE), or a named reason
+ * (UNPROVEN_ON); __tests__/kindDefaults.test.ts fails when a kind is on with neither. The table was the testbed page's
+ * own per-kind code (its page of 2026-11-14) and moved here unchanged, so the page and the library cannot drift
+ * (testbed DECISIONS.md#kind-table-in-library).
+ *
+ * createRppgSession applies it by default: the kind's rules sit under the app's own `pulseCheckRules` (an app's
+ * explicit rule wins), and `kindDefaults: false` turns the table off (the plain library defaults, for A/B runs and the
+ * `pulseCheck: false` comparisons). The display is the app's: `new PulseDisplay(kindDisplayOptions())`.
+ *
+ * Self-contained on purpose: it imports only PulseDisplay's constants, so a replay tool can read the table from a
+ * packed build without running a session.
+ */
+import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED } from "./pulseDisplay.js";
+/** The operating system from the user agent and touch points (an iPad asking for the desktop site reads as a Mac with touch). */
+export function deviceClass(userAgent, maxTouchPoints) {
+    const ua = userAgent ?? "";
+    if (/\biPhone\b/.test(ua))
+        return "iphone";
+    if (/\biPad\b/.test(ua) || (/\bMacintosh\b/.test(ua) && maxTouchPoints > 1))
+        return "ipad";
+    if (/\bAndroid\b/.test(ua))
+        return "android";
+    if (/\bWindows\b/.test(ua))
+        return "windows";
+    if (/\bMacintosh\b/.test(ua))
+        return "mac";
+    return "other";
+}
+/**
+ * The browser, named from what a page can read: the brand list (navigator.userAgentData.brands, Chromium browsers),
+ * navigator.brave (that browser only) and the user agent. That browser sends Chrome's user agent, so the agent alone
+ * cannot tell them apart. An iPhone app's built-in browser drops "Safari/" from the agent or sends its real build; Android's adds "; wv)".
+ */
+export function browserName(ua, brands, braveApi) {
+    const b = (brands ?? []).map((x) => x.brand);
+    if (braveApi || b.some((x) => x.toLowerCase() === "brave"))
+        return "brave";
+    if (/\b(iPhone|iPad|iPod)\b/.test(ua)) {
+        if (/CriOS\//.test(ua))
+            return "chrome-ios";
+        if (/FxiOS\//.test(ua))
+            return "firefox-ios";
+        // Safari freezes its build at Mobile/15E148 (WebKit bug 184159); an app's built-in browser sends the real build.
+        if (!/Safari\//.test(ua))
+            return "ios-in-app";
+        const build = /Mobile\/(\w+)/.exec(ua)?.[1];
+        return build && build !== "15E148" ? "ios-in-app" : "safari";
+    }
+    if (/; wv\)/.test(ua))
+        return "android-webview";
+    if (b.includes("Microsoft Edge") || /Edg\//.test(ua))
+        return "edge";
+    if (b.includes("Opera") || /OPR\//.test(ua))
+        return "opera";
+    if (/SamsungBrowser\//.test(ua))
+        return "samsung";
+    if (b.includes("Google Chrome"))
+        return "chrome";
+    if (/Firefox\//.test(ua))
+        return "firefox";
+    if (/Chrome\//.test(ua))
+        return "chromium";
+    if (/Safari\//.test(ua))
+        return "safari";
+    return "unknown";
+}
+export function engineOf(cls, browser) {
+    if (cls === "iphone" || cls === "ipad")
+        return "webkit";
+    if (browser === "firefox" || browser === "firefox-ios")
+        return "firefox";
+    if (browser === "safari" || browser === "chrome-ios" || browser === "ios-in-app")
+        return "webkit";
+    if (browser == null || browser === "unknown")
+        return "unknown";
+    return "chromium";
+}
+/** The device kind, system plus engine, in the names KIND_EVIDENCE uses ("other" for every other system). */
+export function deviceKindName(cls, browser) {
+    if (cls === "other")
+        return "other";
+    const e = engineOf(cls, browser);
+    return `${cls}-${cls === "mac" && e === "webkit" ? "safari" : e}`;
+}
+/** The device kind of this browser (or of the device described): the same reading the testbed page records per file. */
+export function resolveDeviceKind(input = {}) {
+    const nav = typeof navigator === "undefined" ? {} : navigator;
+    const ua = input.userAgent ?? nav.userAgent ?? "";
+    const cls = deviceClass(ua, input.maxTouchPoints ?? nav.maxTouchPoints ?? 0);
+    const browser = input.browser ??
+        browserName(ua, input.brands !== undefined ? input.brands : (nav.userAgentData?.brands ?? null), input.braveApi ?? "brave" in nav);
+    return { deviceClass: cls, browser, kind: deviceKindName(cls, browser) };
+}
+/**
+ * Rule tracker (the one-model pulse tracker in place of the streak rules): Windows Chromium and iPhone WebKit, the kinds
+ * whose received sessions proved it on the displayed number (testbed DECISIONS.md#tracker-per-kind). Android Chromium
+ * lost references with it, both Mac kinds lost, Windows Firefox rests on one session, iPad has no file.
+ */
+export function trackerByDefault(cls, browser) {
+    if (cls === "windows")
+        return browser !== "firefox";
+    return cls === "iphone";
+}
+/**
+ * Rule localSpread (the line over its own spread in the 1.5 s around it): Windows Chromium and iPhone WebKit
+ * (testbed DECISIONS.md#local-spread, #local-spread-iphone). Mac Chromium showed no gain and a later first number.
+ */
+export function localSpreadByDefault(cls, browser) {
+    if (cls === "windows")
+        return browser !== "firefox";
+    return cls === "iphone";
+}
+/**
+ * The agreeing rules of the streak path (clearWindows, coherentStart, steadyLight) off on Mac Safari and Windows
+ * Firefox only (testbed DECISIONS.md#agreeing-off-by-kind). Not on Android nor Mac Chromium; the tracker kinds do not
+ * run these rules.
+ */
+export function agreeingOffByDefault(cls, browser) {
+    const k = deviceKindName(cls, browser);
+    return k === "mac-safari" || k === "windows-firefox";
+}
+/**
+ * Rule fpsCeiling (a line above 0.33 of the window's own frame rate is a fold of a faster rate): Android Chromium,
+ * where cameras under 9 fps were received (testbed DECISIONS.md#fps-ceiling-android). It changes nothing at 9.1 fps and up.
+ */
+export function fpsCeilingByDefault(cls, browser) {
+    return cls === "android" && browser !== "firefox";
+}
+/** The rules the agreeing switch turns off. */
+export const AGREEING_RULES_OFF = Object.freeze({ clearWindows: false, coherentStart: false, steadyLight: false });
+/**
+ * The rules a session with the face mesh starts from (it gives the blink scores and the forehead's patches): moreReadings
+ * with blinkGate. Without the mesh blinkGate would withhold every rate, so both stay off (testbed DECISIONS.md#library-defaults).
+ */
+export const MESH_RULE_DEFAULTS = Object.freeze({ moreReadings: true, blinkGate: true });
+/**
+ * The pulse check's rules for a device kind, each named: tracker and the face patches (allPatches) together, localSpread,
+ * fpsCeiling, and the agreeing rules where the kind turns them off. Every rule not named keeps its library default.
+ */
+export function kindPulseCheckRules(device) {
+    const { deviceClass: c, browser: b } = device;
+    const tracker = trackerByDefault(c, b);
+    return {
+        tracker,
+        // The face patches only with the tracker: the kinds that keep the streak rules keep the estimator they ran on.
+        allPatches: tracker,
+        localSpread: localSpreadByDefault(c, b),
+        fpsCeiling: fpsCeilingByDefault(c, b),
+        ...(agreeingOffByDefault(c, b) ? AGREEING_RULES_OFF : {}),
+    };
+}
+/** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */
+export const DISPLAY_TODAY = Object.freeze({
+    ...PULSE_DISPLAY_RECOMMENDED,
+    medianMs: PULSE_DISPLAY_MEDIAN_MS,
+    hystBpm: 0,
+    smoothS: 0,
+    bandBpm: PULSE_DISPLAY_BAND_BPM,
+});
+/**
+ * The smoothed display: one smoother of 3 s and a 2 bpm band in place of the 5 s median, the refresh and follow. On for
+ * Windows Chromium and Android Chromium, where received sessions showed fewer changes a minute with every reference in
+ * the bar unchanged; iPhone, Mac Chromium and Windows Firefox showed more changes and keep DISPLAY_TODAY
+ * (testbed DECISIONS.md#display-smooth).
+ */
+export const DISPLAY_SMOOTH = Object.freeze({ ...DISPLAY_TODAY, smoothS: 3, bandBpm: 2 });
+/** Every device kind's display; a kind not listed gets DISPLAY_TODAY. */
+export const DISPLAY_BY_KIND = Object.freeze({
+    "windows-chromium": DISPLAY_SMOOTH,
+    "windows-firefox": DISPLAY_TODAY,
+    "android-chromium": DISPLAY_SMOOTH,
+    "android-firefox": DISPLAY_TODAY,
+    "iphone-webkit": DISPLAY_TODAY,
+    "ipad-webkit": DISPLAY_TODAY,
+    "mac-chromium": DISPLAY_TODAY,
+    "mac-safari": DISPLAY_TODAY,
+    "mac-firefox": DISPLAY_TODAY,
+    other: DISPLAY_TODAY,
+});
+/** Whether a kind's display is the smoothed one. */
+export function displaySmoothByDefault(kind) {
+    return (DISPLAY_BY_KIND[kind] ?? DISPLAY_TODAY).smoothS > 0;
+}
+/** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
+export function kindDisplayOptions(kind = resolveDeviceKind()) {
+    const k = typeof kind === "string" ? kind : kind.kind;
+    return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY) };
+}
+/** The kind of this browser (or of the device described), its rules and its display. */
+export function kindDefaults(input = {}) {
+    const d = "kind" in input && "deviceClass" in input ? input : resolveDeviceKind(input);
+    return { ...d, rules: kindPulseCheckRules(d), display: kindDisplayOptions(d.kind) };
+}
+/**
+ * Received sessions per device kind that ran each switch at the setting the function returns true for, from every
+ * received recording replayed per kind (the counts the testbed page held on 2026-11-14).
+ * Kinds: windows-chromium (Chrome, Edge and other Chromium browsers), windows-firefox, android-chromium (Chrome, Samsung, ...),
+ * android-firefox, iphone-webkit (every iOS browser), ipad-webkit, mac-chromium, mac-safari, mac-firefox, other.
+ * __tests__/kindDefaults.test.ts fails when a function is on for a kind with no run listed here that is not named in
+ * UNPROVEN_ON: a change that touches a kind with no received run on that exact kind ships off for it.
+ */
+export const KIND_EVIDENCE = Object.freeze({
+    // Every received session replayed at the setting (2026-11-08).
+    trackerByDefault: { "windows-chromium": 86, "iphone-webkit": 8 },
+    // Every received session replayed with the rule on (2026-11-11; iPhone 2026-11-14).
+    localSpreadByDefault: { "windows-chromium": 82, "iphone-webkit": 9 },
+    // Every received session replayed with the three rules off (2026-11-12).
+    agreeingOffByDefault: { "mac-safari": 8, "windows-firefox": 1 },
+    // Every android-chromium session replayed with the ceiling on: identical; 7 ran under 9.1 fps, the only ones it can touch.
+    fpsCeilingByDefault: { "android-chromium": 53 },
+    // Every received session replayed per read with it (2026-11-12): the sessions with a reference per kind.
+    displaySmoothByDefault: { "windows-chromium": 54, "android-chromium": 22 },
+});
+/**
+ * Kinds a switch is on for with no run at that setting, each with its reason, so none can hide. The test fails if a
+ * listed kind gains a run (then it moves into KIND_EVIDENCE) or stops being on. None today.
+ */
+export const UNPROVEN_ON = Object.freeze({
+    trackerByDefault: {},
+    localSpreadByDefault: {},
+    agreeingOffByDefault: {},
+    fpsCeilingByDefault: {},
+    displaySmoothByDefault: {},
+});
