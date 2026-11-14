@@ -64,6 +64,20 @@ export declare function headMatches(head: readonly HeadRow[], atMs: number, bpm:
  */
 export declare function headKeepsTime(head: readonly HeadRow[], atMs: number, bpm: number): boolean;
 /**
+ * The smallest line at the rate, over the face's width, that a still head's own pulse cannot make: a resting heartbeat
+ * nudges the head at its rate (the nudge headMoving leaves alone, 0.75% of the face in headMotion.test.ts's known
+ * answer), while a nod the size the eye sees (3 px on a 190 px face, 1.6%) is the head's own rhythm. Scale-free (the
+ * face's width), so it holds on every camera, distance and resolution.
+ */
+export declare const HEAD_STILL_NOD_SIZE = 0.01;
+/**
+ * A head that is not moving by headMoving's spread still keeps time with `bpm` when its movement at the rate (not half)
+ * is a line HEAD_MIN_SNR_DB over the rest and HEAD_STILL_NOD_SIZE of the face's width on either axis: a small steady nod
+ * at the shown rate is not a pulse, whatever the head's total spread (VERIFY-NOD, 2026-11-13: the packed check's nod at
+ * 60, 1.6% of the face, spread 0.013 under the 0.07 bar, showed 43 numbers at 59 to 60 from test.55 on).
+ */
+export declare function headNods(head: readonly HeadRow[], atMs: number, bpm: number): boolean;
+/**
  * The head is moving: its spread over the last 8 s (position and size, over the face's width) above HEAD_MOVING_MIN,
  * the bar "hold still" uses (pulseGuide MOVE_MAX, movementOf, the same measure). A still head cannot keep time with a
  * walk, and a resting heartbeat nudges the head at its own rate: gated so, the recorded walk was still caught 32 of 32

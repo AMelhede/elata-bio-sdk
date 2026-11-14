@@ -190,8 +190,27 @@ export function headMatches(head, atMs, bpm) {
  */
 export function headKeepsTime(head, atMs, bpm) {
     if (!headMoving(head, atMs))
-        return false;
+        return headNods(head, atMs, bpm);
     return headCarries(head, atMs, bpm) || (bpm / 2 >= OWN_PULSE_BAND_HZ[0] * 60 && headCarries(head, atMs, bpm / 2));
+}
+/**
+ * The smallest line at the rate, over the face's width, that a still head's own pulse cannot make: a resting heartbeat
+ * nudges the head at its rate (the nudge headMoving leaves alone, 0.75% of the face in headMotion.test.ts's known
+ * answer), while a nod the size the eye sees (3 px on a 190 px face, 1.6%) is the head's own rhythm. Scale-free (the
+ * face's width), so it holds on every camera, distance and resolution.
+ */
+export const HEAD_STILL_NOD_SIZE = 0.01;
+/**
+ * A head that is not moving by headMoving's spread still keeps time with `bpm` when its movement at the rate (not half)
+ * is a line HEAD_MIN_SNR_DB over the rest and HEAD_STILL_NOD_SIZE of the face's width on either axis: a small steady nod
+ * at the shown rate is not a pulse, whatever the head's total spread (VERIFY-NOD, 2026-11-13: the packed check's nod at
+ * 60, 1.6% of the face, spread 0.013 under the 0.07 bar, showed 43 numbers at 59 to 60 from test.55 on).
+ */
+export function headNods(head, atMs, bpm) {
+    const m = headAtRate(head, atMs, bpm);
+    if ("blind" in m)
+        return false;
+    return m.axes.some((a) => a.snrDb >= HEAD_MIN_SNR_DB && a.size >= HEAD_STILL_NOD_SIZE);
 }
 /**
  * The head is moving: its spread over the last 8 s (position and size, over the face's width) above HEAD_MOVING_MIN,
