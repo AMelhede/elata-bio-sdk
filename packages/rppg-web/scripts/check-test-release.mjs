@@ -29,11 +29,15 @@ for (const f of [
 	if (!existsSync(path.join(root, f))) problems.push(`missing ${f}`);
 }
 
-if (pkg.name !== "@amelhede/rppg-web") problems.push(`name is ${pkg.name}`);
-if (!/-test\.\d+$/.test(pkg.version))
-	problems.push(`version ${pkg.version} is not a -test.N version`);
-if (pkg.publishConfig?.tag !== "test")
-	problems.push("publishConfig.tag is not 'test'");
+// 2026-11-14: the official release (name @elata-biosciences/rppg-web, version X.Y.Z, tag latest) passes the same checks as a test build.
+const official = pkg.name === "@elata-biosciences/rppg-web" && /^\d+\.\d+\.\d+$/.test(pkg.version);
+if (!official) {
+	if (pkg.name !== "@amelhede/rppg-web") problems.push(`name is ${pkg.name}`);
+	if (!/-test\.\d+$/.test(pkg.version))
+		problems.push(`version ${pkg.version} is not a -test.N version`);
+	if (pkg.publishConfig?.tag !== "test")
+		problems.push("publishConfig.tag is not 'test'");
+}
 
 const built = path.join(root, "dist/buildInfo.js");
 if (existsSync(built)) {
@@ -153,7 +157,7 @@ for (const p of shipped) {
 		problems.push(`${path.relative(root, p)}: ${what}`);
 }
 
-if (process.argv.includes("--publish")) {
+if (process.argv.includes("--publish") && !official) {
 	const tag = process.env.npm_config_tag ?? "latest";
 	if (tag === "latest")
 		problems.push("npm tag is 'latest': publish with --tag test (see PUBLISHING.md)");

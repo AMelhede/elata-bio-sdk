@@ -1,21 +1,23 @@
 {
-	"name": "@amelhede/rppg-web",
-	"version": "0.15.0-test.69",
-	"description": "Test build of the Elata rPPG web SDK (Elata main after rppg-web 0.14.0) with seven fix switches (five heart-rate fixes and two speed changes) and a real-pulse check with twenty-seven rules, each with an on/off switch, every fix and every rule but two on by default (those two on with the face mesh), a forehead read from many small skin patches, on with the face mesh, a measured face-framing minimum, and an opt-in recording of what the check is fed for offline replay, for testing in apps only.",
+	"name": "@elata-biosciences/rppg-web",
+	"version": "0.15.0",
+	"description": "TypeScript wrapper for the Elata rPPG pipeline: heart rate from a camera, with a real-pulse check (moreReadings and blinkGate on with the face mesh)",
 	"license": "MIT",
-	"author": "Andreas Melhede",
+	"author": "Elata",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/AMelhede/elata-bio-sdk.git",
+		"url": "https://github.com/Elata-Biosciences/elata-bio-sdk.git",
 		"directory": "packages/rppg-web"
 	},
-	"homepage": "https://github.com/AMelhede/elata-bio-sdk/tree/release/test-1/packages/rppg-web#readme",
-	"bugs": "https://github.com/AMelhede/elata-bio-sdk/issues",
+	"homepage": "https://github.com/Elata-Biosciences/elata-bio-sdk#readme",
+	"bugs": "https://github.com/Elata-Biosciences/elata-bio-sdk/issues",
 	"keywords": [
 		"rppg",
 		"heart-rate",
 		"photoplethysmography",
-		"test-build"
+		"elata",
+		"bci",
+		"neuroscience"
 	],
 	"engines": {
 		"node": ">=20"
@@ -53,8 +55,7 @@
 		"LICENSE"
 	],
 	"publishConfig": {
-		"access": "public",
-		"tag": "test"
+		"access": "public"
 	},
 	"scripts": {
 		"lint": "pnpm exec biome lint src playwright.config.ts scripts/build-demo.mjs jest.config.cjs",
