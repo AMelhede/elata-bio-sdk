@@ -12,7 +12,7 @@ import {
 	type ReadingState,
 	readingWithheldWhy,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVELS_BY_KIND } from "../kindDefaults";
 
 // SPEC-READING-2 (2026-11-17): level v2 by evidence class and the meter band, the clocks on face time, the line capped by
@@ -252,7 +252,8 @@ describe("frame gaps 2026-11-17 (lane/lean/STALLS.md): both clocks pause on a ga
 		// Face time: 0..20 (20 s), then from 45 the step 44->45 is a hole; 30 s of face time at wall 55.
 		expect(first).toBe(55);
 	});
-	it("a 25 s gap after a number: PAUSED with the number and its age; the 60 s floor resumes on face time", () => {
+	it("a 25 s gap after a number: PAUSED with the number and its age; on return the last number with its age, then the 30 s clock restarts on frames (READING_RETURN_RESTART_MS)", () => {
+		expect(READING_RETURN_RESTART_MS).toBe(10_000);
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 10; t++) { d.push(t * S, t >= 8 ? 70 : null, t >= 8 ? 1 : null, t >= 8 ? 70 : null); d.view(t * S, true); }
 		d.push(10 * S, 72, 5, 72);
@@ -264,10 +265,22 @@ describe("frame gaps 2026-11-17 (lane/lean/STALLS.md): both clocks pause on a ga
 		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, showAge: true } });
 		v = d.view(50 * S, false, "noFrames");
 		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, agoS: 40, ageText: "40 s ago" } });
-		// Back at 56 s: the number is 46 s old (under the 60 s retire), so it stays; 60 s of face time since it = 20 s before the gap (10 to 30) + 40 s after (56 to 96: the 50 to 56 step is a hole).
+		// Back at 56 s after 26 s away: the last number with its age; low numbers wait for 30 s of face time from the return (86 s).
+		d.push(56 * S, 80, 2, 80);
+		expect(d.view(56 * S, true)).toMatchObject({ kind: "last", bpm: 72, agoS: 46 });
 		let next: number | null = null;
-		for (let t = 56; t <= 100; t++) { d.push(t * S, 80, 2, 80); const w = d.view(t * S, true) as { bpm?: number }; if (next == null && w.bpm === 80) next = t; }
-		expect(next).toBe(96);
+		for (let t = 57; t <= 100; t++) { d.push(t * S, 80, 2, 80); const w = d.view(t * S, true) as { bpm?: number; kind: string }; if (next == null && w.kind !== "last" && w.bpm === 80) next = t; }
+		expect(next).toBe(86);
+	});
+	it("a 5 s gap (under READING_RETURN_RESTART_MS): both clocks resume where they paused, the number stays", () => {
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		d.push(0, 72, 5, 72); d.view(0, true);
+		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 2, 80); d.view(t * S, true); }
+		d.view(21 * S, false, "noFrames"); d.view(25 * S, false, "noFrames");
+		let next: number | null = null;
+		for (let t = 26; t <= 80; t++) { d.push(t * S, 80, 2, 80); const w = d.view(t * S, true) as { bpm?: number }; if (next == null && w.bpm === 80) next = t; }
+		// Face time: 0 to 20 (20 s), the 20 to 26 step is a hole, then 40 s more: 66.
+		expect(next).toBe(66);
 	});
 	it("a face lost with frames still coming is NO FACE, not PAUSED", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });

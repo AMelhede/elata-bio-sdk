@@ -128,6 +128,13 @@ export const READING_LOW_WAITS = true;
  */
 export const READING_PAUSE_ON_GAP = true;
 /**
+ * Return after a long gap (2026-11-17, lane/lean/GAPS-CAUSE.md: the owner's Android gaps over 10 s are trips to the ring app,
+ * 30 of 33): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
+ * 30 s first-number clock restarts on frames, whatever the number's age. A shorter gap resumes both clocks where they paused
+ * (a number over READING_FORCE_GAP_MS old still retires, as before).
+ */
+export const READING_RETURN_RESTART_MS = 10_000;
+/**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
  * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
  */
@@ -381,14 +388,14 @@ export class PulseDisplay {
 		const step = this.tickMs == null ? null : atMs - this.tickMs;
 		const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
 		if (face !== false && this.tickFace && steady && step != null) this.faceMs += step;
-		if (face === true && this.tickMs != null && (!this.tickFace || !steady)) this.onReturn(atMs);
+		if (face === true && this.tickMs != null && (!this.tickFace || !steady)) this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs);
 		this.tickMs = atMs;
 		if (face != null) this.tickFace = face;
 		if (face === true) this.frameAtMs = atMs;
 	}
 
-	private onReturn(atMs: number): void {
-		if (!this.machine || !this.shown || atMs - this.shown.atMs <= READING_FORCE_GAP_MS) return;
+	private onReturn(atMs: number, awayMs: number): void {
+		if (!this.machine || !this.shown || (atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS)) return;
 		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
 		this.restart();
 		this.shownTier = null;
