@@ -68,43 +68,49 @@ describe("README Things to know", () => {
 	});
 });
 
-// Testers install the exact version the README's install line names and log results against it, and
-// tools follow llms.txt's source link. Bumping package.json alone left both naming the build before.
+// Readers install the exact version the README's install line names, and tools follow llms.txt's
+// source link. Both are read from package.json (official name, version and homepage repository),
+// so bumping package.json alone cannot leave either naming the build before or another identity.
 describe("README and llms.txt name this build", () => {
-	const pkg = require("../../package.json") as { version: string; homepage: string };
-	const branch = pkg.homepage.match(/\/tree\/([^/]+\/[^/]+)\//)?.[1];
+	const pkg = require("../../package.json") as { name: string; version: string; homepage: string };
+	const repo = pkg.homepage.match(/^(https:\/\/github\.com\/[^/]+\/[^/#]+)/)?.[1];
 
-	it("the README's version line and install line give package.json's version", () => {
-		expect(readme).toContain(`- Version: \`${pkg.version}\``);
-		expect(readme).toContain(`"npm:@amelhede/rppg-web@${pkg.version}"`);
+	it("the README's version line and install line give package.json's name and version", () => {
+		expect(pkg.name).toBe("@elata-biosciences/rppg-web");
+		expect(readme).toContain(`Version ${pkg.version} adds`);
+		expect(readme).toContain(`npm install ${pkg.name}@${pkg.version}\n`);
+		expect(readme).not.toMatch(/@amelhede\/|-test\.\d+/);
 	});
 
-	it("the README and llms.txt point at the branch package.json's homepage names", () => {
-		expect(branch).toMatch(/^release\//);
-		expect(readme).toContain(`branch \`${branch}\``);
-		expect(llms).toContain(`/tree/${branch}/packages/rppg-web`);
+	it("llms.txt's source link points at the repository package.json's homepage names", () => {
+		expect(repo).toBeTruthy();
+		expect(llms).toContain(`${repo}/tree/main/packages/rppg-web`);
+		expect(llms).not.toMatch(/AMelhede|release\/test/);
 	});
 });
 
-// PUBLISHING.md is what the person publishing follows, from a fresh window. In 0.15.0-test.7 it still
-// named release/test-0 in its first line and its checkout command, and 0.15.0-test.0 in its examples,
-// so the command checked out the wrong branch. Every branch and version it names is this build's.
+// PUBLISHING.md is what the person publishing follows, from a fresh window. Its first line names the
+// branch it publishes from and its checkout command must name the same one; every version it names
+// is package.json's, and its app line pins the official name to exactly that version.
 describe("PUBLISHING.md names this branch and this build", () => {
-	const pkg = require("../../package.json") as { version: string; homepage: string };
-	const branch = pkg.homepage.match(/\/tree\/([^/]+\/[^/]+)\//)?.[1];
+	const pkg = require("../../package.json") as { name: string; version: string };
 	const publishing = fs.readFileSync(path.join(__dirname, "..", "..", "PUBLISHING.md"), "utf8");
+	const branch = publishing.match(/This branch \(`([^`]+)`\)/)?.[1];
 
-	it("checks out the branch package.json's homepage names, and names no other", () => {
+	it("checks out the branch its first line names, and names no other release branch", () => {
+		expect(branch).toMatch(/^release\//);
 		expect(publishing).toContain(`git checkout -B ${branch} origin/${branch}`);
-		const named = publishing.match(/release\/test-\d+/g) ?? [];
+		const named = publishing.match(/release\/[\w.-]+/g) ?? [];
 		expect(named.length).toBeGreaterThan(0);
 		expect(named.every((b) => b === branch)).toBe(true);
 	});
 
-	it("gives package.json's version wherever it names a version, and the alias line installs it", () => {
-		const named = publishing.match(/\d+\.\d+\.\d+-test\.\d+/g) ?? [];
+	it("gives package.json's version wherever it names a version, and the app line pins it", () => {
+		// the npm CLI's own minimum ("npm 11.15.0 or newer") is not this package's version
+		const named = publishing.replace(/npm \d+\.\d+\.\d+/g, "").match(/\b\d+\.\d+\.\d+(-test\.\d+)?\b/g) ?? [];
+		expect(named.length).toBeGreaterThan(0);
 		expect(named.every((v) => v === pkg.version)).toBe(true);
-		expect(publishing).toContain(`"npm:@amelhede/rppg-web@${pkg.version}"`);
+		expect(publishing).toContain(`"${pkg.name}": "${pkg.version}"`);
 	});
 
 	it("reads the version it publishes from package.json", () => {
