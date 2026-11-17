@@ -54,6 +54,7 @@ import {
 	resample,
 	spectrum,
 	strongestPeakBpm,
+	READING_ARGMAX_MIN_SPAN_S,
 } from "./pulseCheckCore";
 import type { ToolboxFilter } from "./pulseCheckCore";
 
@@ -2051,16 +2052,22 @@ export class PulseCheck {
 	}
 
 	/**
-	 * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
-	 * been in view READING_FALLBACK_S. Null with neither.
+	 * The reading the session reports (SPEC-R7 chain, links 1 to 3; the first that exists): 1, the latest evaluation's, or with
+	 * no line the engine's own rate (tier 0) once a face has been in view READING_FALLBACK_S, or the window's strongest peak from
+	 * READING_FIRST_S of frames; 2, the argmax of whatever spectrum exists (strongestPeakBpm from READING_ARGMAX_MIN_FRAMES frames
+	 * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior").
+	 * All of 2 and 3 are tier 0. Null only before any frame reached the check, or with none of them.
 	 */
 	readingWith(engineBpm: number | null | undefined): PulseReading | null {
 		const r = this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
 		if (r || !READING_PEAK_FALLBACK || this.lastFrameMs == null) return r;
-		// READING_PEAK_FALLBACK: with no line and no engine rate (a frame rate under the floor, a noisy camera), the window's
-		// strongest in-band peak from READING_FIRST_S on, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
+		// READING_PEAK_FALLBACK: with no line and no engine rate (a low frame rate, a noisy camera), the window's strongest
+		// in-band peak, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
 		const peak = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_FIRST_S);
-		return peak == null ? null : { bpm: peak, tier: 0, source: "peak", flags: [] };
+		if (peak != null) return { bpm: peak, tier: 0, source: "peak", flags: [] };
+		const arg = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_ARGMAX_MIN_SPAN_S);
+		if (arg != null) return { bpm: arg, tier: 0, source: "argmax", flags: [] };
+		return this.personalRate != null ? { bpm: this.personalRate, tier: 0, source: "prior", flags: [] } : null;
 	}
 
 	/**

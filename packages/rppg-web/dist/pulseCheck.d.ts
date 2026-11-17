@@ -888,8 +888,11 @@ export declare class PulseCheck {
     /** How long a face has been in view (frames since the check started or last reset), ms, at the newest frame; 0 with none. */
     faceInViewMs(): number;
     /**
-     * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
-     * been in view READING_FALLBACK_S. Null with neither.
+     * The reading the session reports (SPEC-R7 chain, links 1 to 3; the first that exists): 1, the latest evaluation's, or with
+     * no line the engine's own rate (tier 0) once a face has been in view READING_FALLBACK_S, or the window's strongest peak from
+     * READING_FIRST_S of frames; 2, the argmax of whatever spectrum exists (strongestPeakBpm from READING_ARGMAX_MIN_FRAMES frames
+     * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior").
+     * All of 2 and 3 are tier 0. Null only before any frame reached the check, or with none of them.
      */
     readingWith(engineBpm: number | null | undefined): PulseReading | null;
     /**

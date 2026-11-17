@@ -26,7 +26,7 @@ import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_RECENT_S, TRACKER_SETTLE_
 import { SLOW_SWITCH_RULES } from "./slowSwitch.js";
 import { READING_FIRST_S, readingOf, READING_PEAK_FALLBACK } from "./pulseReading.js";
 import { averageRgbInROINonSkinCounted } from "./frameSource.js";
-import { FPS_CEILING_SHARE, OWN_PULSE_AGREE_BPM, OWN_PULSE_BAND_HZ, OWN_PULSE_DETREND_S, OWN_PULSE_COLOUR_SWITCH, OWN_PULSE_EDGE_BPM, OWN_PULSE_LOW_BAND_BPM, OWN_PULSE_MIN_AGREEING, OWN_PULSE_ONE_REGION_MIN_AGREEING, OWN_PULSE_STRONG_STREAK, OWN_PULSE_MIN_SNR_DB, OWN_PULSE_STREAK, OWN_PULSE_WINDOW_S, detrend, estimateOwnPulse, ownPulseVerdict, peakOfSpectrum, resample, spectrum, strongestPeakBpm, } from "./pulseCheckCore.js";
+import { FPS_CEILING_SHARE, OWN_PULSE_AGREE_BPM, OWN_PULSE_BAND_HZ, OWN_PULSE_DETREND_S, OWN_PULSE_COLOUR_SWITCH, OWN_PULSE_EDGE_BPM, OWN_PULSE_LOW_BAND_BPM, OWN_PULSE_MIN_AGREEING, OWN_PULSE_ONE_REGION_MIN_AGREEING, OWN_PULSE_STRONG_STREAK, OWN_PULSE_MIN_SNR_DB, OWN_PULSE_STREAK, OWN_PULSE_WINDOW_S, detrend, estimateOwnPulse, ownPulseVerdict, peakOfSpectrum, resample, spectrum, strongestPeakBpm, READING_ARGMAX_MIN_SPAN_S, } from "./pulseCheckCore.js";
 /**
  * Following a proven rate. The windows that prove a rate span 16 s, so while the heart rate
  * moves the proven rate trails it. Once proven, the shown rate is the line in the newest 12 s
@@ -1348,17 +1348,25 @@ export class PulseCheck {
         return this.faceSinceMs != null && this.lastFrameMs != null ? this.lastFrameMs - this.faceSinceMs : 0;
     }
     /**
-     * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
-     * been in view READING_FALLBACK_S. Null with neither.
+     * The reading the session reports (SPEC-R7 chain, links 1 to 3; the first that exists): 1, the latest evaluation's, or with
+     * no line the engine's own rate (tier 0) once a face has been in view READING_FALLBACK_S, or the window's strongest peak from
+     * READING_FIRST_S of frames; 2, the argmax of whatever spectrum exists (strongestPeakBpm from READING_ARGMAX_MIN_FRAMES frames
+     * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior").
+     * All of 2 and 3 are tier 0. Null only before any frame reached the check, or with none of them.
      */
     readingWith(engineBpm) {
         const r = this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
         if (r || !READING_PEAK_FALLBACK || this.lastFrameMs == null)
             return r;
-        // READING_PEAK_FALLBACK: with no line and no engine rate (a frame rate under the floor, a noisy camera), the window's
-        // strongest in-band peak from READING_FIRST_S on, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
+        // READING_PEAK_FALLBACK: with no line and no engine rate (a low frame rate, a noisy camera), the window's strongest
+        // in-band peak, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
         const peak = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_FIRST_S);
-        return peak == null ? null : { bpm: peak, tier: 0, source: "peak", flags: [] };
+        if (peak != null)
+            return { bpm: peak, tier: 0, source: "peak", flags: [] };
+        const arg = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_ARGMAX_MIN_SPAN_S);
+        if (arg != null)
+            return { bpm: arg, tier: 0, source: "argmax", flags: [] };
+        return this.personalRate != null ? { bpm: this.personalRate, tier: 0, source: "prior", flags: [] } : null;
     }
     /**
      * The highest rate the last 16 s of frames resolve when they run under 6 fps (30 f - 30 / 16 bpm, f = 1 / the median frame

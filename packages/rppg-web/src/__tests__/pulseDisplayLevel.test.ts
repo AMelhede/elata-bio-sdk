@@ -81,15 +81,15 @@ describe("8. the state machine's forced rules", () => {
 			expect([t, d.view(t)]).toEqual([t, { kind: "measuring", state: "measuring" }]);
 		}
 		d.push(30 * S, null, null, 75);
-		expect(d.view(30 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false });
+		expect(d.view(30 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 30 * S, source: "engine" });
 		// A reading of any tier replaces the forced number at once.
 		d.push(31 * S, 70, 1, 70);
-		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false });
+		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false, atMs: 31 * S, source: null });
 	});
-	it("no estimate at all: still measuring after 30 s (nothing to show); no face: no forcing, the timer runs on", () => {
+	it("no estimate at all (SPEC-R7 D2): the population rate at 30 s of face time, source population; no face: no forcing, the timer runs on", () => {
 		const d = new PulseDisplay();
 		for (let t = 0; t <= 40 * S; t += 1000) d.push(t, null, null, null);
-		expect(d.view(40 * S)).toEqual({ kind: "measuring", state: "measuring" });
+		expect(d.view(40 * S)).toMatchObject({ kind: "live", bpm: 70, forced: true, level: "low", source: "population", atMs: 40 * S });
 		const e = new PulseDisplay();
 		for (let t = 0; t <= 35 * S; t += 1000) d.push(t, null, null, 80);
 		for (let t = 0; t <= 35 * S; t += 1000) e.push(t, null, null, 80);
@@ -100,12 +100,12 @@ describe("8. the state machine's forced rules", () => {
 		expect(READING_FORCE_GAP_MS).toBe(60 * S);
 		const d = new PulseDisplay();
 		d.push(10 * S, 72, 5, 72);
-		expect(d.view(10 * S)).toEqual({ kind: "live", bpm: 72, tier: 5, level: "high", state: "live", showAge: false });
+		expect(d.view(10 * S)).toEqual({ kind: "live", bpm: 72, tier: 5, level: "high", state: "live", showAge: false, atMs: 10 * S, source: null });
 		for (let t = 11 * S; t < 70 * S; t += 1000) d.push(t, null, null, 81);
-		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: false });
+		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: false, atMs: 10 * S, source: null });
 		d.push(70 * S, null, null, 82);
-		expect(d.view(70 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false });
-		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false });
+		expect(d.view(70 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 70 * S, source: "engine" });
+		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false, atMs: 70 * S, source: "engine" });
 	});
 	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
 		const d = new PulseDisplay();

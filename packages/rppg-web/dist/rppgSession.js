@@ -1,4 +1,3 @@
-import { readingWithheldWhy } from "./pulseReading.js";
 import { LIGHT_CLIP_MAX } from "./lightLevel.js";
 import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
@@ -89,15 +88,15 @@ export class RppgSession {
         // The engine failed: the runner has stopped, so no frame reaches the engine or the pulse
         // check again and both keep their last state. Their last numbers are not a reading.
         if (this.failed())
-            return this.noteRead({ ...clearedMetrics(metrics, "processor_failed"), reading: null }, "processor_failed");
+            return this.noteRead({ ...clearedMetrics(metrics, "processor_failed"), reading: null, faceInView: false }, "processor_failed");
         // No frame for over a second (fix noFramesNoReading): the engine and the check have seen nothing
         // since, so their last numbers describe the past, however long the frames stay away.
         if (stopped)
-            return this.noteRead({ ...clearedMetrics(metrics, "no_frames"), reading: null }, "no_frames");
+            return this.noteRead({ ...clearedMetrics(metrics, "no_frames"), reading: null, faceInView: false }, "no_frames");
         // No face for a second (face tracking on): nothing to report, not the last number.
         // One second rides out a brief face-finder miss without dropping a real reading.
         if ((this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS)
-            return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null }, "no_face");
+            return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false }, "no_face");
         const check = this.internals.pulseCheck;
         if (!check)
             return metrics;
@@ -115,8 +114,7 @@ export class RppgSession {
             ...metrics,
             bpm: shownPulseBpm(state),
             reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
-            // With a face in view and no reading because the frames run under about 1.7 fps: the view's reason (lowFrameRate).
-            ...(r == null && typeof check.frameCapBpm === "function" && readingWithheldWhy(check.frameCapBpm()) ? { readingWhy: "lowFrameRate" } : {}),
+            faceInView: true,
             hrv_rmssd: null,
             respiration_rate: null,
             respiration_confidence: null,

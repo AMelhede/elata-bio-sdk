@@ -1,4 +1,7 @@
 import { PulseCheck } from "../pulseCheck";
+import { RppgSession } from "../rppgSession";
+import { READING_ARGMAX_MIN_SPAN_S } from "../pulseCheckCore";
+import { READING_POPULATION_PRIOR_BPM } from "../pulseDisplay";
 import { OWN_PULSE_WINDOW_S, strongestPeakBpm } from "../pulseCheckCore";
 import { READING_FIRST_S } from "../pulseReading";
 import { estimateOwnPulse, readingCapHz, READING_MIN_CAP_BPM } from "../pulseCheckCore";
@@ -9,13 +12,11 @@ import {
 	LEVEL_RIGHT,
 	type LevelRow,
 	READING_FALLBACK_S,
-	READING_UNDER_FLOOR,
 	readingClass,
 	readingOf,
 	type ReadingState,
-	readingWithheldWhy,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FRESH_RUN_MS, READING_FORCE_ANY_BEST, READING_FORCE_ON_WALL, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FORCE_ANY_BEST, READING_FORCE_ON_WALL, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVELS_BY_KIND } from "../kindDefaults";
 
 // SPEC-READING-2 (2026-11-17): level v2 by evidence class and the meter band, the clocks on face time, the line capped by
@@ -82,10 +83,9 @@ describe("7. readingOf under a frame cap", () => {
 		expect(readingOf(base, { engineBpm: 150, faceInViewS: t, capBpm: 109 })).toBeNull();
 		expect(readingOf(base, { engineBpm: 80, faceInViewS: t, capBpm: 109 })).toEqual({ bpm: 80, tier: 0, source: "engine", flags: [], maxBpm: 109 });
 	});
-	it("under the floor (cap under 48 bpm) nothing, and the reason is lowFrameRate (READING_UNDER_FLOOR measuring)", () => {
-		expect(READING_UNDER_FLOOR).toBe("measuring");
-		expect(readingOf(base, { engineBpm: 40, faceInViewS: t, capBpm: 43 })).toBeNull();
-		expect([readingWithheldWhy(43), readingWithheldWhy(109), readingWithheldWhy(null)]).toEqual(["lowFrameRate", null, null]);
+	it("SPEC-R7 D3: under the old floor (cap under 48 bpm) an engine rate under the cap is a reading (tier 0); one over it is not", () => {
+		expect(readingOf(base, { engineBpm: 40, faceInViewS: t, capBpm: 43 })).toEqual({ bpm: 40, tier: 0, source: "engine", flags: [], maxBpm: 43 });
+		expect(readingOf(base, { engineBpm: 70, faceInViewS: t, capBpm: 43 })).toBeNull();
 	});
 	it("a capped window line is tier 1 with flag lowFps and maxBpm", () => {
 		const r = readingOf({ ...base, windowLine: { bpm: 62, bpmFine: 61.5, snrDb: 2, capBpm: 76.1 }, windowS: 16, windowAgreeing: 3 });
@@ -199,12 +199,6 @@ describe("4. the forced rules on face time", () => {
 		d.push(0, null, null, 70);
 		expect(d.view(0, false, "noFrames")).toMatchObject({ kind: "measuring", reason: "noFrames", state: "noFace" });
 	});
-	it("under the floor with a stored reading: Measuring, reason lowFrameRate, the stored reading with its age", () => {
-		const d = new PulseDisplay();
-		d.setLast({ bpm: 66, atMs: -120 * S });
-		d.push(0, null, null, null);
-		expect(d.view(0, true, "lowFrameRate")).toMatchObject({ kind: "measuring", reason: "lowFrameRate", state: "measuring", held: { bpm: 66, showAge: true, ageText: "2 min ago" } });
-	});
 });
 
 describe("owner rule 2026-11-17: a low number waits for the forced points, medium and high show at once (READING_LOW_WAITS)", () => {
@@ -298,7 +292,6 @@ describe("SPEC-READING-3: the forced number after a gap", () => {
 	const S = 1000;
 	type V = { kind: string; bpm?: number; level?: string | null; forced?: boolean; held?: unknown };
 	it("1. owner rule (READING_FORCE_ANY_BEST): a low 70 for 24 s, 58 s without frames, nothing fresh after the return: the pre-gap 70 forced at 30 s of face time, low; a fresh 74 later replaces it at the 60 s floor or when proven", () => {
-		expect(READING_FRESH_RUN_MS).toBe(8_000);
 		expect(READING_FORCE_ANY_BEST).toBe(true);
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); expect((d.view(t * S, true) as V).kind).not.toBe("live"); }
@@ -498,7 +491,7 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 		const live = after.filter((x) => shown(x.v) && (x.v.agoS ?? 0) <= 60).length;
 		return { firstS: first ? first.t / 1000 : null, blankAfter: after.filter((x) => !shown(x.v)).length, longestNoNewS: longest / 1000, liveShare: after.length ? live / after.length : 0, ages: after.filter((x) => x.v.showAge).length };
 	};
-	it("the peak (strongestPeakBpm): a 60 bpm pulse at 3 fps and 72 at 5 fps and 16 fps read within 4; null under 8 frames or the span", () => {
+	it("the peak (strongestPeakBpm): a 60 bpm pulse at 3 fps and 72 at 5 fps and 16 fps read within 4; null under 3 frames or a 1.5 s span (SPEC-R7 D5)", () => {
 		const rows = (fps: number, bpm: number, seconds = 16) => {
 			const out: number[][] = [];
 			for (let k = 0; k <= seconds * fps; k++) {
@@ -512,8 +505,9 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 		expect(Math.abs((pk(3, 60) ?? 0) - 60)).toBeLessThanOrEqual(4);
 		expect(Math.abs((pk(5, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
 		expect(Math.abs((pk(16, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
-		expect(pk(3, 60, 2)).toBeNull();
-		expect(pk(16, 72, 3)).toBeNull();
+		expect(pk(3, 60, 1)).toBeNull();
+		expect(pk(16, 72, 1)).toBeNull();
+		expect(pk(3, 60, 2)).not.toBeNull();
 	});
 	for (const [fps, noise, label] of [
 		[30, 0.05, "30 fps clean"],
@@ -540,5 +534,150 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 		expect(firstPeak?.tier).toBe(0);
 		expect(firstPeak!.t).toBeGreaterThanOrEqual(READING_FIRST_S * S);
 		expect(levelOf(0, UNTESTED_LEVEL_CUTS)).toBe("low");
+	});
+});
+
+// SPEC-R7 (2026-11-17, owner 19:58 QUEUE.md line 616: a number always, on every setting, camera and device; a worse setup only
+// means worse accuracy). Known answers 1 to 6, fake clocks, reads every 400 ms as the page reads, the chain of links 1 to 5.
+describe("SPEC-R7: a number always comes", () => {
+	const READ_MS = 400;
+	type V = { kind: string; bpm?: number; atMs?: number; source?: string | null; forced?: boolean; held?: { bpm: number } };
+	const onScreen = (v: V) => (v.kind !== "measuring" && Number.isFinite(v.bpm) ? (v.bpm as number) : null);
+	// The bars on face time as the bench scores them: face time accrues between two reads that both had a face, a step of at most
+	// READING_FACE_STEP_MAX_MS. First: face seconds before the first number. Gap: the longest face time between two atMs changes.
+	type Row = { t: number; face: boolean; v: V };
+	const bars = (rows: Row[]) => {
+		let face = 0, firstFace: number | null = null, sinceNew = 0, longest = 0, blank = 0, lastAt: number | null = null;
+		const news: { t: number; bpm: number; source: string | null | undefined }[] = [];
+		rows.forEach((r, i) => {
+			const p = rows[i - 1];
+			const step = p && p.face && r.face && r.t - p.t <= READING_FACE_STEP_MAX_MS ? r.t - p.t : 0;
+			face += step;
+			if (firstFace != null) sinceNew += step;
+			const n = onScreen(r.v);
+			if (firstFace == null && n != null && r.face) firstFace = face;
+			if (firstFace != null && r.face && n == null) blank++;
+			if (r.v.atMs != null && r.v.atMs !== lastAt) {
+				if (lastAt != null) longest = Math.max(longest, sinceNew);
+				sinceNew = 0;
+				lastAt = r.v.atMs;
+				news.push({ t: r.t, bpm: r.v.bpm as number, source: r.v.source });
+			}
+		});
+		if (firstFace != null) longest = Math.max(longest, sinceNew);
+		return { firstFaceS: firstFace == null ? null : firstFace / 1000, longestS: longest / 1000, blank, news, faceS: face / 1000 };
+	};
+	// A 72 bpm tone (or none) through the check and the display as the page wires them; `faceAt(t)` the session's face in view.
+	const run = (fps: number, seconds: number, opts: { bpm?: number; faceAt?: (t: number) => boolean; frameAt?: (t: number) => boolean; personalRate?: number } = {}) => {
+		const check = new PulseCheck(opts.personalRate != null ? { personalRate: opts.personalRate } : {});
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		const rows: Row[] = [];
+		const bpm = opts.bpm ?? 72;
+		let k = 0, nextRead = 0;
+		for (let t = 0; t <= seconds * 1000; t += READ_MS) {
+			for (; (k * 1000) / fps <= t; k++) {
+				const ft = (k * 1000) / fps;
+				if (opts.frameAt && !opts.frameAt(ft)) continue;
+				const p = 0.25 * Math.sin(2 * Math.PI * (bpm / 60) * (ft / 1000));
+				const c = { r: 150 + 0.4 * p, g: 110 + p, b: 90 + 0.2 * p };
+				check.push(ft, [c, c, c]);
+			}
+			if (t < nextRead) continue;
+			nextRead += READ_MS;
+			const face = opts.faceAt ? opts.faceAt(t) : true;
+			// The session clears the reading with no face in view (Metrics.reading null, faceInView false).
+			const r = face ? check.readingWith(null) : null;
+			d.push(t, r ? r.bpm : null, r ? r.tier : null, r ? r.bpm : null, r ? r.source : null);
+			rows.push({ t, face, v: d.view(t, face) as V });
+		}
+		return rows;
+	};
+	for (const fps of [30, 4, 1.5]) {
+		it(`1. ${fps} fps, a 72 bpm tone, 300 s: a number by 30.0 s of face time, new numbers at most 60.0 s apart${fps >= 4 ? ", each 72 +- 2" : " (under the 45 bpm cap: it exists)"}`, () => {
+			const b = bars(run(fps, 300));
+			expect(b.firstFaceS).not.toBeNull();
+			expect(b.firstFaceS!).toBeLessThanOrEqual(30.0);
+			expect(b.longestS).toBeLessThanOrEqual(60.0);
+			expect(b.blank).toBe(0);
+			if (fps >= 4) for (const n of b.news) expect(Math.abs(n.bpm - 72)).toBeLessThanOrEqual(2);
+		});
+	}
+	it("2. zero valid spectra, no prior, no last: READING_POPULATION_PRIOR_BPM at 30.0 s and a new number again by 90.0 s; setLast(64): 64; own prior 58: 58", () => {
+		expect(READING_POPULATION_PRIOR_BPM).toBe(70);
+		const drive = (d: PulseDisplay, best: number | null = null, source: "prior" | null = null) => {
+			const rows: Row[] = [];
+			for (let t = 0; t <= 95_000; t += READ_MS) {
+				d.push(t, null, null, best, source);
+				rows.push({ t, face: true, v: d.view(t, true) as V });
+			}
+			return bars(rows);
+		};
+		const pop = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }));
+		expect(pop.news.slice(0, 2).map((n) => [n.t, n.bpm, n.source])).toEqual([[30_000, 70, "population"], [90_000, 70, "last"]]);
+		const dl = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		dl.setLast({ bpm: 64, atMs: -3_600_000 });
+		const last = drive(dl);
+		expect(last.firstFaceS).toBe(0); // the stored reading shows with its age while measuring
+		expect(last.news[0]).toMatchObject({ t: 30_000, bpm: 64, source: "last" });
+		// Link 3 through the check: one frame (no spectrum), the person's own rate 58 is the reading, source prior.
+		const check = new PulseCheck({ personalRate: 58 });
+		check.push(0, [{ r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }]);
+		const r = check.readingWith(null);
+		expect(r).toMatchObject({ bpm: 58, tier: 0, source: "prior" });
+		const own = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }), r!.bpm, "prior");
+		expect(own.news[0]).toMatchObject({ t: 30_000, bpm: 58, source: "prior" });
+	});
+	it("2b. a prior never replaces a spectral best newer than READING_FORCE_GAP_MS", () => {
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		for (let t = 0; t <= 20_000; t += READ_MS) { d.push(t, 66, 0, 66, "peak"); d.view(t, true); }
+		let v: V = { kind: "measuring" };
+		for (let t = 20_400; t <= 30_000; t += READ_MS) { d.push(t, 58, 0, 58, "prior"); v = d.view(t, true) as V; }
+		expect(v).toMatchObject({ bpm: 66, source: "peak", forced: true });
+	});
+	it("3. one lost frame in every three (runs under 1 s): the session's face in view keeps face time equal to wall time within 1 s over 60 s; the page's one-lost-frame rule lost over half", () => {
+		// The face finder: frame k at 30 fps is found unless k % 3 === 2. faceAbsentMs: time since the last found frame.
+		let nowMs = 0;
+		const lastFound = () => { const k = Math.floor((nowMs * 30) / 1000); const f = k % 3 === 2 ? k - 1 : k; return (f * 1000) / 30; };
+		const session = new RppgSession({} as never, { getMetrics: () => ({ bpm: 70, confidence: 0.5, signal_quality: 0.3 }) } as never, { faceAbsentMs: () => nowMs - lastFound() } as never, "wasm", "face_mesh");
+		const lib: Row[] = [], page: Row[] = [];
+		const dl = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }), dp = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		for (let t = 0; t <= 60_000; t += 33) {
+			nowMs = t;
+			const m = session.getMetrics();
+			const k = Math.floor((t * 30) / 1000);
+			dl.push(t, null, null, 70); dp.push(t, null, null, 70);
+			lib.push({ t, face: m.faceInView !== false, v: dl.view(t, m.faceInView !== false) as V });
+			page.push({ t, face: k % 3 !== 2, v: dp.view(t, k % 3 !== 2) as V });
+		}
+		expect(Math.abs(bars(lib).faceS - 60)).toBeLessThanOrEqual(1);
+		expect(bars(page).faceS).toBeLessThan(30);
+	});
+	it("4. frames 170 ms apart in runs, half of them dropped, a 130 bpm tone: link 2 reads 130 +- 3 (the mean-rate cap of 1a70281 held it under 90)", () => {
+		const rows: number[][] = [];
+		for (let k = 0; k * 170 <= 16_000; k++) {
+			if (Math.floor(k / 6) % 2 === 1) continue; // 6 frames kept, 6 dropped
+			const t = k * 170;
+			const p = 0.5 * Math.sin(2 * Math.PI * (130 / 60) * (t / 1000));
+			rows.push([t, 150, 110 + p, 90, 150, 110 + p, 90, 150, 110 + p, 90]);
+		}
+		const meanFps = (rows.length - 1) / ((rows[rows.length - 1][0] - rows[0][0]) / 1000);
+		expect(0.95 * 30 * meanFps).toBeLessThan(90); // the old band top: 0.95 x half the MEAN frame rate, in bpm
+		const bpm = strongestPeakBpm(rows as never, rows[rows.length - 1][0], OWN_PULSE_WINDOW_S, READING_ARGMAX_MIN_SPAN_S);
+		expect(Math.abs((bpm ?? 0) - 130)).toBeLessThanOrEqual(3);
+	});
+	it("5. a face absent 1.5 s every 10 s (frames stop, the check wipes at 1 s): the clocks stop only for those spans; never a face with no number after the first", () => {
+		const away = (t: number) => t % 10_000 >= 8_500;
+		// The session's rule: no face once absent for a second (FACE_GONE_RESET_MS), so 0.5 s of each span reads no face.
+		const rows = run(30, 200, { frameAt: (t) => !away(t), faceAt: (t) => !(t % 10_000 >= 9_500) });
+		const b = bars(rows);
+		const lost = rows.filter((r) => !r.face).length * READ_MS / 1000;
+		expect(b.faceS).toBeGreaterThanOrEqual(200 - lost - 2 * 20 * READ_MS / 1000);
+		expect(b.firstFaceS!).toBeLessThanOrEqual(30.0);
+		expect(b.longestS).toBeLessThanOrEqual(60.0);
+		expect(b.blank).toBe(0);
+	});
+	it("6. no face at all for 120 s: no number (the one withhold)", () => {
+		const rows = run(30, 120, { faceAt: () => false });
+		expect(rows.every((r) => onScreen(r.v) == null && r.v.held == null)).toBe(true);
 	});
 });

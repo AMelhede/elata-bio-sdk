@@ -11,7 +11,6 @@
  *
  * Changes no reading: it only decides which of the check's numbers is on screen and how it is labelled.
  */
-/** Numbers within this long of the newest one form the median on screen (measured above). */
 export const PULSE_DISPLAY_MEDIAN_MS = 5000;
 /**
  * A number stays live this long after the newest one, as Apple keeps a value current for its 5 s block. Measured on
@@ -107,13 +106,6 @@ export const READING_PAUSE_ON_GAP = true;
  */
 export const READING_RETURN_RESTART_MS = 10000;
 /**
- * Fresh only (SPEC-READING-3 G1, 2026-11-17): a forced number is made only from frames after the last hole (no frame with a face
- * for over READING_FACE_STEP_MAX_MS). The check's own line (tiers 1 to 5) is fresh by construction: its window is wiped when
- * frames stop. The engine's rate (tier 0) keeps its value from before the hole, so it is fresh only after this much face time
- * since the end of the last hole (the floor of refilling a window, a few heartbeats).
- */
-export const READING_FRESH_RUN_MS = 8000;
-/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
@@ -130,6 +122,14 @@ export const READING_FORCE_ON_WALL = false;
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
  */
 export const READING_FORCE_ANY_BEST = true;
+/**
+ * The last link of the forced number (SPEC-R7 link 5, PulseDisplay at the due moment): the rate shown to a first-time person
+ * (no own prior, no stored last reading) when no usable frame gave any estimate in 30 s of face time. Source "prior", level
+ * low. OPEN FOR THE OWNER (SPEC-R7 section 5, not answered on 2026-11-17): this is one named constant that can be removed;
+ * set it to null and that one case keeps "Measuring". 70 until measured: the recommendation is the median of all placed
+ * received references (evsave tools/refs.mjs), written here with its file dates once computed.
+ */
+export const READING_POPULATION_PRIOR_BPM = 70;
 export const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
@@ -190,8 +190,9 @@ export class PulseDisplay {
         this.machine = false;
         this.startMs = null;
         this.best = null;
-        /** Face time at the end of the last hole (READING_FRESH_RUN_MS), or null before any hole. */
-        this.faceAtHoleEndMs = null;
+        /** The source of the number on screen, and the last number this display showed (link 4, kept across a restart). */
+        this.shownSource = null;
+        this.lastShownBpm = null;
         /** Rule S: the bests of the current steady run on face time (READING_LOW_STEADY_MS), and the face time it began. */
         this.steadyRun = [];
         this.steadyFromMs = null;
@@ -244,8 +245,10 @@ export class PulseDisplay {
      * `best` (passing it, null included, turns on the state machine): the best current estimate whatever its level, the
      * session's `reading.bpm` or else the engine's rate (`metrics.bpm`). With a face in view it forces a number at
      * READING_FORCE_FIRST_MS when none has shown, and READING_FORCE_GAP_MS after the last new one, at the lowest level.
+     * `source` (Metrics.reading.source): where the number came from; a "prior" never replaces a spectral best newer than
+     * READING_FORCE_GAP_MS.
      */
-    push(atMs, bpm, tier, best) {
+    push(atMs, bpm, tier, best, source) {
         if (best !== undefined) {
             this.machine = true;
             this.tiered = true;
@@ -255,9 +258,11 @@ export class PulseDisplay {
             this.tick(atMs, null);
             const own = bpm != null && Number.isFinite(bpm);
             const b = own ? bpm : best;
-            if (b != null && Number.isFinite(b) && b > 0) {
+            const src = source ?? (own ? null : "engine");
+            const keepSpectral = src === "prior" && this.best != null && this.best.source !== "prior" && atMs - this.best.atMs <= READING_FORCE_GAP_MS;
+            if (b != null && Number.isFinite(b) && b > 0 && !keepSpectral) {
                 // The tier of the best: the push's own tier for its number; a best handed in without a number is the engine's rate (tier 0).
-                this.best = { atMs, bpm: b, tier: own ? (tier != null && Number.isFinite(tier) ? tier : null) : 0 };
+                this.best = { atMs, bpm: b, tier: own ? (tier != null && Number.isFinite(tier) ? tier : null) : 0, source: src };
                 this.steadyAdd(b);
             }
         }
@@ -276,10 +281,13 @@ export class PulseDisplay {
             this.shownTier = tier;
             this.forced = false;
         }
+        this.shownSource = source ?? null;
         this.faceAtNewMs = this.faceMs;
         this.wallAtNewMs = atMs;
         if (this.smoothS > 0) {
             this.pushSmooth(atMs, bpm);
+            if (this.shown)
+                this.lastShownBpm = this.shown.bpm;
             return;
         }
         const newest = { atMs, bpm };
@@ -302,6 +310,7 @@ export class PulseDisplay {
         if (!keep && this.hystBpm > 0)
             onScreen = this.hysteresis(atMs, onScreen);
         this.shown = { atMs, bpm: onScreen };
+        this.lastShownBpm = onScreen;
     }
     /**
      * `smoothS`: one smoother and one band in place of the median, the refresh clock and follow (which it ignores). Each
@@ -382,7 +391,6 @@ export class PulseDisplay {
         // A hole (G1): a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
         const hole = (step != null && !steady) || (face === true && !this.tickFace && this.frameAtMs != null && atMs - this.frameAtMs > READING_FACE_STEP_MAX_MS);
         if (hole) {
-            this.faceAtHoleEndMs = this.faceMs;
             this.steadyRun = [];
             this.steadyFromMs = null;
         }
@@ -444,9 +452,7 @@ export class PulseDisplay {
             return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
         }
         const b = this.best;
-        // G1: the engine's rate (tier 0) is fresh only READING_FRESH_RUN_MS of face time after the end of the last hole.
-        const engineStale = b != null && (b.tier == null || b.tier <= 0) && this.faceAtHoleEndMs != null && this.faceMs - this.faceAtHoleEndMs < READING_FRESH_RUN_MS;
-        const fresh = b != null && !engineStale && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
+        const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
         // Both clocks run on face time (READING_FACE_STEP_MAX_MS): a camera that stops is not a face in view. G3: after a return
         // with no number on screen the first-number clock runs, but never past READING_FORCE_GAP_MS since the last new number.
         // READING_FORCE_ON_WALL: the same two bounds on wall time as well, whichever comes first (a face in view at this view).
@@ -456,23 +462,32 @@ export class PulseDisplay {
         const due = this.shown == null
             ? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
             : this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
-        // READING_FORCE_ANY_BEST: with no fresh estimate when a number is due, the newest best estimate whatever its age (a
-        // pre-gap one included), shown now at the lowest level. Only no face in view withholds.
-        const stale = !fresh && READING_FORCE_ANY_BEST && b != null;
-        if ((fresh || stale) && due && b) {
-            const at = fresh ? b.atMs : nowMs;
-            this.restart();
-            this.shown = { atMs: at, bpm: Math.round(b.bpm) };
-            if (this.smoothS > 0)
-                this.smooth = { x: b.bpm, atMs: at };
-            this.shownTier = 0;
-            this.forced = true;
-            this.faceAtNewMs = this.faceMs;
-            this.wallAtNewMs = nowMs;
+        if (due) {
+            // SPEC-R7: a due number always shows, the first link that exists: the best estimate (the session's chain, links 1 to 3;
+            // READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last reading (link
+            // 4), else READING_POPULATION_PRIOR_BPM (link 5). Only no face in view withholds.
+            const pick = b != null && (fresh || READING_FORCE_ANY_BEST)
+                ? { bpm: b.bpm, at: fresh ? b.atMs : nowMs, source: b.source }
+                : this.lastShownBpm != null
+                    ? { bpm: this.lastShownBpm, at: nowMs, source: "last" }
+                    : this.last != null
+                        ? { bpm: this.last.bpm, at: nowMs, source: "last" }
+                        : READING_POPULATION_PRIOR_BPM != null
+                            ? { bpm: READING_POPULATION_PRIOR_BPM, at: nowMs, source: "population" }
+                            : null;
+            if (pick) {
+                this.restart();
+                this.shown = { atMs: pick.at, bpm: Math.round(pick.bpm) };
+                this.lastShownBpm = this.shown.bpm;
+                this.shownSource = pick.source;
+                if (this.smoothS > 0)
+                    this.smooth = { x: pick.bpm, atMs: pick.at };
+                this.shownTier = 0;
+                this.forced = true;
+                this.faceAtNewMs = this.faceMs;
+                this.wallAtNewMs = nowMs;
+            }
         }
-        // Under about 1.7 fps no rate is measurable: "Measuring" with the reason and the stored last reading, never a number.
-        if (!this.shown && reason === "lowFrameRate")
-            return { kind: "measuring", reason: "lowFrameRate", state: "measuring", ...(this.last ? { held: heldOf(this.last) } : {}) };
         const v = this.plainView(nowMs);
         if (v.kind === "measuring")
             return { kind: "measuring", state: "measuring" };
@@ -482,7 +497,7 @@ export class PulseDisplay {
         const age = nowMs - this.shown.atMs;
         const state = age <= READING_LIVE_MS ? "live" : "held";
         // A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
-        return { ...v, ...(this.forced ? { level: "low", forced: true } : {}), state, showAge: false };
+        return { ...v, ...(this.forced ? { level: "low", forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };
     }
     plainView(nowMs) {
         if (!this.shown) {
@@ -524,7 +539,8 @@ export class PulseDisplay {
         this.tickMs = null;
         this.tickFace = true;
         this.frameAtMs = null;
-        this.faceAtHoleEndMs = null;
+        this.shownSource = null;
+        this.lastShownBpm = null;
         this.steadyRun = [];
         this.steadyFromMs = null;
         this.faceAtStartMs = 0;

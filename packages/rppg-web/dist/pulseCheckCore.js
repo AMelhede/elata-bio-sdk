@@ -15,10 +15,13 @@ export const REGIONS = [
     "leftCheek",
     "rightCheek",
 ];
+/** The argmax link of the reading (SPEC-R7 link 2): the fewest frames, and the shortest span (s), any spectrum is read from. */
+export const READING_ARGMAX_MIN_FRAMES = 3;
+export const READING_ARGMAX_MIN_SPAN_S = 1.5;
 /**
  * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
  * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
- * Under this cap no heart rate can be measured at all (about 1.7 fps over 16 s), and the reading shows nothing.
+ * Under this cap the window line refuses (about 1.7 fps over 16 s); the reading falls to the argmax and the priors (SPEC-R7).
  */
 export const READING_MIN_CAP_BPM = 48;
 /** The highest rate (Hz) evenly enough spaced sample times resolve, or null: any interval over 1 s, or a cap under READING_MIN_CAP_BPM. */
@@ -1197,12 +1200,14 @@ quickerProof = false) {
  * The window's strongest in-band peak with no gate (the reading rule: a face in view always gets a forced number): the
  * green mean of the three regions over the last `windowS` seconds, detrended and scaled by its mean, its power read on the
  * frames' own times (no resampling, so any frame rate and uneven frames work) from 0.7 Hz up to 3 Hz or 0.95 of what the
- * frames resolve, whichever is lower (never under 0.8 Hz). Null under 8 frames or a span under `minSpanS`. Always level low.
+ * frames resolve, whichever is lower, the frame rate taken from the MEDIAN frame interval (SPEC-R7 C3: frames in runs with
+ * holes resolve what their spacing resolves; the mean rate understated it). Null under READING_ARGMAX_MIN_FRAMES frames or a
+ * span under `minSpanS` (READING_ARGMAX_MIN_SPAN_S by default). Always level low.
  */
-export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, minSpanS = 5) {
+export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, minSpanS = READING_ARGMAX_MIN_SPAN_S) {
     const from = atMs - windowS * 1000;
     const win = samples.filter((s) => s[0] >= from && s[0] <= atMs);
-    if (win.length < 8)
+    if (win.length < READING_ARGMAX_MIN_FRAMES)
         return null;
     const t = win.map((s) => s[0] / 1000);
     const span = t[t.length - 1] - t[0];
@@ -1222,8 +1227,16 @@ export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, mi
     }
     const slope = den > 0 ? num / den : 0;
     const x = g.map((v, i) => (v - gm - slope * (t[i] - tm)) / gm);
-    const fps = (n - 1) / span;
-    const top = Math.max(0.8, Math.min(OWN_PULSE_BAND_HZ[1], 0.95 * (fps / 2)));
+    const iv = [];
+    for (let i = 1; i < n; i++)
+        iv.push(t[i] - t[i - 1]);
+    iv.sort((a, b) => a - b);
+    const mid = iv.length >> 1;
+    const medIv = iv.length % 2 ? iv[mid] : (iv[mid - 1] + iv[mid]) / 2;
+    if (!(medIv > 0))
+        return null;
+    // The band's top: min(3 Hz, 0.95 / (2 x median frame interval)), never under the band's foot (one bin at least).
+    const top = Math.max(OWN_PULSE_BAND_HZ[0], Math.min(OWN_PULSE_BAND_HZ[1], 0.95 / (2 * medIv)));
     let best = -1;
     let bestHz = 0;
     for (let hz = OWN_PULSE_BAND_HZ[0]; hz <= top + 1e-9; hz += 1 / 120) {

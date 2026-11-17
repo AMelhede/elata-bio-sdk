@@ -1,7 +1,7 @@
 import type { OwnPulseVetoed } from "./pulseCheckCore.js";
 import { type PulseCheckState } from "./pulseCheck.js";
-import { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
-export { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
+import { type LevelCuts, READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
+export { type LevelCuts, READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
 /** The first reading once the growing window spans this long (the spectrum has a peak after about 8 s). */
 export declare const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */
@@ -12,6 +12,8 @@ export declare const READING_FALLBACK_S = 15;
  * face in view (the session clears the reading) withholds.
  */
 export declare const READING_PEAK_FALLBACK = true;
+/** Where a reading came from (the fallback chain of SPEC-R7, links 1 to 3). */
+export type ReadingSource = "check" | "window" | "engine" | "peak" | "argmax" | "prior";
 /** A flag that lowers the tier: each is a rule that would withhold the number today. */
 export type ReadingFlag = "wallMatch" | "roomMatch" | "screenLight" | "headMatch" | "heldFrames" | "startGated" | "waitingForBlink" | "windowHeadTimed" | "steadyLightBlocked" | "vetoed"
 /** The line was read under 6 fps with the band capped at what the frames resolve (`maxBpm`): a faster heart reads folded. */
@@ -21,8 +23,11 @@ export type ReadingTier = 0 | 1 | 2 | 3 | 4 | 5;
 export type PulseReading = {
     bpm: number;
     tier: ReadingTier;
-    /** "peak": the window's strongest in-band peak, no gate (READING_PEAK_FALLBACK), tier 0. */
-    source: "check" | "window" | "engine" | "peak";
+    /**
+     * "peak": the window's strongest in-band peak from READING_FIRST_S of frames (READING_PEAK_FALLBACK), tier 0. "argmax": the
+     * same from 3 frames over 1.5 s (SPEC-R7 link 2), tier 0. "prior": the person's own rate (readPersonalPrior, link 3), tier 0.
+     */
+    source: ReadingSource;
     flags: ReadingFlag[];
     /** Under 6 fps: the highest rate the frames resolve (bpm); a faster heart reads as 60 f minus its rate (disclosed, level low). */
     maxBpm?: number;
@@ -56,14 +61,6 @@ export declare function readingOf(state: ReadingState, opts?: {
     faceInViewS?: number | null;
     capBpm?: number | null;
 }): PulseReading | null;
-/**
- * Under READING_MIN_CAP_BPM (frames under about 1.7 fps) no heart rate can be measured. "measuring" (the default): the screen
- * keeps "Measuring" (view reason lowFrameRate) with the stored last reading and its age. "engineLow": the engine's rate shows at
- * the lowest level, a number with no information in it. One constant, a product call.
- */
-export declare const READING_UNDER_FLOOR: "measuring" | "engineLow";
-/** The reason a reading is withheld with a face in view: the frames run under READING_MIN_CAP_BPM's rate (and the floor keeps "Measuring"). */
-export declare function readingWithheldWhy(capBpm: number | null | undefined): "lowFrameRate" | null;
 /**
  * What "right" means for a level (a product call, one constant): "meter" is the heart-rate meter
  * standard, within 5 bpm or 10% of the rate, whichever is greater (ANSI/AAMI EC13, now IEC 60601-2-27); "within5" is a flat

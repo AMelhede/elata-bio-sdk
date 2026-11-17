@@ -12,6 +12,7 @@
  * Changes no reading: it only decides which of the check's numbers is on screen and how it is labelled.
  */
 /** Numbers within this long of the newest one form the median on screen (measured above). */
+import type { ReadingSource } from "./pulseReading.js";
 export declare const PULSE_DISPLAY_MEDIAN_MS = 5000;
 /**
  * A number stays live this long after the newest one, as Apple keeps a value current for its 5 s block. Measured on
@@ -120,13 +121,6 @@ export declare const READING_PAUSE_ON_GAP = true;
  */
 export declare const READING_RETURN_RESTART_MS = 10000;
 /**
- * Fresh only (SPEC-READING-3 G1, 2026-11-17): a forced number is made only from frames after the last hole (no frame with a face
- * for over READING_FACE_STEP_MAX_MS). The check's own line (tiers 1 to 5) is fresh by construction: its window is wiped when
- * frames stop. The engine's rate (tier 0) keeps its value from before the hole, so it is fresh only after this much face time
- * since the end of the last hole (the floor of refilling a window, a few heartbeats).
- */
-export declare const READING_FRESH_RUN_MS = 8000;
-/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
@@ -143,13 +137,29 @@ export declare const READING_FORCE_ON_WALL = false;
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
  */
 export declare const READING_FORCE_ANY_BEST = true;
+/**
+ * The last link of the forced number (SPEC-R7 link 5, PulseDisplay at the due moment): the rate shown to a first-time person
+ * (no own prior, no stored last reading) when no usable frame gave any estimate in 30 s of face time. Source "prior", level
+ * low. OPEN FOR THE OWNER (SPEC-R7 section 5, not answered on 2026-11-17): this is one named constant that can be removed;
+ * set it to null and that one case keeps "Measuring". 70 until measured: the recommendation is the median of all placed
+ * received references (evsave tools/refs.mjs), written here with its file dates once computed.
+ */
+export declare const READING_POPULATION_PRIOR_BPM: number | null;
 export declare const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
  * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
  */
 export declare function formatAge(ageMs: number): string;
-/** With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast). */
+/**
+ * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
+ * this display showed, or the stored last reading), "population" (link 5: READING_POPULATION_PRIOR_BPM), null when unknown.
+ */
+export type DisplaySource = ReadingSource | "last" | "population" | null;
+/**
+ * With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast).
+ * With the state machine, `atMs` is when the number on screen was set (a new number changes it) and `source` where it came from.
+ */
 type Levelled = {
     tier?: number | null;
     level?: ReadingLevel | null;
@@ -157,10 +167,12 @@ type Levelled = {
     forced?: boolean;
     showAge?: boolean;
     ageText?: string;
+    atMs?: number;
+    source?: DisplaySource;
 };
 export type PulseDisplayView = {
     kind: "measuring";
-    reason?: "noFace" | "noFrames" | "lowFrameRate";
+    reason?: "noFace" | "noFrames";
     state?: DisplayState;
     held?: {
         bpm: number;
@@ -205,8 +217,9 @@ export declare class PulseDisplay {
     private machine;
     private startMs;
     private best;
-    /** Face time at the end of the last hole (READING_FRESH_RUN_MS), or null before any hole. */
-    private faceAtHoleEndMs;
+    /** The source of the number on screen, and the last number this display showed (link 4, kept across a restart). */
+    private shownSource;
+    private lastShownBpm;
     /** Rule S: the bests of the current steady run on face time (READING_LOW_STEADY_MS), and the face time it began. */
     private steadyRun;
     private steadyFromMs;
@@ -263,8 +276,10 @@ export declare class PulseDisplay {
      * `best` (passing it, null included, turns on the state machine): the best current estimate whatever its level, the
      * session's `reading.bpm` or else the engine's rate (`metrics.bpm`). With a face in view it forces a number at
      * READING_FORCE_FIRST_MS when none has shown, and READING_FORCE_GAP_MS after the last new one, at the lowest level.
+     * `source` (Metrics.reading.source): where the number came from; a "prior" never replaces a spectral best newer than
+     * READING_FORCE_GAP_MS.
      */
-    push(atMs: number, bpm: number | null, tier?: number | null, best?: number | null): void;
+    push(atMs: number, bpm: number | null, tier?: number | null, best?: number | null, source?: ReadingSource | null): void;
     /**
      * `smoothS`: one smoother and one band in place of the median, the refresh clock and follow (which it ignores). Each
      * number pulls the smoothed value by 1 - exp(-dt / smoothS), dt the seconds since the push before, so a number weighs
@@ -293,7 +308,7 @@ export declare class PulseDisplay {
      * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
      * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
      */
-    view(nowMs: number, faceInView?: boolean, reason?: "noFrames" | "lowFrameRate"): PulseDisplayView;
+    view(nowMs: number, faceInView?: boolean, reason?: "noFrames"): PulseDisplayView;
     /**
      * One call on the face clock: `face` true or false from a view, null from a push (which never starts or ends face time). A
      * view with a face after one without, or after a hole, is a return: a number on screen over READING_FORCE_GAP_MS old

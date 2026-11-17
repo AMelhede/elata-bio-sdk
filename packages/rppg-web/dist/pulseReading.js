@@ -10,10 +10,10 @@
  *
  * `bpm` keeps its meaning: Metrics.bpm and shownPulseBpm are unchanged; the reading is a separate field.
  */
-import { OWN_PULSE_MIN_SNR_DB, OWN_PULSE_WINDOW_S, READING_MIN_CAP_BPM } from "./pulseCheckCore.js";
+import { OWN_PULSE_MIN_SNR_DB, OWN_PULSE_WINDOW_S } from "./pulseCheckCore.js";
 import { FOLLOW_MIN_SNR_DB, shownPulseBpm } from "./pulseCheck.js";
-import { READING_HELD_LOW_MS, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
-export { READING_HELD_LOW_MS, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
+import { READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
+export { READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
 /** The first reading once the growing window spans this long (the spectrum has a peak after about 8 s). */
 export const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */
@@ -69,25 +69,12 @@ export function readingOf(state, opts = {}) {
         return { bpm: state.vetoed.bpm, tier: 1, source: "window", flags };
     const e = opts.engineBpm;
     const cap = opts.capBpm ?? null;
-    // Under 6 fps the engine's rate counts only under the frames' cap; under READING_MIN_CAP_BPM (about 1.7 fps) nothing is
-    // measurable, and READING_UNDER_FLOOR says what the screen does (a product call; "measuring" by default).
-    if (cap != null && cap < READING_MIN_CAP_BPM && READING_UNDER_FLOOR === "measuring")
-        return null;
-    if (cap != null && cap >= READING_MIN_CAP_BPM && e != null && e > cap)
+    // Under 6 fps the engine's rate counts only under the frames' cap (above it the rate is folded); the chain goes on to the argmax.
+    if (cap != null && e != null && e > cap)
         return null;
     if (e != null && Number.isFinite(e) && e > 0 && (opts.faceInViewS ?? 0) >= READING_FALLBACK_S)
         return { bpm: e, tier: 0, source: "engine", flags, ...(cap != null ? { maxBpm: cap } : {}) };
     return null;
-}
-/**
- * Under READING_MIN_CAP_BPM (frames under about 1.7 fps) no heart rate can be measured. "measuring" (the default): the screen
- * keeps "Measuring" (view reason lowFrameRate) with the stored last reading and its age. "engineLow": the engine's rate shows at
- * the lowest level, a number with no information in it. One constant, a product call.
- */
-export const READING_UNDER_FLOOR = "measuring";
-/** The reason a reading is withheld with a face in view: the frames run under READING_MIN_CAP_BPM's rate (and the floor keeps "Measuring"). */
-export function readingWithheldWhy(capBpm) {
-    return capBpm != null && capBpm < READING_MIN_CAP_BPM && READING_UNDER_FLOOR === "measuring" ? "lowFrameRate" : null;
 }
 /**
  * What "right" means for a level (a product call, one constant): "meter" is the heart-rate meter

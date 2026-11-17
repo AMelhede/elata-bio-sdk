@@ -1,3 +1,37 @@
+/**
+ * The pulse check's inputs, recorded (`createRppgSession({ recordPulseCheckInputs: true })`), and
+ * their replay (`replayPulseCheck`).
+ *
+ * Why: a rule of the check (such as the four dim-light candidates in PulseCheckRules) can only be
+ * judged against a reference sensor on the seconds it ran. An app that saves only the number it
+ * showed cannot say what a rule that was off would have shown. This keeps exactly what the check
+ * was handed, in order, and the session's own reads of it, so any rule setting can be replayed
+ * offline on the same seconds, through the same PulseCheck code.
+ *
+ * What it keeps, as events in the order they happened (PulseCheckInputEvent):
+ * - every `push`: the frame's time, the colour of each face region handed over (forehead, left
+ *   cheek, right cheek), the wall beside the face (on the tracker's continuous scale) and the same
+ *   wall as the camera read it, why no wall was found, and the head's position (or that the face
+ *   mesh found none, or that none was handed over);
+ * - every `faceLost` (a frame with no forehead and cheeks);
+ * - the session's slow-device switch (slowSwitch.ts), when it happened, so a replay switches at the same frame;
+ * - every `getMetrics()` read of the session: the rate it showed, and the session's own reason for
+ *   showing none whatever the check held ("no_face", "no_frames", "processor_failed").
+ *
+ * It changes nothing: it reads the arguments and then calls the check exactly as before. With the
+ * option off the session builds a plain PulseCheck and none of this code runs.
+ *
+ * Memory is bounded: the newest `seconds` (PULSE_CHECK_RECORDING_SECONDS by default) are kept, and
+ * at most PULSE_CHECK_RECORDING_EVENTS_PER_SECOND events per second of that, in a ring buffer.
+ * Measured (Node 22, frames with wall, raw wall and head, one read per frame, 30 a second): 5 minutes
+ * is 18,000 events, about 7 MB held and 3.6 MB as JSON; a longer session stays at that. `dropped`
+ * counts events let go from the start.
+ *
+ * Exactness: a replay with the recording's own rules gives back every state and every shown number
+ * of the live session, provided nothing was dropped (`dropped: 0`). A recording that let its start
+ * go replays as a check that began at its first kept event; its first numbers can then differ from
+ * what was shown, until the check's memory of the earlier frames would have run out.
+ */
 import type { PulseReading } from "./pulseReading.js";
 import { type HeadPosition, type PulseCheckFrameDiag, PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules, type WallMiss } from "./pulseCheck.js";
 type Rgb = {
@@ -159,8 +193,8 @@ export type PulseCheckReplayRead = {
     reading: PulseReading | null;
     /** Whether the read recorded the engine's own rate (the event's 5th element): without it tier 0 is not replayable. */
     engineRecorded: boolean;
-    /** With a face in view and no reading: why (frames under about 1.7 fps: "lowFrameRate"), else absent. */
-    readingWhy?: "lowFrameRate";
+    /** The session's face in view at the read (Metrics.faceInView): false with a recorded reason (no face, no frames, failed). */
+    faceInView: boolean;
 };
 /** One evaluation of the replayed check (about one a second while frames arrive). */
 export type PulseCheckReplayEvaluation = {
