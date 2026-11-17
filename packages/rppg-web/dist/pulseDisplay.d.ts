@@ -83,8 +83,10 @@ export declare function levelOf(tier: number, cuts?: Readonly<LevelCuts>): Readi
  * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
  * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
  * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
+ * PAUSED (READING_PAUSE_ON_GAP): no frame for over READING_FACE_STEP_MAX_MS (a stalled camera or a hidden page): both clocks are
+ * paused and the last number stays with its age; the app says "Paused".
  */
-export type DisplayState = "measuring" | "live" | "held" | "noFace";
+export type DisplayState = "measuring" | "live" | "held" | "noFace" | "paused";
 /** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
 export declare const READING_LIVE_MS = 2000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
@@ -104,6 +106,33 @@ export declare const READING_FACE_STEP_MAX_MS = 2000;
  * false: every tier shows as it comes (the C build of 2026-11-17). One constant.
  */
 export declare const READING_LOW_WAITS = true;
+/**
+ * Frame gaps (2026-11-17, lane/lean/STALLS.md: 31 of 149 sessions have a frame gap over 10 s, 12 of the 22 attributable ones a
+ * hidden page): with no frames for over READING_FACE_STEP_MAX_MS the forced clocks are paused (they count face time only) and the
+ * view is PAUSED with the last number and its age, never a blank. false: such a view reads NO FACE, as before. One constant.
+ */
+export declare const READING_PAUSE_ON_GAP = true;
+/**
+ * Return after a long gap (2026-11-17, lane/lean/GAPS-CAUSE.md: most long gaps on one Android phone were a hidden page while
+ * another app was read, 30 of 33): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
+ * 30 s first-number clock restarts on frames, whatever the number's age. A shorter gap resumes both clocks where they paused
+ * (a number over READING_FORCE_GAP_MS old still retires, as before).
+ */
+export declare const READING_RETURN_RESTART_MS = 10000;
+/**
+ * Fresh only (SPEC-READING-3 G1, 2026-11-17): a forced number is made only from frames after the last hole (no frame with a face
+ * for over READING_FACE_STEP_MAX_MS). The check's own line (tiers 1 to 5) is fresh by construction: its window is wiped when
+ * frames stop. The engine's rate (tier 0) keeps its value from before the hole, so it is fresh only after this much face time
+ * since the end of the last hole (the floor of refilling a window, a few heartbeats).
+ */
+export declare const READING_FRESH_RUN_MS = 8000;
+/**
+ * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
+ * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
+ * inside. 0: off (every low number waits for the forced points).
+ */
+export declare const READING_LOW_STEADY_MS = 0;
+export declare const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
  * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
@@ -165,11 +194,19 @@ export declare class PulseDisplay {
     private machine;
     private startMs;
     private best;
+    /** Face time at the end of the last hole (READING_FRESH_RUN_MS), or null before any hole. */
+    private faceAtHoleEndMs;
+    /** Rule S: the bests of the current steady run on face time (READING_LOW_STEADY_MS), and the face time it began. */
+    private steadyRun;
+    private steadyFromMs;
+    private readonly lowSteadyMs;
     private forced;
     /** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time and whether it had a face, and the face time at the first-number clock's start and at the newest number. */
     private faceMs;
     private tickMs;
     private tickFace;
+    /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
+    private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
     /**
@@ -200,6 +237,8 @@ export declare class PulseDisplay {
         bandBpm?: number;
         /** The level cuts of the device kind (kindDisplayOptions); UNCALIBRATED_LEVEL_CUTS when left out. Read only with tiered pushes. */
         levelCuts?: Readonly<LevelCuts>;
+        /** Rule S's steady run in face time (READING_LOW_STEADY_MS by default; 0 off). */
+        lowSteadyMs?: number;
     });
     /**
      * One read of the check: the number it shows now (shownPulseBpm), or null when it shows none. With `tier` (the session's
@@ -248,6 +287,10 @@ export declare class PulseDisplay {
      */
     private tick;
     private onReturn;
+    /** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
+    private steadyAdd;
+    /** Rule S: the run has lasted READING_LOW_STEADY_MS of face time with no hole inside. */
+    private steadyNow;
     /** The state machine's view: the two forced rules first, then the state of the number on screen. */
     private machineView;
     private plainView;

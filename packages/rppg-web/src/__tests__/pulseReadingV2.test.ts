@@ -12,7 +12,7 @@ import {
 	type ReadingState,
 	readingWithheldWhy,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FRESH_RUN_MS, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVELS_BY_KIND } from "../kindDefaults";
 
 // SPEC-READING-2 (2026-11-17): level v2 by evidence class and the meter band, the clocks on face time, the line capped by
@@ -286,5 +286,122 @@ describe("frame gaps 2026-11-17 (lane/lean/STALLS.md): both clocks pause on a ga
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 5; t++) { d.push(t * S, null, null, null); d.view(t * S, true); }
 		expect(d.view(9 * S, false)).toMatchObject({ kind: "measuring", state: "noFace" });
+	});
+});
+
+// SPEC-READING-3 (2026-11-17) section 5: the forced number after a gap (G1 fresh only, G2 holes never reset a clock, G3 a break
+// with a number on screen never lengthens the 60 s rule), rule S (a steady low number, off by default) and the check's own wipe.
+describe("SPEC-READING-3: the forced number after a gap", () => {
+	const S = 1000;
+	type V = { kind: string; bpm?: number; level?: string | null; forced?: boolean; held?: unknown };
+	it("1. G1/G2: a low 70 for 24 s, 58 s without frames, then nothing until 8 s after the return and 74 from there: 74 forced on its first push, never 70", () => {
+		expect(READING_FRESH_RUN_MS).toBe(8_000);
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); expect((d.view(t * S, true) as V).kind).not.toBe("live"); }
+		const back = 82; let first: { t: number; v: V } | null = null;
+		for (let t = back; t <= back + 20; t++) {
+			const ok = t >= back + 8;
+			d.push(t * S, ok ? 74 : null, ok ? 1 : null, ok ? 74 : null);
+			const v = d.view(t * S, true) as V;
+			if (first == null && (v.kind === "live" || v.kind === "recent")) first = { t, v };
+			if (!first) expect(v.held).toBeUndefined();
+			if (v.bpm === 70 && (v.kind === "live" || v.kind === "recent")) throw new Error("70 shown");
+		}
+		// Face time reaches 30 s at back + 6 (24 + 6); nothing fresh then. The first fresh best is 74 at back + 8.
+		expect(first?.t).toBe(back + 8);
+		expect(first?.v).toMatchObject({ bpm: 74, level: "low", forced: true });
+	});
+	it("2. G1 on the engine rate: after the return every push carries 70 at tier 0: forced at 8 s of face time after the hole; a tier 1 best of 74 at 7 s is forced at 7 s", () => {
+		const run = (tierOneAt: number | null) => {
+			const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+			for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); d.view(t * S, true); }
+			const back = 82;
+			for (let t = back; t <= back + 20; t++) {
+				const one = tierOneAt != null && t - back === tierOneAt;
+				d.push(t * S, one ? 74 : 70, one ? 1 : 0, one ? 74 : 70);
+				const v = d.view(t * S, true) as V;
+				if (v.kind === "live" || v.kind === "recent") return { s: t - back, v };
+			}
+			return null;
+		};
+		expect(run(null)).toMatchObject({ s: 8, v: { bpm: 70, forced: true } });
+		expect(run(7)).toMatchObject({ s: 7, v: { bpm: 74, forced: true } });
+	});
+	it("3. G3: a proven number at face second 5, low bests to face 55, a 15 s break: the last number, then forced 10 s after the return (60 s since the new number); a break at face 33: forced 30 s after", () => {
+		const run = (breakAt: number) => {
+			const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+			for (let t = 0; t <= 4; t++) { d.push(t * S, null, null, null); d.view(t * S, true); }
+			d.push(5 * S, 72, 5, 72); expect(d.view(5 * S, true)).toMatchObject({ kind: "live", bpm: 72 });
+			for (let t = 6; t <= breakAt; t++) { d.push(t * S, 80, 1, 80); const v = d.view(t * S, true) as V; if (v.forced) return { early: t }; }
+			const back = breakAt + 15;
+			for (let t = back; t <= back + 40; t++) {
+				d.push(t * S, 80, 1, 80); const v = d.view(t * S, true) as V;
+				if (t === back) expect(v).toMatchObject({ kind: "last", bpm: 72 });
+				if (v.forced) return { after: t - back, v };
+			}
+			return null;
+		};
+		expect(run(55)).toMatchObject({ after: 10, v: { bpm: 80, level: "low" } });
+		expect(run(33)).toMatchObject({ after: 30, v: { bpm: 80, level: "low" } });
+	});
+	it("4. a 5 s hole with a number 20 s old on screen: held, no age, clocks paused", () => {
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		d.push(0, 72, 5, 72); d.view(0, true);
+		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 1, 80); d.view(t * S, true); }
+		d.view(25 * S, false, "noFrames");
+		d.push(26 * S, 80, 1, 80);
+		const v = d.view(26 * S, true) as V & { state?: string; showAge?: boolean };
+		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: false });
+		let next: number | null = null;
+		for (let t = 27; t <= 80; t++) { d.push(t * S, 80, 1, 80); const w = d.view(t * S, true) as V; if (next == null && w.bpm === 80) next = t; }
+		expect(next).toBe(66);
+	});
+	it("6. the check: with the samples it keeps after a hole over 2 s (its window wiped), no line for at least 6 s after the hole's end", () => {
+		const all = samples(30, 72) as unknown as number[][];
+		for (const after of [2, 4, 6]) {
+			const kept = all.filter((r) => r[0] <= after * 1000);
+			expect(estimateOwnPulse(kept as never, 16, after * 1000, undefined, undefined, true, true)).toBeNull();
+			expect(estimateOwnPulse(kept as never, 8, after * 1000, undefined, undefined, true, true)).toBeNull();
+		}
+	});
+});
+
+describe("SPEC-READING-3 rule S: a steady low number (READING_LOW_STEADY_MS, off by default)", () => {
+	const S = 1000;
+	it("off by default, 3 bpm", () => {
+		expect(READING_LOW_STEADY_MS).toBe(0);
+		expect(READING_LOW_STEADY_BPM).toBe(3);
+		expect(READING_LOW_WAITS).toBe(true);
+	});
+	const firstShown = (d: PulseDisplay, bests: (number | null)[], holeAt: number | null = null) => {
+		for (let i = 0; i < bests.length; i++) {
+			const t = i + (holeAt != null && i >= holeAt ? 3 : 0);
+			d.push(t * S, bests[i], bests[i] == null ? null : 1, bests[i]);
+			const v = d.view(t * S, true) as { kind: string; bpm?: number; level?: string | null; forced?: boolean };
+			if (v.kind === "live") return { i, v };
+		}
+		return null;
+	};
+	const wobble = (n: number) => Array.from({ length: n }, (_, i) => 71 + ((i % 3) - 1));
+	it("5. steady 8000: bests within 3 show at 8 s of face time after the first, level low, not forced", () => {
+		const r = firstShown(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 8000 }), wobble(20));
+		expect(r).toMatchObject({ i: 8, v: { level: "low" } });
+		expect(r?.v.forced).toBeFalsy();
+	});
+	it("5. one best 6 bpm away restarts the 8 s; a 3 s hole restarts it", () => {
+		const b = wobble(30); b[5] = 77;
+		expect(firstShown(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 8000 }), b)?.i).toBe(14);
+		expect(firstShown(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 8000 }), wobble(30), 5)?.i).toBe(13);
+	});
+	it("5. with 0 the display equals the default (C4f) on every call", () => {
+		let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+		const a = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 0 }), b = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		let t = 0;
+		for (let i = 0; i < 400; i++) {
+			t += rnd() < 0.03 ? 5000 : 1000; const bp = rnd() < 0.2 ? null : 60 + Math.round(20 * rnd()); const tier = bp == null ? null : Math.floor(rnd() * 6);
+			const face = rnd() > 0.05;
+			a.push(t, bp, tier, bp); b.push(t, bp, tier, bp);
+			expect(a.view(t, face)).toEqual(b.view(t, face));
+		}
 	});
 });

@@ -214,14 +214,14 @@ export function displaySmoothByDefault(kind) {
  */
 const UNTESTED_FIT = Object.freeze({ ...UNTESTED_LEVEL_CUTS, untested: true, proven: { n: 0, right: 0 }, window: { n: 0, right: 0 }, files: "none" });
 export const LEVELS_BY_KIND = Object.freeze({
-    "windows-chromium": UNTESTED_FIT,
-    "windows-firefox": UNTESTED_FIT,
-    "android-chromium": UNTESTED_FIT,
+    "windows-chromium": { high: 4, medium: 4, untested: false, proven: { n: 135, right: 131 }, window: { n: 23, right: 11 }, files: "2026-10-22 to 2026-11-12" },
+    "windows-firefox": { high: null, medium: 4, untested: true, proven: { n: 1, right: 1 }, window: { n: 0, right: 0 }, files: "2026-11-03 to 2026-11-03" },
+    "android-chromium": { high: null, medium: 4, untested: false, proven: { n: 24, right: 21 }, window: { n: 13, right: 5 }, files: "2026-10-29 to 2026-11-10" },
     "android-firefox": UNTESTED_FIT,
-    "iphone-webkit": UNTESTED_FIT,
+    "iphone-webkit": { high: 4, medium: 4, untested: false, proven: { n: 17, right: 17 }, window: { n: 1, right: 0 }, files: "2026-10-31 to 2026-11-03" },
     "ipad-webkit": UNTESTED_FIT,
-    "mac-chromium": UNTESTED_FIT,
-    "mac-safari": UNTESTED_FIT,
+    "mac-chromium": { high: 4, medium: 4, untested: false, proven: { n: 8, right: 8 }, window: { n: 6, right: 4 }, files: "2026-10-24 to 2026-11-04" },
+    "mac-safari": { high: null, medium: 4, untested: true, proven: { n: 1, right: 0 }, window: { n: 12, right: 4 }, files: "2026-11-04 to 2026-11-04" },
     "mac-firefox": UNTESTED_FIT,
     other: UNTESTED_FIT,
 });
