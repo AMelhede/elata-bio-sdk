@@ -64,11 +64,33 @@ export const PULSE_DISPLAY_RECOMMENDED = Object.freeze({
 	follow: 0.6,
 });
 
+/** How far a reading on screen can be trusted (pulseReading.ts): calibrated per device kind on received references. */
+export type ReadingLevel = "low" | "medium" | "high";
+
+/** The lowest tier (pulseReading.ts, 0 to 5) of each level; null: the kind has no such level. */
+export type LevelCuts = { high: number | null; medium: number | null };
+
+/** The cuts before any calibration: high is a proven number with no flag and a still head; medium a full window that agrees. */
+export const UNCALIBRATED_LEVEL_CUTS: Readonly<LevelCuts> = Object.freeze({ high: 5, medium: 3 });
+
+/** A number held on screen longer than this is a past reading: level low whatever it was (held 11 to 30 s, 38% within 5 bpm). */
+export const READING_HELD_LOW_MS = 10_000;
+
+/** The level of a tier under a kind's cuts: high at cuts.high or more, medium at cuts.medium or more, else low. */
+export function levelOf(tier: number, cuts: Readonly<LevelCuts> = UNCALIBRATED_LEVEL_CUTS): ReadingLevel {
+	if (cuts.high != null && tier >= cuts.high) return "high";
+	if (cuts.medium != null && tier >= cuts.medium) return "medium";
+	return "low";
+}
+
+/** With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast). */
+type Levelled = { tier?: number | null; level?: ReadingLevel | null };
+
 export type PulseDisplayView =
-	| { kind: "measuring" }
-	| { kind: "live"; bpm: number }
-	| { kind: "recent"; bpm: number; agoS: number }
-	| { kind: "last"; bpm: number; agoS: number };
+	| { kind: "measuring"; reason?: "noFace" }
+	| ({ kind: "live"; bpm: number } & Levelled)
+	| ({ kind: "recent"; bpm: number; agoS: number } & Levelled)
+	| ({ kind: "last"; bpm: number; agoS: number } & Levelled);
 
 export class PulseDisplay {
 	private numbers: { atMs: number; bpm: number }[] = [];
@@ -86,6 +108,10 @@ export class PulseDisplay {
 	private readonly bandBpm: number;
 	/** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
 	private smooth: { x: number; atMs: number } | null = null;
+	/** With tiered pushes: the tier of the number on screen, or null; and whether any push carried a tier. */
+	private shownTier: number | null = null;
+	private tiered = false;
+	private readonly levelCuts: Readonly<LevelCuts>;
 	/**
 	 * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
 	 * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -113,8 +139,11 @@ export class PulseDisplay {
 			hystBpm?: number;
 			smoothS?: number;
 			bandBpm?: number;
+			/** The level cuts of the device kind (kindDisplayOptions); UNCALIBRATED_LEVEL_CUTS when left out. Read only with tiered pushes. */
+			levelCuts?: Readonly<LevelCuts>;
 		} = {},
 	) {
+		this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
 		this.recentMs = options.recentMs ?? PULSE_DISPLAY_RECENT_MS;
 		this.showEveryMs = options.showEveryMs ?? 0;
 		const f = options.follow ?? 1;
@@ -139,9 +168,22 @@ export class PulseDisplay {
 		this.bandBpm = bb;
 	}
 
-	/** One read of the check: the number it shows now (shownPulseBpm), or null when it shows none. */
-	push(atMs: number, bpm: number | null): void {
+	/**
+	 * One read of the check: the number it shows now (shownPulseBpm), or null when it shows none. With `tier` (the session's
+	 * `reading.tier`), a higher tier than the number on screen replaces it at once (the median and smoothing start over); a
+	 * lower one waits while the higher is at most PULSE_DISPLAY_LIVE_MS old, then takes over the same way; equal tiers go
+	 * the usual way. Without `tier` nothing changes.
+	 */
+	push(atMs: number, bpm: number | null, tier?: number | null): void {
 		if (bpm == null || !Number.isFinite(bpm)) return;
+		if (tier != null && Number.isFinite(tier)) {
+			this.tiered = true;
+			if (this.shown && this.shownTier != null && tier !== this.shownTier) {
+				if (tier < this.shownTier && atMs - this.shown.atMs <= PULSE_DISPLAY_LIVE_MS) return;
+				this.restart();
+			}
+			this.shownTier = tier;
+		}
 		if (this.smoothS > 0) {
 			this.pushSmooth(atMs, bpm);
 			return;
@@ -227,28 +269,51 @@ export class PulseDisplay {
 				: null;
 	}
 
-	view(nowMs: number): PulseDisplayView {
+	/**
+	 * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
+	 * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
+	 */
+	view(nowMs: number, faceInView = true): PulseDisplayView {
+		if (!faceInView) return { kind: "measuring", reason: "noFace" };
 		if (!this.shown) {
 			if (this.last && nowMs >= this.last.atMs)
 				return {
 					kind: "last",
 					bpm: this.last.bpm,
 					agoS: Math.round((nowMs - this.last.atMs) / 1000),
+					...(this.tiered ? { tier: null, level: null } : {}),
 				};
 			return { kind: "measuring" };
 		}
 		const age = nowMs - this.shown.atMs;
+		const lv =
+			this.tiered && this.shownTier != null
+				? { tier: this.shownTier, level: age > READING_HELD_LOW_MS ? ("low" as const) : levelOf(this.shownTier, this.levelCuts) }
+				: this.tiered
+					? { tier: null, level: null }
+					: {};
 		if (age <= PULSE_DISPLAY_LIVE_MS)
-			return { kind: "live", bpm: this.shown.bpm };
+			return { kind: "live", bpm: this.shown.bpm, ...lv };
 		const agoS = Math.round(age / 1000);
 		return {
 			kind: age <= this.recentMs ? "recent" : "last",
 			bpm: this.shown.bpm,
 			agoS,
+			...lv,
 		};
 	}
 
+	/** A reading of another tier takes the screen: the median, the refresh clock, the hold and the smoother start over. */
+	private restart(): void {
+		this.numbers = [];
+		this.shown = null;
+		this.lastRefreshMs = Number.NEGATIVE_INFINITY;
+		this.hystPending = null;
+		this.smooth = null;
+	}
+
 	reset(): void {
+		this.shownTier = null;
 		this.numbers = [];
 		this.shown = null;
 		this.lastRefreshMs = Number.NEGATIVE_INFINITY;

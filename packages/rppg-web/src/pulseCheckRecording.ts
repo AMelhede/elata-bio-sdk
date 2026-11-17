@@ -32,6 +32,7 @@
  * go replays as a check that began at its first kept event; its first numbers can then differ from
  * what was shown, until the check's memory of the earlier frames would have run out.
  */
+import type { PulseReading } from "./pulseReading";
 import { FACE_PATCH_LAYOUT_ID } from "./facePatches";
 import { RPPG_WEB_BUILD_VERSION } from "./buildInfo";
 import {
@@ -92,7 +93,8 @@ export type PulseCheckReadReason = "no_face" | "no_frames" | "processor_failed" 
  *   The recording's `rules` are then the ones it started with.
  * - `["o", t, bpm]`: written only by builds before 0.15.0-test.25 (the removed agreement path); replay skips it.
  * - `["r", t, bpm, reason]`: a session `getMetrics()` read: the rate it showed (or null) and the
- *   session's own reason for showing none (PulseCheckReadReason).
+ *   session's own reason for showing none (PulseCheckReadReason). From 0.16, a 5th element: the engine's own rate at
+ *   the read (or null), which the reading's tier 0 shows; a file without it replays with no tier 0.
  */
 export type PulseCheckInputEvent =
 	| [
@@ -125,7 +127,8 @@ export type PulseCheckInputEvent =
 	| ["l", number]
 	| ["s", number | null]
 	| ["o", number | null, number | null]
-	| ["r", number | null, number | null, PulseCheckReadReason];
+	| ["r", number | null, number | null, PulseCheckReadReason]
+	| ["r", number | null, number | null, PulseCheckReadReason, number | null];
 
 /** A recording: what one session's pulse check was fed, with what it needs to be replayed. */
 export type PulseCheckRecording = {
@@ -277,8 +280,8 @@ export class RecordingPulseCheck extends PulseCheck {
 	}
 
 	/** A session read: the rate it showed, and its own reason for showing none (RppgSession.getMetrics calls this). */
-	noteRead(bpm: number | null, reason: PulseCheckReadReason): void {
-		this.keep(["r", this.recLastT, bpm, reason], null);
+	noteRead(bpm: number | null, reason: PulseCheckReadReason, engineBpm?: number | null): void {
+		this.keep(engineBpm === undefined ? ["r", this.recLastT, bpm, reason] : ["r", this.recLastT, bpm, reason, engineBpm], null);
 	}
 
 	/** A copy of what is kept now, oldest event first. */
@@ -338,6 +341,10 @@ export type PulseCheckReplayRead = {
 	reason: PulseCheckReadReason;
 	/** The replayed check's state at the read. */
 	state: PulseCheckState;
+	/** The reading the session would have reported (null with a reason); tier 0 only where the read recorded the engine's rate. */
+	reading: PulseReading | null;
+	/** Whether the read recorded the engine's own rate (the event's 5th element): without it tier 0 is not replayable. */
+	engineRecorded: boolean;
 };
 
 /** One evaluation of the replayed check (about one a second while frames arrive). */
@@ -416,12 +423,15 @@ export function replayPulseCheck(
 		else if (e[0] === "r") {
 			const state = check.getState();
 			const reason = e[3];
+			const engineRecorded = e.length >= 5;
 			reads.push({
 				t: e[1],
 				bpm: reason != null ? null : shownPulseBpm(state),
 				live: e[2],
 				reason,
 				state,
+				reading: reason != null ? null : check.readingWith(engineRecorded ? (e[4] ?? null) : null),
+				engineRecorded,
 			});
 		}
 	}

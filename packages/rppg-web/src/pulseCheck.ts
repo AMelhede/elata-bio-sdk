@@ -25,6 +25,7 @@ import type { FacePatches } from "./facePatches";
 import { headKeepsTime, headKeepsTimeAll, headMoving } from "./headMotion";
 import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker";
 import { SLOW_SWITCH_RULES } from "./slowSwitch";
+import { type PulseReading, READING_FIRST_S, type ReadingWindowLine, readingOf } from "./pulseReading";
 import { type Frame, averageRgbInROINonSkinCounted } from "./frameSource";
 import {
 	FPS_CEILING_SHARE,
@@ -43,6 +44,7 @@ import {
 	OWN_PULSE_SWAP_MIN_WALL_TO_FACE,
 	OWN_PULSE_WINDOW_S,
 	type OwnPulseEstimate,
+	type OwnPulseVetoed,
 	type RawRoiSample,
 	detrend,
 	estimateOwnPulse,
@@ -135,6 +137,21 @@ export type PulseCheckState = {
 	/** Rule tracker: the tracker's posterior mass within the bar of its mode (it shows at TRACKER_SHOW or more). */
 	trackerMass?: number | null;
 	/** Rule tracker, for offline tuning: the window's measured in-band spectrum and evidence flags the tracker took. */
+	/**
+	 * The reading on screen (pulseReading.ts): every evaluation's best estimate with its tier, written at the end of each
+	 * evaluation; null with no line. `bpm` above keeps its meaning.
+	 */
+	reading?: PulseReading | null;
+	/** The window the reading reads: the growing window from READING_FIRST_S while the first window fills, then the full one. */
+	windowLine?: ReadingWindowLine;
+	/** Regions agreeing with that window's line, that window's length (s), and whether the head keeps time with its rate (rule headMotion). */
+	windowAgreeing?: number;
+	windowS?: number | null;
+	windowHeadTimed?: boolean;
+	/** Rule steadyLight: the window's light steps would hold a building number back. */
+	steadyLightBlocked?: boolean;
+	/** The window's line a rule set aside (fpsCeiling, slowDouble), or null. */
+	vetoed?: OwnPulseVetoed | null;
 	trackerIn?: { band: Array<[number, number]>; none: boolean; suppress: number[]; capBpm: number | null; recent: Array<[number, number]>; seed: [number, number] | null; /** Diagnostic: each region's own line [bpm, SNR dB], and the combined line's margin over its runner-up (dB). Not read by the tracker. */ regions?: Array<[number, number]>; lineMarginDb?: number | null } | null;
 };
 
@@ -1484,6 +1501,9 @@ export class PulseCheck {
 	private followerBpm: number | null = null;
 	private lastEvalMs: number | null = null;
 	private lostSinceMs: number | null = null;
+	/** The first frame since the check started or last reset (a face in view since then), for the reading's engine tier. */
+	private faceSinceMs: number | null = null;
+	private lastFrameMs: number | null = null;
 	private wallTally = { seen: 0, noRoom: 0, skin: 0 };
 	private state: PulseCheckState = {
 		verdict: "unknown",
@@ -1584,6 +1604,8 @@ export class PulseCheck {
 			this.blinkCarried = carry;
 		}
 		this.lostSinceMs = null;
+		if (this.faceSinceMs == null) this.faceSinceMs = timestampMs;
+		this.lastFrameMs = timestampMs;
 		const [f, l, r] = regions;
 		this.samples.push([
 			timestampMs,
@@ -1665,6 +1687,27 @@ export class PulseCheck {
 			this.rules.localSpread,
 		);
 		if (est && (est as { skip?: boolean }).skip) return;
+		// The reading's window: while the first window fills, the data so far once it spans READING_FIRST_S (as the follow's
+		// resume reads it), with the same rules; from a full window on, the window the check judges.
+		const spanS = this.samples.length ? (timestampMs - this.samples[0][0]) / 1000 : 0;
+		const readingEst =
+			est ??
+			(spanS >= READING_FIRST_S && spanS < OWN_PULSE_WINDOW_S
+				? estimateOwnPulse(
+						this.samples,
+						spanS,
+						timestampMs,
+						OWN_PULSE_COLOUR_SWITCH,
+						this.swapMinWall,
+						this.rules.coherentFusion,
+						this.rules.driftLine,
+						this.rules.slowDouble,
+						false,
+						this.rules.allPatches ? this.patchRows : null,
+						this.rules.fpsCeiling,
+						this.rules.localSpread,
+					)
+				: null);
 		// The wall's line for a window end, found once per evaluation: the taint, the wall check and
 		// the state read the newest one, and the wall rows do not change while this runs.
 		const lines = new Map<number, ReturnType<typeof wallLine>>();
@@ -1698,6 +1741,7 @@ export class PulseCheck {
 		// received phone recording and cost slow devices frames, and with them the number (full gate 2026-11-06).
 		if (this.rules.tracker) {
 			this.trackerDecides(est, timestampMs, lineAt, roomLineAt, wallFrames, windowScreenSteps);
+			this.setReading(readingEst, timestampMs, windowScreenSteps);
 			this.evaluationCount += 1;
 			return;
 		}
@@ -1947,7 +1991,33 @@ export class PulseCheck {
 		this.state.windowScreenSteps = windowScreenSteps;
 		this.state.screenLight = screenLit;
 		this.gateStart(timestampMs);
+		this.setReading(readingEst, timestampMs, windowScreenSteps);
 		this.evaluationCount += 1;
+	}
+
+	/** The reading of this evaluation (pulseReading.ts), from the window it read and the flags the rules raised. */
+	private setReading(w: OwnPulseEstimate | null, t: number, windowScreenSteps: number | null): void {
+		const s = this.state;
+		s.windowLine = w && w.bpm != null && w.snrDb != null ? { bpm: w.bpm, bpmFine: w.bpmFine ?? null, snrDb: w.snrDb } : null;
+		s.windowAgreeing = w?.bpm != null ? w.agreeing.length : 0;
+		s.windowS = w ? w.windowS : null;
+		s.windowHeadTimed = this.rules.headMotion && w?.bpm != null && headKeepsTime(this.head, t, w.bpm);
+		s.steadyLightBlocked = !steadyLightAllows(windowScreenSteps, this.rules);
+		s.vetoed = w?.vetoed ?? null;
+		s.reading = readingOf(s, { headMoving: headMoving(this.head, t) });
+	}
+
+	/** How long a face has been in view (frames since the check started or last reset), ms, at the newest frame; 0 with none. */
+	faceInViewMs(): number {
+		return this.faceSinceMs != null && this.lastFrameMs != null ? this.lastFrameMs - this.faceSinceMs : 0;
+	}
+
+	/**
+	 * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
+	 * been in view READING_FALLBACK_S. Null with neither.
+	 */
+	readingWith(engineBpm: number | null | undefined): PulseReading | null {
+		return this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000 });
 	}
 
 	/** Rule tracker: the one-model tracker (pulseTracker.ts). */
@@ -2203,6 +2273,8 @@ export class PulseCheck {
 		this.followerBpm = null;
 		this.lastEvalMs = null;
 		this.lostSinceMs = null;
+		this.faceSinceMs = null;
+		this.lastFrameMs = null;
 		this.wallTally = { seen: 0, noRoom: 0, skin: 0 };
 		this.state = {
 			verdict: "unknown",

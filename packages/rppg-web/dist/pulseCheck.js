@@ -24,6 +24,7 @@ import { SKIN_FALLBACK_SHARE } from "./frameSource.js";
 import { headKeepsTime, headKeepsTimeAll, headMoving } from "./headMotion.js";
 import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker.js";
 import { SLOW_SWITCH_RULES } from "./slowSwitch.js";
+import { READING_FIRST_S, readingOf } from "./pulseReading.js";
 import { averageRgbInROINonSkinCounted } from "./frameSource.js";
 import { FPS_CEILING_SHARE, OWN_PULSE_AGREE_BPM, OWN_PULSE_BAND_HZ, OWN_PULSE_DETREND_S, OWN_PULSE_COLOUR_SWITCH, OWN_PULSE_EDGE_BPM, OWN_PULSE_LOW_BAND_BPM, OWN_PULSE_MIN_AGREEING, OWN_PULSE_ONE_REGION_MIN_AGREEING, OWN_PULSE_STRONG_STREAK, OWN_PULSE_MIN_SNR_DB, OWN_PULSE_STREAK, OWN_PULSE_WINDOW_S, detrend, estimateOwnPulse, ownPulseVerdict, peakOfSpectrum, resample, spectrum, } from "./pulseCheckCore.js";
 /**
@@ -807,6 +808,9 @@ export class PulseCheck {
         this.followerBpm = null;
         this.lastEvalMs = null;
         this.lostSinceMs = null;
+        /** The first frame since the check started or last reset (a face in view since then), for the reading's engine tier. */
+        this.faceSinceMs = null;
+        this.lastFrameMs = null;
         this.wallTally = { seen: 0, noRoom: 0, skin: 0 };
         this.state = {
             verdict: "unknown",
@@ -1002,6 +1006,9 @@ export class PulseCheck {
             this.blinkCarried = carry;
         }
         this.lostSinceMs = null;
+        if (this.faceSinceMs == null)
+            this.faceSinceMs = timestampMs;
+        this.lastFrameMs = timestampMs;
         const [f, l, r] = regions;
         this.samples.push([
             timestampMs,
@@ -1079,6 +1086,13 @@ export class PulseCheck {
         const est = estimateOwnPulse(this.samples, OWN_PULSE_WINDOW_S, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, this.rules.tracker, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread);
         if (est && est.skip)
             return;
+        // The reading's window: while the first window fills, the data so far once it spans READING_FIRST_S (as the follow's
+        // resume reads it), with the same rules; from a full window on, the window the check judges.
+        const spanS = this.samples.length ? (timestampMs - this.samples[0][0]) / 1000 : 0;
+        const readingEst = est ??
+            (spanS >= READING_FIRST_S && spanS < OWN_PULSE_WINDOW_S
+                ? estimateOwnPulse(this.samples, spanS, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread)
+                : null);
         // The wall's line for a window end, found once per evaluation: the taint, the wall check and
         // the state read the newest one, and the wall rows do not change while this runs.
         const lines = new Map();
@@ -1114,6 +1128,7 @@ export class PulseCheck {
         // received phone recording and cost slow devices frames, and with them the number (full gate 2026-11-06).
         if (this.rules.tracker) {
             this.trackerDecides(est, timestampMs, lineAt, roomLineAt, wallFrames, windowScreenSteps);
+            this.setReading(readingEst, timestampMs, windowScreenSteps);
             this.evaluationCount += 1;
             return;
         }
@@ -1306,7 +1321,30 @@ export class PulseCheck {
         this.state.windowScreenSteps = windowScreenSteps;
         this.state.screenLight = screenLit;
         this.gateStart(timestampMs);
+        this.setReading(readingEst, timestampMs, windowScreenSteps);
         this.evaluationCount += 1;
+    }
+    /** The reading of this evaluation (pulseReading.ts), from the window it read and the flags the rules raised. */
+    setReading(w, t, windowScreenSteps) {
+        const s = this.state;
+        s.windowLine = w && w.bpm != null && w.snrDb != null ? { bpm: w.bpm, bpmFine: w.bpmFine ?? null, snrDb: w.snrDb } : null;
+        s.windowAgreeing = w?.bpm != null ? w.agreeing.length : 0;
+        s.windowS = w ? w.windowS : null;
+        s.windowHeadTimed = this.rules.headMotion && w?.bpm != null && headKeepsTime(this.head, t, w.bpm);
+        s.steadyLightBlocked = !steadyLightAllows(windowScreenSteps, this.rules);
+        s.vetoed = w?.vetoed ?? null;
+        s.reading = readingOf(s, { headMoving: headMoving(this.head, t) });
+    }
+    /** How long a face has been in view (frames since the check started or last reset), ms, at the newest frame; 0 with none. */
+    faceInViewMs() {
+        return this.faceSinceMs != null && this.lastFrameMs != null ? this.lastFrameMs - this.faceSinceMs : 0;
+    }
+    /**
+     * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
+     * been in view READING_FALLBACK_S. Null with neither.
+     */
+    readingWith(engineBpm) {
+        return this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000 });
     }
     /** Rule tracker: one window into the tracker, and the shown number from it alone (replaces the streak's decision). */
     trackerDecides(est, t, lineAt, roomLineAt, wallFrames, windowScreenSteps) {
@@ -1499,6 +1537,8 @@ export class PulseCheck {
         this.followerBpm = null;
         this.lastEvalMs = null;
         this.lostSinceMs = null;
+        this.faceSinceMs = null;
+        this.lastFrameMs = null;
         this.wallTally = { seen: 0, noRoom: 0, skin: 0 };
         this.state = {
             verdict: "unknown",

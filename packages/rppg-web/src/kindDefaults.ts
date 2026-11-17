@@ -16,7 +16,7 @@
  * Self-contained on purpose: it imports only PulseDisplay's constants, so a replay tool can read the table from a
  * packed build without running a session.
  */
-import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED } from "./pulseDisplay";
+import { type LevelCuts, PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNCALIBRATED_LEVEL_CUTS } from "./pulseDisplay";
 import type { PulseCheckRules } from "./pulseCheck";
 
 export type DeviceClass = "windows" | "android" | "iphone" | "mac" | "ipad" | "other";
@@ -232,6 +232,8 @@ export interface KindDisplayOptions {
 	hystBpm: number;
 	smoothS: number;
 	bandBpm: number;
+	/** The reading's level cuts for the kind (LEVEL_CUTS_BY_KIND); kindDisplayOptions adds them for a calibrated kind only. */
+	levelCuts?: Readonly<LevelCuts>;
 }
 
 /** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */
@@ -270,10 +272,23 @@ export function displaySmoothByDefault(kind: string): boolean {
 	return (DISPLAY_BY_KIND[kind] ?? DISPLAY_TODAY).smoothS > 0;
 }
 
+/**
+ * The reading's level cuts per device kind (pulseReading.ts calibrateLevels), calibrated on received references: each with
+ * the references it rests on (n). A kind not listed takes UNCALIBRATED_LEVEL_CUTS. High is null where no tier held 90 of 100
+ * within 5 bpm on enough references of that kind; a kind under five references has no high at all.
+ */
+export const LEVEL_CUTS_BY_KIND: Readonly<Record<string, Readonly<LevelCuts & { n: number }>>> = Object.freeze({});
+
+/** A kind's level cuts: calibrated (LEVEL_CUTS_BY_KIND) or UNCALIBRATED_LEVEL_CUTS. */
+export function kindLevelCuts(kind: string): LevelCuts {
+	const c = LEVEL_CUTS_BY_KIND[kind];
+	return c ? { high: c.high, medium: c.medium } : { ...UNCALIBRATED_LEVEL_CUTS };
+}
+
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export function kindDisplayOptions(kind: string | DeviceKind = resolveDeviceKind()): KindDisplayOptions {
 	const k = typeof kind === "string" ? kind : kind.kind;
-	return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY) };
+	return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY), ...(LEVEL_CUTS_BY_KIND[k] ? { levelCuts: kindLevelCuts(k) } : {}) };
 }
 
 /** A device kind with the rules and display it gets. */

@@ -1,3 +1,22 @@
+/**
+ * The gated setting per device kind: the pulse check's rules and the display each kind gets by default, so every app
+ * runs what the received recordings of that kind were scored on, with no rules of its own (test.69).
+ *
+ * A device kind is the operating system plus the browser engine (Windows Chromium, iPhone WebKit, Mac Safari, ...). A
+ * switch reaches only the kinds it was tested on; every other kind keeps the last setting proven on it. Each switch on
+ * for a kind carries the count of received sessions of that exact kind that ran it (KIND_EVIDENCE), or a named reason
+ * (UNPROVEN_ON); __tests__/kindDefaults.test.ts fails when a kind is on with neither. The table was the testbed page's
+ * own per-kind code (its page of 2026-11-14) and moved here unchanged, so the page and the library cannot drift
+ * (testbed DECISIONS.md#kind-table-in-library).
+ *
+ * createRppgSession applies it by default: the kind's rules sit under the app's own `pulseCheckRules` (an app's
+ * explicit rule wins), and `kindDefaults: false` turns the table off (the plain library defaults, for A/B runs and the
+ * `pulseCheck: false` comparisons). The display is the app's: `new PulseDisplay(kindDisplayOptions())`.
+ *
+ * Self-contained on purpose: it imports only PulseDisplay's constants, so a replay tool can read the table from a
+ * packed build without running a session.
+ */
+import { type LevelCuts } from "./pulseDisplay.js";
 import type { PulseCheckRules } from "./pulseCheck.js";
 export type DeviceClass = "windows" | "android" | "iphone" | "mac" | "ipad" | "other";
 /** The operating system from the user agent and touch points (an iPad asking for the desktop site reads as a Mac with touch). */
@@ -104,6 +123,8 @@ export interface KindDisplayOptions {
     hystBpm: number;
     smoothS: number;
     bandBpm: number;
+    /** The reading's level cuts for the kind (LEVEL_CUTS_BY_KIND); kindDisplayOptions adds them for a calibrated kind only. */
+    levelCuts?: Readonly<LevelCuts>;
 }
 /** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */
 export declare const DISPLAY_TODAY: Readonly<KindDisplayOptions>;
@@ -118,6 +139,16 @@ export declare const DISPLAY_SMOOTH: Readonly<KindDisplayOptions>;
 export declare const DISPLAY_BY_KIND: Readonly<Record<string, Readonly<KindDisplayOptions>>>;
 /** Whether a kind's display is the smoothed one. */
 export declare function displaySmoothByDefault(kind: string): boolean;
+/**
+ * The reading's level cuts per device kind (pulseReading.ts calibrateLevels), calibrated on received references: each with
+ * the references it rests on (n). A kind not listed takes UNCALIBRATED_LEVEL_CUTS. High is null where no tier held 90 of 100
+ * within 5 bpm on enough references of that kind; a kind under five references has no high at all.
+ */
+export declare const LEVEL_CUTS_BY_KIND: Readonly<Record<string, Readonly<LevelCuts & {
+    n: number;
+}>>>;
+/** A kind's level cuts: calibrated (LEVEL_CUTS_BY_KIND) or UNCALIBRATED_LEVEL_CUTS. */
+export declare function kindLevelCuts(kind: string): LevelCuts;
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export declare function kindDisplayOptions(kind?: string | DeviceKind): KindDisplayOptions;
 /** A device kind with the rules and display it gets. */

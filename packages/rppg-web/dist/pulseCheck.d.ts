@@ -1,5 +1,7 @@
 import type { FacePatches } from "./facePatches.js";
+import { type PulseReading, type ReadingWindowLine } from "./pulseReading.js";
 import { type Frame } from "./frameSource.js";
+import { type OwnPulseVetoed } from "./pulseCheckCore.js";
 export type PulseCheckState = {
     /** "measured" while a pulse is proven; otherwise "not-measured" or "unknown". */
     verdict: "measured" | "not-measured" | "unknown";
@@ -92,6 +94,21 @@ export type PulseCheckState = {
     /** Rule tracker: the tracker's posterior mass within the bar of its mode (it shows at TRACKER_SHOW or more). */
     trackerMass?: number | null;
     /** Rule tracker, for offline tuning: the window's measured in-band spectrum and evidence flags the tracker took. */
+    /**
+     * The reading on screen (pulseReading.ts): every evaluation's best estimate with its tier, written at the end of each
+     * evaluation; null with no line. `bpm` above keeps its meaning.
+     */
+    reading?: PulseReading | null;
+    /** The window the reading reads: the growing window from READING_FIRST_S while the first window fills, then the full one. */
+    windowLine?: ReadingWindowLine;
+    /** Regions agreeing with that window's line, that window's length (s), and whether the head keeps time with its rate (rule headMotion). */
+    windowAgreeing?: number;
+    windowS?: number | null;
+    windowHeadTimed?: boolean;
+    /** Rule steadyLight: the window's light steps would hold a building number back. */
+    steadyLightBlocked?: boolean;
+    /** The window's line a rule set aside (fpsCeiling, slowDouble), or null. */
+    vetoed?: OwnPulseVetoed | null;
     trackerIn?: {
         band: Array<[number, number]>;
         none: boolean;
@@ -821,6 +838,9 @@ export declare class PulseCheck {
     private followerBpm;
     private lastEvalMs;
     private lostSinceMs;
+    /** The first frame since the check started or last reset (a face in view since then), for the reading's engine tier. */
+    private faceSinceMs;
+    private lastFrameMs;
     private wallTally;
     private state;
     /**
@@ -855,6 +875,15 @@ export declare class PulseCheck {
     wallRaw?: Rgb, 
     /** Recorded (RecordingPulseCheck); the check reads only `room`, and only under rule roomLight. */
     diag?: PulseCheckFrameDiag): void;
+    /** The reading of this evaluation (pulseReading.ts), from the window it read and the flags the rules raised. */
+    private setReading;
+    /** How long a face has been in view (frames since the check started or last reset), ms, at the newest frame; 0 with none. */
+    faceInViewMs(): number;
+    /**
+     * The reading the session reports: the latest evaluation's, or with no line the engine's own rate (tier 0) once a face has
+     * been in view READING_FALLBACK_S. Null with neither.
+     */
+    readingWith(engineBpm: number | null | undefined): PulseReading | null;
     /** Rule tracker: the one-model tracker (pulseTracker.ts). */
     private tracker;
     /** Rule tracker: a reset (or a resume point) happened; seed the filter from followKept at the next window. */

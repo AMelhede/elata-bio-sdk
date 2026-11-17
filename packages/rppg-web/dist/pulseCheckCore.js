@@ -683,10 +683,24 @@ localSpread = false) {
     let line = peakOfSpectrum(comb, OWN_PULSE_HARMONIC_WEIGHT, measured);
     if (driftLine)
         line = pastDriftLine(line, comb, measured, regions);
-    if (fpsCeiling && line.bpm > FPS_CEILING_SHARE * fps * 60)
+    // The line before a rule sets it aside (fpsCeiling, slowDouble): still a reading, with a flag (OwnPulseEstimate.vetoed).
+    const before = line;
+    let vetoedBy = null;
+    if (fpsCeiling && line.bpm > FPS_CEILING_SHARE * fps * 60) {
+        vetoedBy = "fpsCeiling";
         line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
-    if (slowDouble && lineIsSlowDouble(comb, measured, line.bpm))
+    }
+    if (slowDouble && lineIsSlowDouble(comb, measured, line.bpm)) {
+        vetoedBy = "slowDouble";
         line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
+    }
+    const vetoed = vetoedBy != null && Number.isFinite(before.bpm) && Number.isFinite(before.snrDb)
+        ? {
+            bpm: Math.round(before.bpm * 10) / 10,
+            snrDb: Math.round((before.snrDb - (coherent ? COHERENT_SNR_OFFSET_DB : 0)) * 10) / 10,
+            by: vetoedBy,
+        }
+        : null;
     const combined = coherent && Number.isFinite(line.snrDb) ? { ...line, snrDb: line.snrDb - COHERENT_SNR_OFFSET_DB } : line;
     const found = Number.isFinite(combined.bpm);
     const lineMarginDb = found ? lineMargin(comb, combined.bpm) : null;
@@ -711,6 +725,7 @@ localSpread = false) {
         wallSeen,
         wallLevel: wallLevel == null ? null : Math.round(wallLevel * 1000) / 1000,
         wallToFace: wallToFace == null ? null : Math.round(wallToFace * 1000) / 1000,
+        ...(vetoed ? { vetoed } : {}),
         ...(wantBand
             ? {
                 measuredBand: measured

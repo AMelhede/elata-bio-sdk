@@ -16,7 +16,7 @@
  * Self-contained on purpose: it imports only PulseDisplay's constants, so a replay tool can read the table from a
  * packed build without running a session.
  */
-import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED } from "./pulseDisplay.js";
+import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNCALIBRATED_LEVEL_CUTS } from "./pulseDisplay.js";
 /** The operating system from the user agent and touch points (an iPad asking for the desktop site reads as a Mac with touch). */
 export function deviceClass(userAgent, maxTouchPoints) {
     const ua = userAgent ?? "";
@@ -207,10 +207,21 @@ export const DISPLAY_BY_KIND = Object.freeze({
 export function displaySmoothByDefault(kind) {
     return (DISPLAY_BY_KIND[kind] ?? DISPLAY_TODAY).smoothS > 0;
 }
+/**
+ * The reading's level cuts per device kind (pulseReading.ts calibrateLevels), calibrated on received references: each with
+ * the references it rests on (n). A kind not listed takes UNCALIBRATED_LEVEL_CUTS. High is null where no tier held 90 of 100
+ * within 5 bpm on enough references of that kind; a kind under five references has no high at all.
+ */
+export const LEVEL_CUTS_BY_KIND = Object.freeze({});
+/** A kind's level cuts: calibrated (LEVEL_CUTS_BY_KIND) or UNCALIBRATED_LEVEL_CUTS. */
+export function kindLevelCuts(kind) {
+    const c = LEVEL_CUTS_BY_KIND[kind];
+    return c ? { high: c.high, medium: c.medium } : { ...UNCALIBRATED_LEVEL_CUTS };
+}
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export function kindDisplayOptions(kind = resolveDeviceKind()) {
     const k = typeof kind === "string" ? kind : kind.kind;
-    return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY) };
+    return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY), ...(LEVEL_CUTS_BY_KIND[k] ? { levelCuts: kindLevelCuts(k) } : {}) };
 }
 /** The kind of this browser (or of the device described), its rules and its display. */
 export function kindDefaults(input = {}) {

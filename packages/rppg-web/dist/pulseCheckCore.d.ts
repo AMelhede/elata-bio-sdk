@@ -96,7 +96,18 @@ export interface OwnPulseEstimate {
      * camera's exposure. Null when the wall was not seen through the whole window.
      */
     wallToFace?: number | null;
+    /**
+     * The line a rule set aside (fpsCeiling or slowDouble), as it stood before: still a reading, at the lowest level with a
+     * flag (pulseReading.ts). Left out when no rule set a line aside.
+     */
+    vetoed?: OwnPulseVetoed | null;
 }
+/** A line set aside by rule fpsCeiling or slowDouble: its rate and SNR before the rule. */
+export type OwnPulseVetoed = {
+    bpm: number;
+    snrDb: number;
+    by: "fpsCeiling" | "slowDouble";
+};
 export declare function resample(t: number[], v: number[], from: number, to: number): number[];
 /**
  * Remove drift slower than the band: subtract a 2 s TRIANGULAR moving mean

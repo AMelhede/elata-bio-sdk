@@ -104,7 +104,15 @@ export interface OwnPulseEstimate {
 	 * camera's exposure. Null when the wall was not seen through the whole window.
 	 */
 	wallToFace?: number | null;
+	/**
+	 * The line a rule set aside (fpsCeiling or slowDouble), as it stood before: still a reading, at the lowest level with a
+	 * flag (pulseReading.ts). Left out when no rule set a line aside.
+	 */
+	vetoed?: OwnPulseVetoed | null;
 }
+
+/** A line set aside by rule fpsCeiling or slowDouble: its rate and SNR before the rule. */
+export type OwnPulseVetoed = { bpm: number; snrDb: number; by: "fpsCeiling" | "slowDouble" };
 
 export function resample(
 	t: number[],
@@ -824,8 +832,25 @@ export function estimateOwnPulse(
 	const comb = whitenedSpectrum(measured);
 	let line = peakOfSpectrum(comb, OWN_PULSE_HARMONIC_WEIGHT, measured);
 	if (driftLine) line = pastDriftLine(line, comb, measured, regions);
-	if (fpsCeiling && line.bpm > FPS_CEILING_SHARE * fps * 60) line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
-	if (slowDouble && lineIsSlowDouble(comb, measured, line.bpm)) line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
+	// The line before a rule sets it aside (fpsCeiling, slowDouble): still a reading, with a flag (OwnPulseEstimate.vetoed).
+	const before = line;
+	let vetoedBy: OwnPulseVetoed["by"] | null = null;
+	if (fpsCeiling && line.bpm > FPS_CEILING_SHARE * fps * 60) {
+		vetoedBy = "fpsCeiling";
+		line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
+	}
+	if (slowDouble && lineIsSlowDouble(comb, measured, line.bpm)) {
+		vetoedBy = "slowDouble";
+		line = { bpm: Number.NaN, snrDb: Number.NEGATIVE_INFINITY };
+	}
+	const vetoed: OwnPulseVetoed | null =
+		vetoedBy != null && Number.isFinite(before.bpm) && Number.isFinite(before.snrDb)
+			? {
+					bpm: Math.round(before.bpm * 10) / 10,
+					snrDb: Math.round((before.snrDb - (coherent ? COHERENT_SNR_OFFSET_DB : 0)) * 10) / 10,
+					by: vetoedBy,
+				}
+			: null;
 	const combined = coherent && Number.isFinite(line.snrDb) ? { ...line, snrDb: line.snrDb - COHERENT_SNR_OFFSET_DB } : line;
 	const found = Number.isFinite(combined.bpm);
 	const lineMarginDb = found ? lineMargin(comb, combined.bpm) : null;
@@ -850,6 +875,7 @@ export function estimateOwnPulse(
 		wallSeen,
 		wallLevel: wallLevel == null ? null : Math.round(wallLevel * 1000) / 1000,
 		wallToFace: wallToFace == null ? null : Math.round(wallToFace * 1000) / 1000,
+		...(vetoed ? { vetoed } : {}),
 		...(wantBand
 			? {
 					measuredBand: measured

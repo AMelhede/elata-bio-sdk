@@ -143,6 +143,8 @@ describe("RppgSession with the real processor and no face in view", () => {
 		expect(gone.bpm).toBeNull();
 		expect(gone.confidence).toBe(0);
 		expect(gone.reason_codes).toEqual(["LOW_SNR", "no_face"]);
+		// The reading (pulseReading.ts) is withheld too: no face is the one time nothing shows.
+		expect(gone.reading).toBeNull();
 		expect(pipeline.push_sample_rgb_meta.mock.calls.length).toBe(pushedWithFace);
 		src.emit(frame(t, true, seed));
 		expect(session.getMetrics().reason_codes).not.toContain("no_face");
