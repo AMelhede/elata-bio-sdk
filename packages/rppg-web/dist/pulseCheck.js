@@ -1352,7 +1352,7 @@ export class PulseCheck {
      * no line the engine's own rate (tier 0) once a face has been in view READING_FALLBACK_S, or the window's strongest peak from
      * READING_FIRST_S of frames; 2, the argmax of whatever spectrum exists (strongestPeakBpm from READING_ARGMAX_MIN_FRAMES frames
      * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior"),
-     * only with no usable samples at all (owner 2026-11-17 20:25: never a generic number). With rule tracker on and a personal
+     * only with no usable samples at all (never a generic number). With rule tracker on and a personal
      * rate (the kinds where the personal prior is on), the peak and the argmax are weighted by that prior. All of 2 and 3 are
      * tier 0. Null only before any frame reached the check, or with none of them.
      */

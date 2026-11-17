@@ -73,15 +73,16 @@ describe("5. pushes without a tier are today's display", () => {
 
 // The state machine (lane/lean/STATEMACHINE.md, owner 2026-11-17): on when pushes carry the best current estimate.
 describe("8. the state machine's forced rules", () => {
-	it("first number by 30 s: with a face in view and no reading, the best estimate shows at 30 s at the lowest level", () => {
+	it("first number by 30 s: with a face in view and no reading, the best estimate shows by 30 s (on the last call before it) at the lowest level", () => {
 		expect(READING_FORCE_FIRST_MS).toBe(30 * S);
 		const d = new PulseDisplay({ levelCuts: { high: 5, medium: 0 } });
-		for (let t = 0; t < 30 * S; t += 500) {
+		for (let t = 0; t < 29.5 * S; t += 500) {
 			d.push(t, null, null, t >= 20 * S ? 74 : null);
 			expect([t, d.view(t)]).toEqual([t, { kind: "measuring", state: "measuring" }]);
 		}
-		d.push(30 * S, null, null, 75);
-		expect(d.view(30 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 30 * S, source: "engine" });
+		// Calls every 500 ms: at 29.5 s the next call would be at 30 s, so the number shows now.
+		d.push(29.5 * S, null, null, 75);
+		expect(d.view(29.5 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 29.5 * S, source: "engine" });
 		// A reading of any tier replaces the forced number at once.
 		d.push(31 * S, 70, 1, 70);
 		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false, atMs: 31 * S, source: null });
@@ -101,11 +102,35 @@ describe("8. the state machine's forced rules", () => {
 		const d = new PulseDisplay();
 		d.push(10 * S, 72, 5, 72);
 		expect(d.view(10 * S)).toEqual({ kind: "live", bpm: 72, tier: 5, level: "high", state: "live", showAge: false, atMs: 10 * S, source: null });
-		for (let t = 11 * S; t < 70 * S; t += 1000) d.push(t, null, null, 81);
-		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: false, atMs: 10 * S, source: null });
-		d.push(70 * S, null, null, 82);
-		expect(d.view(70 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 70 * S, source: "engine" });
-		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false, atMs: 70 * S, source: "engine" });
+		for (let t = 11 * S; t < 69 * S; t += 1000) d.push(t, null, null, 81);
+		expect(d.view(68 * S)).toEqual({ kind: "last", bpm: 72, agoS: 58, tier: 5, level: "low", state: "held", showAge: false, atMs: 10 * S, source: null });
+		// Calls every second: at 69 s the next call would be at 70 s, 60 s after the last number, so the new one shows now.
+		d.push(69 * S, null, null, 82);
+		expect(d.view(69 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 69 * S, source: "engine" });
+		expect(d.view(72 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false, atMs: 69 * S, source: "engine" });
+	});
+	it("the bounds hold BY 30 s and 60 s of face time at any call rate: 2 fps and 30 fps, steps that miss 30.0, face lost 1.5 s every 10 s", () => {
+		// Known answer (2026-11-17, R7 bench misses at 33 and 63 face-s): the force fired on the first call AFTER the bound, one
+		// call late (up to 0.5 s at 2 fps). Now it fires on the last call before: face time at the first number is at most 30 s,
+		// and at most 60 s between new numbers, measured on the display's own clock (faceTimeMs).
+		for (const stepMs of [470, 33]) for (const blinks of [false, true]) {
+			const d = new PulseDisplay();
+			const news: number[] = [];
+			let at: number | undefined;
+			for (let t = 0; t <= 300 * S; t += stepMs) {
+				const face = !blinks || t % (10 * S) < 8.5 * S;
+				if (face) d.push(t, null, null, 72, "argmax");
+				const v = d.view(t, face);
+				const a = v.kind === "measuring" ? undefined : v.atMs;
+				if (a != null && a !== at) {
+					at = a;
+					news.push(d.faceTimeMs());
+				}
+			}
+			expect([stepMs, blinks, news[0] <= READING_FORCE_FIRST_MS, news[0] > READING_FORCE_FIRST_MS - 2 * stepMs]).toEqual([stepMs, blinks, true, true]);
+			const gaps = news.slice(1).map((x, i) => x - news[i]);
+			expect([stepMs, blinks, gaps.length >= 3, Math.max(...gaps) <= READING_FORCE_GAP_MS]).toEqual([stepMs, blinks, true, true]);
+		}
 	});
 	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
 		const d = new PulseDisplay();

@@ -145,7 +145,7 @@ export declare const READING_LOW_STEADY_BPM = 3;
 export declare function formatAge(ageMs: number): string;
 /**
  * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
- * this display showed, or the stored last reading), null when unknown. No generic number exists (owner 2026-11-17 20:25: the
+ * this display showed, or the stored last reading), null when unknown. No generic number exists (the
  * population rate was deleted, never a constant).
  */
 export type DisplaySource = ReadingSource | "last" | null;
@@ -222,6 +222,8 @@ export declare class PulseDisplay {
     private faceMs;
     private tickMs;
     private tickFace;
+    /** The last step between two calls (0 < step <= READING_FACE_STEP_MAX_MS): one call's length of face time, the forced rules' margin. */
+    private stepMs;
     /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
     private frameAtMs;
     private faceAtStartMs;
@@ -318,6 +320,8 @@ export declare class PulseDisplay {
     private plainView;
     /** A reading of another tier takes the screen: the median, the refresh clock, the hold and the smoother start over. */
     private restart;
+    /** The face time this display has counted (ms; READING_FACE_STEP_MAX_MS), the clock the two forced rules run on, for a page's record and a scorer. */
+    faceTimeMs(): number;
     reset(): void;
 }
 export {};

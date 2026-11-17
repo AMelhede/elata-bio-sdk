@@ -16,7 +16,7 @@ export const REGIONS = [
     "rightCheek",
 ];
 /**
- * The argmax link of the reading (SPEC-R7 link 2; owner 2026-11-17 20:25: whenever a face is in view and frames exist there is a
+ * The argmax link of the reading (SPEC-R7 link 2; whenever a face is in view and frames exist there is a
  * spectrum, and its best estimate is shown): the fewest frames a detrended spectrum has power from (3; 2 detrend to zero), and
  * no shortest span.
  */

@@ -193,6 +193,8 @@ export class PulseDisplay {
         this.faceMs = 0;
         this.tickMs = null;
         this.tickFace = true;
+        /** The last step between two calls (0 < step <= READING_FACE_STEP_MAX_MS): one call's length of face time, the forced rules' margin. */
+        this.stepMs = 0;
         /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
@@ -380,6 +382,8 @@ export class PulseDisplay {
         const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
         if (face !== false && this.tickFace && steady && step != null)
             this.faceMs += step;
+        if (steady && step != null && step > 0)
+            this.stepMs = step;
         // A hole (G1): a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
         const hole = (step != null && !steady) || (face === true && !this.tickFace && this.frameAtMs != null && atMs - this.frameAtMs > READING_FACE_STEP_MAX_MS);
         if (hole) {
@@ -451,11 +455,14 @@ export class PulseDisplay {
         const wall = READING_FORCE_ON_WALL;
         const wallFirst = wall && this.wallAtStartMs != null && nowMs - this.wallAtStartMs >= READING_FORCE_FIRST_MS;
         const wallGap = wall && this.wallAtNewMs != null && nowMs - this.wallAtNewMs >= READING_FORCE_GAP_MS;
+        // One call early (the margin is the last step between calls): a number set now is on screen before the next call would
+        // pass the bound, so it is there BY 30 s and 60 s of face time at any call rate (2 fps or 30), not one call after.
+        const faceNext = this.faceMs + this.stepMs;
         const due = this.shown == null
-            ? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
-            : this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
+            ? faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
+            : faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
         if (due) {
-            // SPEC-R7 (owner 2026-11-17 20:25): a due number is the most accurate one the signal gives, the first link that exists:
+            // SPEC-R7: a due number is the most accurate one the signal gives, the first link that exists:
             // the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
             // sample; READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last
             // reading. Never a generic number: with none of them (no estimate ever reached the display) it stays "Measuring".
@@ -525,8 +532,13 @@ export class PulseDisplay {
         this.hystPending = null;
         this.smooth = null;
     }
+    /** The face time this display has counted (ms; READING_FACE_STEP_MAX_MS), the clock the two forced rules run on, for a page's record and a scorer. */
+    faceTimeMs() {
+        return this.faceMs;
+    }
     reset() {
         this.faceMs = 0;
+        this.stepMs = 0;
         this.tickMs = null;
         this.tickFace = true;
         this.frameAtMs = null;
