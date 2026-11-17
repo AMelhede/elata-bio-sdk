@@ -78,6 +78,7 @@ describe("PulseCheck light rules, one switch each", () => {
 			tracker: false,
 			localSpread: false,
 			smallBlinks: false,
+			toolboxFilter: "off",
 			slowDouble: true,
 		});
 		expect(resolvePulseCheckRules({ restBand: false }).restBand).toBe(false);

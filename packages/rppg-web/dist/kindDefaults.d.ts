@@ -18,6 +18,7 @@
  */
 import { type LevelCuts } from "./pulseDisplay.js";
 import type { PulseCheckRules } from "./pulseCheck.js";
+import type { ToolboxFilter } from "./pulseCheckCore.js";
 export type DeviceClass = "windows" | "android" | "iphone" | "mac" | "ipad" | "other";
 /** The operating system from the user agent and touch points (an iPad asking for the desktop site reads as a Mac with touch). */
 export declare function deviceClass(userAgent: string, maxTouchPoints: number): DeviceClass;
@@ -85,6 +86,14 @@ export declare function fpsCeilingByDefault(cls: DeviceClass, browser?: string):
  * kind keeps the 0.15.0 rules.
  */
 export declare function auditOffByDefault(cls: DeviceClass, browser?: string): boolean;
+/**
+ * Switch toolboxFilter per device kind (PATCH, named debt, expires 2026-12-10; evidence repo lane/toolbox/engine): rPPG-Toolbox's
+ * POS post-filter (pulseCheckCore pulseDetrend). Off on every kind: no kind has a decided engine replay yet. A kind
+ * is set here only from its decide.mjs per-kind verdict on received files with references (testbed DECISIONS.md); a replay
+ * sets it with the rule override (decide.mjs --rules '{"toolboxFilter":"replace"}').
+ */
+export declare const TOOLBOX_FILTER_BY_KIND: Readonly<Record<string, ToolboxFilter>>;
+export declare function toolboxFilterByDefault(cls: DeviceClass, browser?: string): ToolboxFilter;
 /** The rules the AUDIT off set turns off. */
 export declare const AUDIT_RULES_OFF: Readonly<{
     readonly blinkGate: false;

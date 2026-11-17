@@ -49,7 +49,7 @@ describe("recordings that name the two halves of moreReadings", () => {
 			rec.push(t, [c(k), c(k), c(k)], undefined, undefined, { x: 320, y: 240, faceWidth: 140 });
 		}
 		const r = rec.getRecording();
-		const { moreReadings: _drop, ...older } = r.rules as Record<string, boolean>;
+		const { moreReadings: _drop, ...older } = r.rules as unknown as Record<string, boolean>;
 		const both = shown(replayPulseCheck({ ...r, rules: { ...older, showBuilding: true, relock: true } as never }));
 		const one = shown(replayPulseCheck({ ...r, rules: { ...older, showBuilding: true } as never }));
 		const own = shown(replayPulseCheck(r));

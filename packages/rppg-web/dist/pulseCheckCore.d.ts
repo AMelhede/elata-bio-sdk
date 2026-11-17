@@ -134,6 +134,35 @@ export declare function resample(t: number[], v: number[], from: number, to: num
 export declare const OWN_PULSE_DETREND_S = 1.5;
 export declare function detrend(x: number[], seconds?: number): number[];
 /**
+ * Switch toolboxFilter (PATCH, named debt, expires 2026-12-10; evidence repo TRIED 2026-11-17 toolbox-unsupervised
+ * and lane/toolbox/engine): rPPG-Toolbox's POS post-filter (ubicomplab, unsupervised_methods POS_WANG: utils.detrend lambda
+ * 100, then a first-order Butterworth band 0.75 to 3 Hz run forward and back, scipy filtfilt) on the pulse before the
+ * spectrum. "replace": it stands in for our 1.5 s detrend (Musk step 2, ours deleted if theirs wins); "add": it runs
+ * after ours; "off" (default): our detrend only, as before. The physical mechanism is the band edge the filter puts on
+ * every camera alike (no constant names a device): drift under 0.75 Hz is pushed down, which the numpy screen showed
+ * helps noisy cameras and costs slow rates (66 to 48 within 5) and no-pulse made-up numbers (17 to 37 per 100 s).
+ * Deleted, or on by kind, once the engine replay (decide.mjs per kind, worth.mjs) has been decided as a trade.
+ */
+export type ToolboxFilter = "off" | "replace" | "add";
+export declare const TOOLBOX_DETREND_LAMBDA = 100;
+export declare const TOOLBOX_BAND_HZ: readonly [number, number];
+/**
+ * The smoothness-prior detrend (Tarvainen 2002, as rPPG-Toolbox utils.detrend): x minus (I + lambda^2 D'D)^-1 x, D the
+ * second difference. The matrix is symmetric pentadiagonal, solved by a banded LDL' in O(N) (the toolbox inverts it).
+ */
+export declare function smoothnessPriorDetrend(x: readonly number[], lambda?: number): number[];
+/** scipy.signal.butter(1, [lo, hi] / nyquist, 'bandpass') at `fs`: b and a of its one biquad (a[0] = 1). */
+export declare function butterBandpass1(fs: number, band?: readonly [number, number]): {
+    b: number[];
+    a: number[];
+};
+/** scipy.signal.filtfilt(b, a, x) for one biquad: odd padding of 9 samples, lfilter_zi's initial state both ways. */
+export declare function filtfilt2(b: number[], a: number[], x: readonly number[]): number[];
+/** The toolbox's POS post-filter on a pulse at OWN_PULSE_FS: the smoothness-prior detrend, then the 0.75 to 3 Hz band both ways. */
+export declare function toolboxPostFilter(x: readonly number[], fs?: number): number[];
+/** The pulse before the spectrum under switch toolboxFilter: ours (off), theirs instead of ours (replace), theirs after ours (add). */
+export declare function pulseDetrend(x: number[], mode?: ToolboxFilter): number[];
+/**
  * Hann-windowed power spectrum over the band and a little either side. The values of the textbook
  * transform (a cosine and a sine per bin per sample), read from tables made once per window length:
  * those sines and cosines were half the check's time, measured on recorded input.
@@ -233,7 +262,9 @@ export declare const FPS_CEILING_SHARE = 0.33;
  * within one reference; no-pulse copies' line SNR median -5.4 to -5.3 dB (no added risk on average).
  * Null when the window holds too few patch frames or too few valid patches.
  */
-export declare function patchPulses(patches: readonly PatchSample[], from: number, to: number, startMs: number, endMs: number, frames: number): number[][] | null;
+export declare function patchPulses(patches: readonly PatchSample[], from: number, to: number, startMs: number, endMs: number, frames: number, 
+/** Switch toolboxFilter (pulseDetrend). */
+postFilter?: ToolboxFilter): number[][] | null;
 export declare function combinedSpectrum(spectra: Array<Array<[number, number]>>): Array<[number, number]>;
 /**
  * The combined spectrum judged against its LOCAL noise floor.
@@ -360,7 +391,9 @@ localSpread?: boolean,
  * read the band from 0.7 Hz up to what the samples resolve (readingCapHz), the result carrying `capBpm`. Null with any
  * interval over 1 s or a cap under READING_MIN_CAP_BPM. Only the reading's window passes it, never the proven path.
  */
-capByRate?: boolean): OwnPulseEstimate | null;
+capByRate?: boolean, 
+/** Switch toolboxFilter (pulseDetrend): rPPG-Toolbox's POS post-filter instead of our detrend, after it, or off. */
+postFilter?: ToolboxFilter): OwnPulseEstimate | null;
 /**
  * Walk a whole recording in `stepS` steps and return the estimate at each
  * step: what the app would have concluded, second by second, offline.

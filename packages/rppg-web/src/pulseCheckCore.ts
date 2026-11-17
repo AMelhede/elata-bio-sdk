@@ -186,6 +186,117 @@ export function detrend(x: number[], seconds = 2): number[] {
 }
 
 /**
+ * Switch toolboxFilter (PATCH, named debt, expires 2026-12-10; evidence repo TRIED 2026-11-17 toolbox-unsupervised
+ * and lane/toolbox/engine): rPPG-Toolbox's POS post-filter (ubicomplab, unsupervised_methods POS_WANG: utils.detrend lambda
+ * 100, then a first-order Butterworth band 0.75 to 3 Hz run forward and back, scipy filtfilt) on the pulse before the
+ * spectrum. "replace": it stands in for our 1.5 s detrend (Musk step 2, ours deleted if theirs wins); "add": it runs
+ * after ours; "off" (default): our detrend only, as before. The physical mechanism is the band edge the filter puts on
+ * every camera alike (no constant names a device): drift under 0.75 Hz is pushed down, which the numpy screen showed
+ * helps noisy cameras and costs slow rates (66 to 48 within 5) and no-pulse made-up numbers (17 to 37 per 100 s).
+ * Deleted, or on by kind, once the engine replay (decide.mjs per kind, worth.mjs) has been decided as a trade.
+ */
+export type ToolboxFilter = "off" | "replace" | "add";
+export const TOOLBOX_DETREND_LAMBDA = 100;
+export const TOOLBOX_BAND_HZ: readonly [number, number] = [0.75, 3];
+
+/**
+ * The smoothness-prior detrend (Tarvainen 2002, as rPPG-Toolbox utils.detrend): x minus (I + lambda^2 D'D)^-1 x, D the
+ * second difference. The matrix is symmetric pentadiagonal, solved by a banded LDL' in O(N) (the toolbox inverts it).
+ */
+export function smoothnessPriorDetrend(x: readonly number[], lambda: number = TOOLBOX_DETREND_LAMBDA): number[] {
+	const n = x.length;
+	if (n < 3) {
+		const m = x.reduce((a, b) => a + b, 0) / Math.max(1, n);
+		return x.map((v) => v - m);
+	}
+	const l2 = lambda * lambda;
+	// D'D for the (n-2) x n second difference: its diagonal and first and second off-diagonals.
+	const c = [1, -2, 1];
+	const d0 = new Float64Array(n);
+	const d1 = new Float64Array(n);
+	const d2 = new Float64Array(n);
+	for (let r = 0; r < n - 2; r++)
+		for (let i = 0; i < 3; i++) {
+			d0[r + i] += c[i] * c[i];
+			if (i < 2) d1[r + i] += c[i] * c[i + 1];
+			if (i < 1) d2[r + i] += c[i] * c[i + 2];
+		}
+	// A = I + l2 D'D = L diag(D) L', L unit lower with bandwidth 2.
+	const D = new Float64Array(n);
+	const L1 = new Float64Array(n);
+	const L2 = new Float64Array(n);
+	for (let i = 0; i < n; i++) {
+		if (i >= 2) L2[i] = (l2 * d2[i - 2]) / D[i - 2];
+		if (i >= 1) L1[i] = (l2 * d1[i - 1] - (i >= 2 ? L2[i] * L1[i - 1] * D[i - 2] : 0)) / D[i - 1];
+		D[i] = 1 + l2 * d0[i] - (i >= 1 ? L1[i] * L1[i] * D[i - 1] : 0) - (i >= 2 ? L2[i] * L2[i] * D[i - 2] : 0);
+	}
+	const y = new Float64Array(n);
+	for (let i = 0; i < n; i++) y[i] = x[i] - (i >= 1 ? L1[i] * y[i - 1] : 0) - (i >= 2 ? L2[i] * y[i - 2] : 0);
+	for (let i = 0; i < n; i++) y[i] /= D[i];
+	const trend = new Float64Array(n);
+	for (let i = n - 1; i >= 0; i--)
+		trend[i] = y[i] - (i + 1 < n ? L1[i + 1] * trend[i + 1] : 0) - (i + 2 < n ? L2[i + 2] * trend[i + 2] : 0);
+	return x.map((v, i) => v - trend[i]);
+}
+
+/** scipy.signal.butter(1, [lo, hi] / nyquist, 'bandpass') at `fs`: b and a of its one biquad (a[0] = 1). */
+export function butterBandpass1(fs: number, band: readonly [number, number] = TOOLBOX_BAND_HZ): { b: number[]; a: number[] } {
+	// As scipy: prewarped at its internal rate of 2 (K = 2 x 2), the order-1 prototype moved to the band, then bilinear.
+	const K = 4;
+	const wl = K * Math.tan((Math.PI * (band[0] / (fs / 2))) / 2);
+	const wh = K * Math.tan((Math.PI * (band[1] / (fs / 2))) / 2);
+	const bw = wh - wl;
+	const w02 = wl * wh;
+	const a0 = K * K + bw * K + w02;
+	return { b: [(bw * K) / a0, 0, (-bw * K) / a0], a: [1, (2 * w02 - 2 * K * K) / a0, (K * K - bw * K + w02) / a0] };
+}
+
+function lfilter2(b: number[], a: number[], x: Float64Array, s0: number, s1: number): Float64Array {
+	const y = new Float64Array(x.length);
+	let z0 = s0;
+	let z1 = s1;
+	for (let k = 0; k < x.length; k++) {
+		const v = b[0] * x[k] + z0;
+		z0 = b[1] * x[k] - a[1] * v + z1;
+		z1 = b[2] * x[k] - a[2] * v;
+		y[k] = v;
+	}
+	return y;
+}
+
+/** scipy.signal.filtfilt(b, a, x) for one biquad: odd padding of 9 samples, lfilter_zi's initial state both ways. */
+export function filtfilt2(b: number[], a: number[], x: readonly number[]): number[] {
+	const n = x.length;
+	const pad = 9;
+	if (n <= pad) return [...x];
+	// lfilter_zi: (I - companion(a)') zi = b[1:] - a[1:] b[0].
+	const B1 = b[1] - a[1] * b[0];
+	const B2 = b[2] - a[2] * b[0];
+	const zi0 = (B1 + B2) / (1 + a[1] + a[2]);
+	const zi1 = B2 - a[2] * zi0;
+	const ext = new Float64Array(n + 2 * pad);
+	for (let i = 0; i < pad; i++) ext[i] = 2 * x[0] - x[pad - i];
+	for (let i = 0; i < n; i++) ext[pad + i] = x[i];
+	for (let i = 0; i < pad; i++) ext[pad + n + i] = 2 * x[n - 1] - x[n - 2 - i];
+	const f = lfilter2(b, a, ext, zi0 * ext[0], zi1 * ext[0]).reverse();
+	const g = lfilter2(b, a, f, zi0 * f[0], zi1 * f[0]).reverse();
+	return Array.from(g.subarray(pad, pad + n));
+}
+
+/** The toolbox's POS post-filter on a pulse at OWN_PULSE_FS: the smoothness-prior detrend, then the 0.75 to 3 Hz band both ways. */
+export function toolboxPostFilter(x: readonly number[], fs: number = OWN_PULSE_FS): number[] {
+	const { b, a } = butterBandpass1(fs);
+	return filtfilt2(b, a, smoothnessPriorDetrend(x));
+}
+
+/** The pulse before the spectrum under switch toolboxFilter: ours (off), theirs instead of ours (replace), theirs after ours (add). */
+export function pulseDetrend(x: number[], mode: ToolboxFilter = "off"): number[] {
+	if (mode === "replace") return toolboxPostFilter(x);
+	const ours = detrend(x, OWN_PULSE_DETREND_S);
+	return mode === "add" ? toolboxPostFilter(ours) : ours;
+}
+
+/**
  * A window length's Hann window and its N cosines and sines (of 2 pi k / N), made once per length:
  * bin fi at sample k reads entry (fi k) mod N. The check sees a handful of lengths (its windows at
  * the camera's rates), so the cache stays small; it is cleared past SPECTRUM_TABLES_MAX lengths.
@@ -416,6 +527,8 @@ export function patchPulses(
 	startMs: number,
 	endMs: number,
 	frames: number,
+	/** Switch toolboxFilter (pulseDetrend). */
+	postFilter: ToolboxFilter = "off",
 ): number[][] | null {
 	const pw = patches.filter((p) => p[0] >= startMs && p[0] <= endMs);
 	if (pw.length < ALL_PATCHES_MIN_VALID * frames || pw.length < 8) return null;
@@ -434,7 +547,7 @@ export function patchPulses(
 		}
 		if (t.length < ALL_PATCHES_MIN_VALID * pw.length || t.length < 8) continue;
 		const [R, G, B] = ch.map((c) => resample(t, c, from, to));
-		out.push(detrend(pos(R, G, B), OWN_PULSE_DETREND_S));
+		out.push(pulseDetrend(pos(R, G, B), postFilter));
 	}
 	return out.length >= ALL_PATCHES_MIN_COUNT ? out : null;
 }
@@ -782,6 +895,8 @@ export function estimateOwnPulse(
 	 * interval over 1 s or a cap under READING_MIN_CAP_BPM. Only the reading's window passes it, never the proven path.
 	 */
 	capByRate = false,
+	/** Switch toolboxFilter (pulseDetrend): rPPG-Toolbox's POS post-filter instead of our detrend, after it, or off. */
+	postFilter: ToolboxFilter = "off",
 ): OwnPulseEstimate | null {
 	if (samples.length < 8) return null;
 	const end = atMs;
@@ -851,7 +966,7 @@ export function estimateOwnPulse(
 			method === "greenMinusWall" && wall
 				? greenMinusWall(G, wall)
 				: posOf[ri];
-		const dpulse = detrend(pulse, OWN_PULSE_DETREND_S);
+		const dpulse = pulseDetrend(pulse, postFilter);
 		pulses.push(dpulse);
 		const P = cut(spectrum(dpulse));
 		spectra.push(P);
@@ -863,7 +978,7 @@ export function estimateOwnPulse(
 	// The line is chosen, and its rate fitted, against its local noise floor
 	// (whitenedSpectrum); its SNR is judged on the spectrum as measured.
 	// Rule allPatches: the coherent line from every valid face patch instead of the three regions (patchPulses).
-	const fromPatches = coherent && method === "pos" && patches ? patchPulses(patches, from, to, start, end, win.length) : null;
+	const fromPatches = coherent && method === "pos" && patches ? patchPulses(patches, from, to, start, end, win.length, postFilter) : null;
 	const measured = cut(coherent ? coherentSpectrum(fromPatches ?? pulses, localSpread) : combinedSpectrum(spectra));
 	const comb = whitenedSpectrum(measured);
 	let line = peakOfSpectrum(comb, OWN_PULSE_HARMONIC_WEIGHT, measured);

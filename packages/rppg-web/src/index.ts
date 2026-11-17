@@ -510,9 +510,21 @@ export {
 	localSpreadByDefault,
 	MESH_RULE_DEFAULTS,
 	resolveDeviceKind,
+	TOOLBOX_FILTER_BY_KIND,
+	toolboxFilterByDefault,
 	trackerByDefault,
 	UNPROVEN_ON,
 } from "./kindDefaults";
+export {
+	butterBandpass1,
+	filtfilt2,
+	pulseDetrend,
+	smoothnessPriorDetrend,
+	TOOLBOX_BAND_HZ,
+	TOOLBOX_DETREND_LAMBDA,
+	type ToolboxFilter,
+	toolboxPostFilter,
+} from "./pulseCheckCore";
 export {
 	SlowSwitch,
 	type SlowSwitchRecord,

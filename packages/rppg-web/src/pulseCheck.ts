@@ -55,6 +55,7 @@ import {
 	spectrum,
 	strongestPeakBpm,
 } from "./pulseCheckCore";
+import type { ToolboxFilter } from "./pulseCheckCore";
 
 export type PulseCheckState = {
 	/** "measured" while a pulse is proven; otherwise "not-measured" or "unknown". */
@@ -410,6 +411,13 @@ export type PulseCheckRules = {
 	 * smallBlinks). Off, the blink rule is the one before it, unchanged. Its held-out lab check failed on photos.
 	 */
 	smallBlinks?: boolean;
+	/**
+	 * OFF ("off") unless set, a test switch (PATCH, named debt, expires 2026-12-10; evidence repo lane/toolbox/engine): rPPG-Toolbox's
+	 * POS post-filter (pulseCheckCore pulseDetrend) before every spectrum the check reads: "replace" in place of our 1.5 s
+	 * detrend, "add" after it. Not a boolean, so not in PULSE_CHECK_RULE_NAMES (recordings store booleans; a recording
+	 * never carries it and replays with it off); counted by the rule ceiling as one rule.
+	 */
+	toolboxFilter?: ToolboxFilter;
 };
 
 /**
@@ -968,6 +976,7 @@ export function resolvePulseCheckRules(
 		tracker: rules?.tracker === true,
 		localSpread: rules?.localSpread === true,
 		smallBlinks: rules?.smallBlinks === true,
+		toolboxFilter: rules?.toolboxFilter === "replace" || rules?.toolboxFilter === "add" ? rules.toolboxFilter : "off",
 	};
 }
 
@@ -1686,6 +1695,8 @@ export class PulseCheck {
 			this.rules.allPatches ? this.patchRows : null,
 			this.rules.fpsCeiling,
 			this.rules.localSpread,
+			false,
+			this.rules.toolboxFilter,
 		);
 		if (est && (est as { skip?: boolean }).skip) return;
 		// The reading's window: while the first window fills, the data so far once it spans READING_FIRST_S (as the follow's
@@ -1707,6 +1718,8 @@ export class PulseCheck {
 						this.rules.allPatches ? this.patchRows : null,
 						this.rules.fpsCeiling,
 						this.rules.localSpread,
+						false,
+						this.rules.toolboxFilter,
 					)
 				: null) ??
 			// Under 6 fps both refuse: the reading's capped line (SPEC-READING-2 section 3), never the proven path.
@@ -1725,6 +1738,7 @@ export class PulseCheck {
 						this.rules.fpsCeiling,
 						this.rules.localSpread,
 						true,
+						this.rules.toolboxFilter,
 					)
 				: null);
 		// The wall's line for a window end, found once per evaluation: the taint, the wall check and
@@ -1990,6 +2004,8 @@ export class PulseCheck {
 					this.rules.allPatches ? this.patchRows : null,
 			this.rules.fpsCeiling,
 			this.rules.localSpread,
+			false,
+			this.rules.toolboxFilter,
 				);
 				if (
 					e &&
@@ -2103,6 +2119,8 @@ export class PulseCheck {
 					this.rules.allPatches ? this.patchRows : null,
 					this.rules.fpsCeiling,
 					this.rules.localSpread,
+					false,
+					this.rules.toolboxFilter,
 				);
 		}
 		// After a break, the rate shown before it (or the page's resume point) seeds the filter as a prior.
@@ -2157,6 +2175,8 @@ export class PulseCheck {
 						this.rules.allPatches ? this.patchRows : null,
 						this.rules.fpsCeiling,
 						this.rules.localSpread,
+						false,
+						this.rules.toolboxFilter,
 					)
 				: null;
 		const recent = recentEst?.measuredBand ?? null;
@@ -2265,6 +2285,8 @@ export class PulseCheck {
 			this.rules.allPatches ? this.patchRows : null,
 			this.rules.fpsCeiling,
 			this.rules.localSpread,
+			false,
+			this.rules.toolboxFilter,
 		);
 		const rate = recent?.bpmFine ?? recent?.bpm ?? null;
 		if (rate != null && Math.abs(rate - this.held) <= OWN_PULSE_TRACK_BPM) {

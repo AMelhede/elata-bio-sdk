@@ -18,6 +18,7 @@
  */
 import { type LevelCuts, PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNTESTED_LEVEL_CUTS } from "./pulseDisplay";
 import type { PulseCheckRules } from "./pulseCheck";
+import type { ToolboxFilter } from "./pulseCheckCore";
 
 export type DeviceClass = "windows" | "android" | "iphone" | "mac" | "ipad" | "other";
 
@@ -185,6 +186,17 @@ export function auditOffByDefault(cls: DeviceClass, browser?: string): boolean {
 	return k === "windows-chromium" || k === "iphone-webkit";
 }
 
+/**
+ * Switch toolboxFilter per device kind (PATCH, named debt, expires 2026-12-10; evidence repo lane/toolbox/engine): rPPG-Toolbox's
+ * POS post-filter (pulseCheckCore pulseDetrend). Off on every kind: no kind has a decided engine replay yet. A kind
+ * is set here only from its decide.mjs per-kind verdict on received files with references (testbed DECISIONS.md); a replay
+ * sets it with the rule override (decide.mjs --rules '{"toolboxFilter":"replace"}').
+ */
+export const TOOLBOX_FILTER_BY_KIND: Readonly<Record<string, ToolboxFilter>> = Object.freeze({});
+export function toolboxFilterByDefault(cls: DeviceClass, browser?: string): ToolboxFilter {
+	return TOOLBOX_FILTER_BY_KIND[deviceKindName(cls, browser)] ?? "off";
+}
+
 /** The rules the AUDIT off set turns off. */
 export const AUDIT_RULES_OFF = Object.freeze({
 	blinkGate: false,
@@ -220,6 +232,8 @@ export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "br
 		fpsCeiling: fpsCeilingByDefault(c, b),
 		...(agreeingOffByDefault(c, b) ? AGREEING_RULES_OFF : {}),
 		...(auditOffByDefault(c, b) ? AUDIT_RULES_OFF : {}),
+		// Named only where a kind turns it on, so every kind left off keeps the rule set the page's table was checked on.
+		...(toolboxFilterByDefault(c, b) !== "off" ? { toolboxFilter: toolboxFilterByDefault(c, b) } : {}),
 	};
 }
 

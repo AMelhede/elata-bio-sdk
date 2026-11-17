@@ -15,11 +15,16 @@ import { PULSE_CHECK_RULE_NAMES } from "../pulseCheck";
 // that way, or its code removed, by its expiry; evsave TRIED ML4). 28 on 2026-11-13 for smallBlinks (off; named debt: an
 // owner-run test of the blink rule's slow and small blinks after its held-out lab check failed on photos. On by the
 // owner's trade, or its code removed, by 2026-12-10; evidence repo SPEC-LIVE-1). 27 on 2026-11-13: startEvidence removed
-// (blind check failed, net value 28.64 to 26.58; owner 2026-11-13: delete it).
-const RULE_CEILING = 27;
+// (blind check failed, net value 28.64 to 26.58; owner 2026-11-13: delete it). 28 on 2026-11-17 for toolboxFilter (off;
+// named debt, a three-way switch so not in PULSE_CHECK_RULE_NAMES but counted here: rPPG-Toolbox's POS post-filter on the
+// engine's pulse, replace or add, being replayed per kind (evsave lane/toolbox/engine). On by kind on the owner's trade, or
+// its code removed, by 2026-12-10).
+const RULE_CEILING = 28;
+/** Switches of the check that are rules but not booleans, so not in PULSE_CHECK_RULE_NAMES. */
+const NON_BOOLEAN_RULES = ["toolboxFilter"] as const;
 
 describe("rule ceiling", () => {
 	it("the count of the pulse check's rules never grows without a deliberate change here", () => {
-		expect(PULSE_CHECK_RULE_NAMES.length).toBeLessThanOrEqual(RULE_CEILING);
+		expect(PULSE_CHECK_RULE_NAMES.length + NON_BOOLEAN_RULES.length).toBeLessThanOrEqual(RULE_CEILING);
 	});
 });

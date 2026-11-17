@@ -2,6 +2,7 @@ import type { FacePatches } from "./facePatches.js";
 import { type PulseReading, type ReadingWindowLine } from "./pulseReading.js";
 import { type Frame } from "./frameSource.js";
 import { type OwnPulseVetoed } from "./pulseCheckCore.js";
+import type { ToolboxFilter } from "./pulseCheckCore.js";
 export type PulseCheckState = {
     /** "measured" while a pulse is proven; otherwise "not-measured" or "unknown". */
     verdict: "measured" | "not-measured" | "unknown";
@@ -364,6 +365,13 @@ export type PulseCheckRules = {
      * smallBlinks). Off, the blink rule is the one before it, unchanged. Its held-out lab check failed on photos.
      */
     smallBlinks?: boolean;
+    /**
+     * OFF ("off") unless set, a test switch (PATCH, named debt, expires 2026-12-10; evidence repo lane/toolbox/engine): rPPG-Toolbox's
+     * POS post-filter (pulseCheckCore pulseDetrend) before every spectrum the check reads: "replace" in place of our 1.5 s
+     * detrend, "add" after it. Not a boolean, so not in PULSE_CHECK_RULE_NAMES (recordings store booleans; a recording
+     * never carries it and replays with it off); counted by the rule ceiling as one rule.
+     */
+    toolboxFilter?: ToolboxFilter;
 };
 /**
  * Rule bridgeGap: the longest frame gap read across, set to take the camera stalls seen while the page stays visible

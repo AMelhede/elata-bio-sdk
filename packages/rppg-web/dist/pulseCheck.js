@@ -536,6 +536,7 @@ export function resolvePulseCheckRules(rules) {
         tracker: rules?.tracker === true,
         localSpread: rules?.localSpread === true,
         smallBlinks: rules?.smallBlinks === true,
+        toolboxFilter: rules?.toolboxFilter === "replace" || rules?.toolboxFilter === "add" ? rules.toolboxFilter : "off",
     };
 }
 /**
@@ -1083,7 +1084,7 @@ export class PulseCheck {
         this.lastEvalMs = timestampMs;
         const wallFrames = this.wallTally;
         this.wallTally = { seen: 0, noRoom: 0, skin: 0 };
-        const est = estimateOwnPulse(this.samples, OWN_PULSE_WINDOW_S, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, this.rules.tracker, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread);
+        const est = estimateOwnPulse(this.samples, OWN_PULSE_WINDOW_S, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, this.rules.tracker, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter);
         if (est && est.skip)
             return;
         // The reading's window: while the first window fills, the data so far once it spans READING_FIRST_S (as the follow's
@@ -1091,11 +1092,11 @@ export class PulseCheck {
         const spanS = this.samples.length ? (timestampMs - this.samples[0][0]) / 1000 : 0;
         const readingEst = est ??
             (spanS >= READING_FIRST_S && spanS < OWN_PULSE_WINDOW_S
-                ? estimateOwnPulse(this.samples, spanS, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread)
+                ? estimateOwnPulse(this.samples, spanS, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter)
                 : null) ??
             // Under 6 fps both refuse: the reading's capped line (SPEC-READING-2 section 3), never the proven path.
             (spanS >= READING_FIRST_S
-                ? estimateOwnPulse(this.samples, Math.min(spanS, OWN_PULSE_WINDOW_S), timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, true)
+                ? estimateOwnPulse(this.samples, Math.min(spanS, OWN_PULSE_WINDOW_S), timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, true, this.rules.toolboxFilter)
                 : null);
         // The wall's line for a window end, found once per evaluation: the taint, the wall check and
         // the state read the newest one, and the wall rows do not change while this runs.
@@ -1307,7 +1308,7 @@ export class PulseCheck {
                 kept != null &&
                 timestampMs - kept.t <= this.keptMaxAgeMs &&
                 span >= FOLLOW_RESUME_MIN_S) {
-                const e = estimateOwnPulse(this.samples, span, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread);
+                const e = estimateOwnPulse(this.samples, span, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter);
                 if (e &&
                     e.bpm != null &&
                     e.snrDb != null &&
@@ -1387,7 +1388,7 @@ export class PulseCheck {
         if ((!est || (settle > 0 && have < OWN_PULSE_WINDOW_S + settle)) && this.samples.length) {
             const usable = Math.min(OWN_PULSE_WINDOW_S, have - settle);
             if (usable >= TRACKER_FIRST_WINDOW_S && (settle > 0 || have < OWN_PULSE_WINDOW_S))
-                est = estimateOwnPulse(this.samples, usable, t, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, true, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread);
+                est = estimateOwnPulse(this.samples, usable, t, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, true, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter);
         }
         // After a break, the rate shown before it (or the page's resume point) seeds the filter as a prior.
         // A rate from this face within a short break seeds the walk from it; anything older, or nothing, starts from the
@@ -1431,7 +1432,7 @@ export class PulseCheck {
         // The newest TRACKER_RECENT_S seconds, read only once a full window exists (before it, the growing window is recent).
         // Only computed while it counts: on a 2-core budget phone the extra window cost frames (6.7 to 5.5 a second).
         const recentEst = !none && est && est.windowS >= OWN_PULSE_WINDOW_S && Number.isFinite(this.tracker.p.recentTauFactor)
-            ? estimateOwnPulse(this.samples, TRACKER_RECENT_S, t, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, true, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread)
+            ? estimateOwnPulse(this.samples, TRACKER_RECENT_S, t, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, true, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter)
             : null;
         const recent = recentEst?.measuredBand ?? null;
         const s = this.tracker.step(t, band ?? [], { none, suppressBpm: suppress, capBpm, recent });
@@ -1519,7 +1520,7 @@ export class PulseCheck {
             this.unsupported = 0;
             return null;
         }
-        const recent = estimateOwnPulse(this.samples, OWN_PULSE_SUPPORT_S, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread);
+        const recent = estimateOwnPulse(this.samples, OWN_PULSE_SUPPORT_S, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, false, this.rules.toolboxFilter);
         const rate = recent?.bpmFine ?? recent?.bpm ?? null;
         if (rate != null && Math.abs(rate - this.held) <= OWN_PULSE_TRACK_BPM) {
             this.unsupported = 0;

@@ -395,6 +395,9 @@ export function replayPulseCheck(
 	const own: PulseCheckRules = Object.fromEntries(
 		PULSE_CHECK_RULE_NAMES.map((name) => [name, recording.rules[name] === true || (name === "moreReadings" && legacyMoreReadings(recording.rules))]),
 	);
+	// Switch toolboxFilter is not a boolean rule: a recording made with it set replays with it; one without, with it off.
+	const tf = (recording.rules as { toolboxFilter?: unknown }).toolboxFilter;
+	if (tf === "replace" || tf === "add") own.toolboxFilter = tf;
 	// personalRate: the person's own rate to replay with (an evaluation handing each recording the rate the person's
 	// earlier recordings left, as the device would have); left out, the one the recording carries.
 	const check = new PulseCheck({ rules: options.rules ?? own, resumeAt: recording.resume ?? null, personalRate: options.personalRate !== undefined ? options.personalRate : (recording.prior ?? null), personalSpread: options.personalRate !== undefined ? (options.personalSpread ?? null) : (recording.priorSd ?? null) });

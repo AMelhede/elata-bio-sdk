@@ -106,7 +106,10 @@ describe("the per-kind table equals the testbed page's at 1049230d", () => {
 		const d = libOf(c);
 		expect(d.kind).toBe(c.kind);
 		expect(d.browser).toBe(c.browser);
-		expect(sorted(resolvePulseCheckRules(meshRuleDefaults(d.rules)))).toEqual(sorted(pageWithOffSet(c)));
+		// toolboxFilter (off on every kind, not a page rule) is checked off and left out of the page's set.
+		const { toolboxFilter, ...resolved } = resolvePulseCheckRules(meshRuleDefaults(d.rules));
+		expect(toolboxFilter).toBe("off");
+		expect(sorted(resolved)).toEqual(sorted(pageWithOffSet(c)));
 		expect(sorted(d.display)).toEqual(sorted(c.display));
 	});
 	it("can fail: one rule turned on for a kind that does not have it shows in the comparison", () => {

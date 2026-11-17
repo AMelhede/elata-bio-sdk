@@ -141,6 +141,16 @@ export function auditOffByDefault(cls, browser) {
     const k = deviceKindName(cls, browser);
     return k === "windows-chromium" || k === "iphone-webkit";
 }
+/**
+ * Switch toolboxFilter per device kind (PATCH, named debt, expires 2026-12-10; evidence repo lane/toolbox/engine): rPPG-Toolbox's
+ * POS post-filter (pulseCheckCore pulseDetrend). Off on every kind: no kind has a decided engine replay yet. A kind
+ * is set here only from its decide.mjs per-kind verdict on received files with references (testbed DECISIONS.md); a replay
+ * sets it with the rule override (decide.mjs --rules '{"toolboxFilter":"replace"}').
+ */
+export const TOOLBOX_FILTER_BY_KIND = Object.freeze({});
+export function toolboxFilterByDefault(cls, browser) {
+    return TOOLBOX_FILTER_BY_KIND[deviceKindName(cls, browser)] ?? "off";
+}
 /** The rules the AUDIT off set turns off. */
 export const AUDIT_RULES_OFF = Object.freeze({
     blinkGate: false,
@@ -173,6 +183,8 @@ export function kindPulseCheckRules(device) {
         fpsCeiling: fpsCeilingByDefault(c, b),
         ...(agreeingOffByDefault(c, b) ? AGREEING_RULES_OFF : {}),
         ...(auditOffByDefault(c, b) ? AUDIT_RULES_OFF : {}),
+        // Named only where a kind turns it on, so every kind left off keeps the rule set the page's table was checked on.
+        ...(toolboxFilterByDefault(c, b) !== "off" ? { toolboxFilter: toolboxFilterByDefault(c, b) } : {}),
     };
 }
 /** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */

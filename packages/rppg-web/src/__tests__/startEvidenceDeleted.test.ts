@@ -31,7 +31,7 @@ function run(rules: Record<string, boolean>, seconds = 30) {
 describe("rule startEvidence is deleted", () => {
 	it("is not a rule any more", () => {
 		expect(PULSE_CHECK_RULE_NAMES as readonly string[]).not.toContain("startEvidence");
-		expect(resolvePulseCheckRules() as Record<string, boolean>).not.toHaveProperty("startEvidence");
+		expect(resolvePulseCheckRules() as unknown as Record<string, boolean>).not.toHaveProperty("startEvidence");
 		expect((PulseTracker.prototype as unknown as Record<string, unknown>).markStart).toBeUndefined();
 	});
 	it("asking for it changes nothing: no growing window is handed to the tracker, the same numbers show", () => {
