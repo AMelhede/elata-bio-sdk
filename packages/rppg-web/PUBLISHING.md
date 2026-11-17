@@ -1,57 +1,60 @@
-# Publishing the test package
+# Publishing @elata-biosciences/rppg-web
 
-This branch (`release/test-1`) publishes `@amelhede/rppg-web` to npm under the `test` tag only.
-The built files (`dist/` and the WASM in `pkg/`) are committed, so publishing needs only Node
-and npm: no Rust, no TypeScript build.
+This branch (`release/0.15.0`) publishes `@elata-biosciences/rppg-web` 0.15.0 to npm under the default
+`latest` tag. Source: https://github.com/Elata-Biosciences/elata-bio-sdk. A release branch is cut from
+`main`, published from, then merged back to `main`.
 
-Checked against the npm CLI docs for `npm stage` (docs.npmjs.com/cli/v11/commands/npm-stage,
-2026-10-06): staged publishing needs npm 11.15.0 or newer and two-factor authentication turned
-on for the npm account; `--tag` and `--access` work as for `npm publish`; a pre-release version
-(every version of this package ends in `-test.N`) must be given a tag explicitly, or npm
-refuses. Node 22 ships npm 10, so the commands below run npm 11 through `npx` instead of
-changing the installed npm.
+## Before you start
 
-## Commands (Windows PowerShell, from a fresh window)
+- Node 22 or newer, pnpm, and a Rust toolchain with `wasm-pack` (the WASM in `pkg/` is built from the Rust source).
+- An npm account with publish rights on the `@elata-biosciences` scope and two-factor authentication on.
 
-```powershell
-cd C:\Users\andre; if (-not (Test-Path elata-bio-sdk-test)) { git clone https://github.com/AMelhede/elata-bio-sdk.git elata-bio-sdk-test }; cd elata-bio-sdk-test; git fetch origin; git checkout -B release/test-1 origin/release/test-1; cd packages\rppg-web; node -p "require('./package.json').version"; npx -y npm@11 login; npx -y npm@11 stage publish --tag test --access public
+## Release steps
+
+```sh
+git fetch origin
+git checkout -B release/0.15.0 origin/release/0.15.0
+cd packages/rppg-web
+pnpm install
+pnpm run build:wasm
+pnpm run build
+pnpm test
 ```
 
-1. `node -p ...` prints the version about to be published, read from `package.json`: check it is
-   the build meant.
-2. `npm login` opens the browser to sign in as `amelhede`.
-3. `npm stage publish --tag test --access public` first runs `scripts/check-test-release.mjs`
-   (the built files are present, the version matches, the WASM has the switch, Elata's MIT
-   LICENSE is in the package unedited, nothing that ships names a test dataset or a local path,
-   and the tag is not `latest`), then uploads the
-   package to npm's staging area. Nothing is public yet. (For a package name that does not exist
-   yet, npm creates a public placeholder for the name; the version itself stays hidden until
-   approved.)
-4. Approve it with two-factor authentication at
-   https://www.npmjs.com/settings/amelhede/staged-packages
-   (or in the terminal: `npx -y npm@11 stage list`, then `npx -y npm@11 stage approve <id>`).
+1. Set the version in `package.json` (semver: patch for fixes, minor for new options, major for
+   breaking changes). Change `RPPG_WEB_BUILD_VERSION` in `src/buildInfo.ts`, the README's version and
+   install lines and the pin below to the same number; the unit tests check they match.
+2. Add the release to `CHANGELOG.md`.
+3. Rebuild and retest as above, then commit the version and changelog.
+4. Check the version about to be published:
 
-After approval, `npx -y npm@11 view @amelhede/rppg-web dist-tags.test` prints the version just
-published, the one `node -p "require('./package.json').version"` printed. The registry may also
-point `latest` at it, because a brand-new package has no other version; that changes nothing for
-the apps, which pin the exact version through the alias below.
+   ```sh
+   node -p "require('./package.json').version"
+   ```
 
-## Using it in an app
+5. Publish with the default tag:
 
-One line in the app's `package.json`, so every import keeps the official name (the version is
-this build's, as in this package's `package.json` and the README's install line):
+   ```sh
+   npm login
+   npm publish --access public
+   ```
+
+6. Confirm it: `npm view @elata-biosciences/rppg-web version` prints the version just published.
+7. Tag it (`git tag v0.15.0 && git push origin v0.15.0`) and merge the release branch to `main`.
+
+## Pinning the version in an app
+
+Pin the exact version in the app's `package.json` so a new release never changes behaviour unseen:
 
 ```json
 "@elata-biosciences/rppg-web": "0.15.0"
 ```
 
-## Rules for every later test build
+Move the pin deliberately, after reading the changelog for the release.
 
-- Never the `latest` tag. `publishConfig.tag` is `test`, `prepublishOnly` refuses `latest`,
-  and the repo-wide publish scripts are disabled on this branch.
-- Every build gets its own version (the next `-test.N`): change `version` in `package.json`,
-  `RPPG_WEB_BUILD_VERSION` in `src/buildInfo.ts`, the README's version and install lines and
-  the alias line above together (unit tests check they match), rebuild `pkg/` (WASM) when the
-  Rust changed and `dist/`, commit them, then publish as above.
-- A published version can be unpublished only within 72 hours, and a version number can never
-  be reused, so a mistake costs a new number, not a rewrite.
+## Notes
+
+- A version number can never be reused. A published version can be unpublished only within 72 hours,
+  so a mistake costs a new number, not a rewrite.
+- Pre-release versions (`-rc.N`) must be published with an explicit tag, for example
+  `npm publish --tag next`, so they never become `latest`.
