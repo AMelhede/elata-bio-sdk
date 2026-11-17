@@ -70,14 +70,47 @@ export declare const UNCALIBRATED_LEVEL_CUTS: Readonly<LevelCuts>;
 export declare const READING_HELD_LOW_MS = 10000;
 /** The level of a tier under a kind's cuts: high at cuts.high or more, medium at cuts.medium or more, else low. */
 export declare function levelOf(tier: number, cuts?: Readonly<LevelCuts>): ReadingLevel;
+/**
+ * The display's state machine (copy of live heart-rate apps on watches and rings), on when
+ * the caller passes the best current estimate with each push: MEASURING until the first number, LIVE while numbers are
+ * fresh, HELD with the last number shown as current until a new one (forced at READING_FORCE_GAP_MS), NO FACE with
+ * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
+ * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
+ * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
+ * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
+ */
+export type DisplayState = "measuring" | "live" | "held" | "noFace";
+/** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
+export declare const READING_LIVE_MS = 2000;
+/** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
+export declare const READING_FORCE_FIRST_MS = 30000;
+/** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
+export declare const READING_FORCE_GAP_MS = 60000;
+/**
+ * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
+ * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
+ */
+export declare function formatAge(ageMs: number): string;
 /** With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast). */
 type Levelled = {
     tier?: number | null;
     level?: ReadingLevel | null;
+    state?: DisplayState;
+    forced?: boolean;
+    showAge?: boolean;
+    ageText?: string;
 };
 export type PulseDisplayView = {
     kind: "measuring";
     reason?: "noFace";
+    state?: DisplayState;
+    held?: {
+        bpm: number;
+        atMs: number;
+        agoS: number;
+        showAge: boolean;
+        ageText?: string;
+    };
 } | ({
     kind: "live";
     bpm: number;
@@ -110,6 +143,11 @@ export declare class PulseDisplay {
     private shownTier;
     private tiered;
     private readonly levelCuts;
+    /** The state machine (a push carried the best estimate): when the display began, the newest best estimate, a forced number. */
+    private machine;
+    private startMs;
+    private best;
+    private forced;
     /**
      * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
      * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -144,8 +182,12 @@ export declare class PulseDisplay {
      * `reading.tier`), a higher tier than the number on screen replaces it at once (the median and smoothing start over); a
      * lower one waits while the higher is at most PULSE_DISPLAY_LIVE_MS old, then takes over the same way; equal tiers go
      * the usual way. Without `tier` nothing changes.
+     *
+     * `best` (passing it, null included, turns on the state machine): the best current estimate whatever its level, the
+     * session's `reading.bpm` or else the engine's rate (`metrics.bpm`). With a face in view it forces a number at
+     * READING_FORCE_FIRST_MS when none has shown, and READING_FORCE_GAP_MS after the last new one, at the lowest level.
      */
-    push(atMs: number, bpm: number | null, tier?: number | null): void;
+    push(atMs: number, bpm: number | null, tier?: number | null, best?: number | null): void;
     /**
      * `smoothS`: one smoother and one band in place of the median, the refresh clock and follow (which it ignores). Each
      * number pulls the smoothed value by 1 - exp(-dt / smoothS), dt the seconds since the push before, so a number weighs
@@ -175,6 +217,9 @@ export declare class PulseDisplay {
      * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
      */
     view(nowMs: number, faceInView?: boolean): PulseDisplayView;
+    /** The state machine's view: the two forced rules first, then the state of the number on screen. */
+    private machineView;
+    private plainView;
     /** A reading of another tier takes the screen: the median, the refresh clock, the hold and the smoother start over. */
     private restart;
     reset(): void;

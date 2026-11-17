@@ -430,6 +430,11 @@ export {
 	type ReadingLevel,
 	levelOf,
 	READING_HELD_LOW_MS,
+	type DisplayState,
+	formatAge,
+	READING_FORCE_FIRST_MS,
+	READING_FORCE_GAP_MS,
+	READING_LIVE_MS,
 	UNCALIBRATED_LEVEL_CUTS,
 } from "./pulseDisplay";
 export {

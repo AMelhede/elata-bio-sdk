@@ -83,11 +83,47 @@ export function levelOf(tier: number, cuts: Readonly<LevelCuts> = UNCALIBRATED_L
 	return "low";
 }
 
+/**
+ * The display's state machine (copy of live heart-rate apps on watches and rings), on when
+ * the caller passes the best current estimate with each push: MEASURING until the first number, LIVE while numbers are
+ * fresh, HELD with the last number shown as current until a new one (forced at READING_FORCE_GAP_MS), NO FACE with
+ * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
+ * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
+ * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
+ * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
+ */
+export type DisplayState = "measuring" | "live" | "held" | "noFace";
+
+/** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
+export const READING_LIVE_MS = 2_000;
+/** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
+export const READING_FORCE_FIRST_MS = 30_000;
+/** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
+export const READING_FORCE_GAP_MS = 60_000;
+/**
+ * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
+ * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
+ */
+export function formatAge(ageMs: number): string {
+	const sec = Math.max(0, Math.floor(ageMs / 1000));
+	const min = Math.floor(sec / 60);
+	const h = Math.floor(min / 60);
+	const d = Math.floor(h / 24);
+	const unit = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many} ago`;
+	if (min < 1) return `${sec} s ago`;
+	if (h < 1) return `${min} min ago`;
+	if (d < 1) return `${h} h ago`;
+	if (d < 7) return unit(d, "day");
+	if (d < 30) return unit(Math.floor(d / 7), "week");
+	if (d < 365) return unit(Math.floor(d / 30), "month");
+	return unit(Math.floor(d / 365), "year");
+}
+
 /** With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast). */
-type Levelled = { tier?: number | null; level?: ReadingLevel | null };
+type Levelled = { tier?: number | null; level?: ReadingLevel | null; state?: DisplayState; forced?: boolean; showAge?: boolean; ageText?: string };
 
 export type PulseDisplayView =
-	| { kind: "measuring"; reason?: "noFace" }
+	| { kind: "measuring"; reason?: "noFace"; state?: DisplayState; held?: { bpm: number; atMs: number; agoS: number; showAge: boolean; ageText?: string } }
 	| ({ kind: "live"; bpm: number } & Levelled)
 	| ({ kind: "recent"; bpm: number; agoS: number } & Levelled)
 	| ({ kind: "last"; bpm: number; agoS: number } & Levelled);
@@ -112,6 +148,11 @@ export class PulseDisplay {
 	private shownTier: number | null = null;
 	private tiered = false;
 	private readonly levelCuts: Readonly<LevelCuts>;
+	/** The state machine (a push carried the best estimate): when the display began, the newest best estimate, a forced number. */
+	private machine = false;
+	private startMs: number | null = null;
+	private best: { atMs: number; bpm: number } | null = null;
+	private forced = false;
 	/**
 	 * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
 	 * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -173,16 +214,28 @@ export class PulseDisplay {
 	 * `reading.tier`), a higher tier than the number on screen replaces it at once (the median and smoothing start over); a
 	 * lower one waits while the higher is at most PULSE_DISPLAY_LIVE_MS old, then takes over the same way; equal tiers go
 	 * the usual way. Without `tier` nothing changes.
+	 *
+	 * `best` (passing it, null included, turns on the state machine): the best current estimate whatever its level, the
+	 * session's `reading.bpm` or else the engine's rate (`metrics.bpm`). With a face in view it forces a number at
+	 * READING_FORCE_FIRST_MS when none has shown, and READING_FORCE_GAP_MS after the last new one, at the lowest level.
 	 */
-	push(atMs: number, bpm: number | null, tier?: number | null): void {
+	push(atMs: number, bpm: number | null, tier?: number | null, best?: number | null): void {
+		if (best !== undefined) {
+			this.machine = true;
+			this.tiered = true;
+			this.startMs ??= atMs;
+			const b = bpm != null && Number.isFinite(bpm) ? bpm : best;
+			if (b != null && Number.isFinite(b) && b > 0) this.best = { atMs, bpm: b };
+		}
 		if (bpm == null || !Number.isFinite(bpm)) return;
 		if (tier != null && Number.isFinite(tier)) {
 			this.tiered = true;
-			if (this.shown && this.shownTier != null && tier !== this.shownTier) {
-				if (tier < this.shownTier && atMs - this.shown.atMs <= PULSE_DISPLAY_LIVE_MS) return;
+			if (this.shown && this.shownTier != null && (tier !== this.shownTier || this.forced)) {
+				if (!this.forced && tier < this.shownTier && atMs - this.shown.atMs <= PULSE_DISPLAY_LIVE_MS) return;
 				this.restart();
 			}
 			this.shownTier = tier;
+			this.forced = false;
 		}
 		if (this.smoothS > 0) {
 			this.pushSmooth(atMs, bpm);
@@ -274,7 +327,40 @@ export class PulseDisplay {
 	 * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
 	 */
 	view(nowMs: number, faceInView = true): PulseDisplayView {
+		if (this.machine) return this.machineView(nowMs, faceInView);
 		if (!faceInView) return { kind: "measuring", reason: "noFace" };
+		return this.plainView(nowMs);
+	}
+
+	/** The state machine's view: the two forced rules first, then the state of the number on screen. */
+	private machineView(nowMs: number, faceInView: boolean): PulseDisplayView {
+		this.startMs ??= nowMs;
+		if (!faceInView) {
+			const h = this.shown ?? this.last;
+			return h
+				? { kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) } }
+				: { kind: "measuring", reason: "noFace", state: "noFace" };
+		}
+		const b = this.best;
+		const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
+		const due = this.shown == null ? nowMs - this.startMs >= READING_FORCE_FIRST_MS : nowMs - this.shown.atMs >= READING_FORCE_GAP_MS;
+		if (fresh && due && b) {
+			this.restart();
+			this.shown = { atMs: b.atMs, bpm: Math.round(b.bpm) };
+			if (this.smoothS > 0) this.smooth = { x: b.bpm, atMs: b.atMs };
+			this.shownTier = 0;
+			this.forced = true;
+		}
+		const v = this.plainView(nowMs);
+		if (v.kind === "measuring") return { kind: "measuring", state: "measuring" };
+		// No number of this session yet: the last stored reading (setLast) while measuring, with its age once over the floor.
+		if (!this.shown) return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
+		const age = nowMs - this.shown.atMs;
+		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
+		return { ...v, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false };
+	}
+
+	private plainView(nowMs: number): PulseDisplayView {
 		if (!this.shown) {
 			if (this.last && nowMs >= this.last.atMs)
 				return {
@@ -314,6 +400,9 @@ export class PulseDisplay {
 
 	reset(): void {
 		this.shownTier = null;
+		this.forced = false;
+		this.best = null;
+		this.startMs = null;
 		this.numbers = [];
 		this.shown = null;
 		this.lastRefreshMs = Number.NEGATIVE_INFINITY;

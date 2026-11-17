@@ -1,5 +1,5 @@
 import { DISPLAY_SMOOTH, DISPLAY_TODAY } from "../kindDefaults";
-import { PULSE_DISPLAY_LIVE_MS, PulseDisplay, READING_HELD_LOW_MS } from "../pulseDisplay";
+import { formatAge, PULSE_DISPLAY_LIVE_MS, PulseDisplay, READING_FORCE_FIRST_MS, READING_FORCE_GAP_MS, READING_HELD_LOW_MS } from "../pulseDisplay";
 
 // The display of a reading with its tier (SPEC-READING 2026-11-17, known answers 4 and 5): a higher tier takes the screen at
 // once, a lower one waits while the higher is live, a number held past 10 s is low, and no face is the one "measuring".
@@ -68,5 +68,81 @@ describe("5. pushes without a tier are today's display", () => {
 			expect(b.view(t)).toEqual(va);
 			expect("level" in va || "tier" in va || "reason" in va).toBe(false);
 		}
+	});
+});
+
+// The state machine (lane/lean/STATEMACHINE.md, owner 2026-11-17): on when pushes carry the best current estimate.
+describe("8. the state machine's forced rules", () => {
+	it("first number by 30 s: with a face in view and no reading, the best estimate shows at 30 s at the lowest level", () => {
+		expect(READING_FORCE_FIRST_MS).toBe(30 * S);
+		const d = new PulseDisplay({ levelCuts: { high: 5, medium: 0 } });
+		for (let t = 0; t < 30 * S; t += 500) {
+			d.push(t, null, null, t >= 20 * S ? 74 : null);
+			expect([t, d.view(t)]).toEqual([t, { kind: "measuring", state: "measuring" }]);
+		}
+		d.push(30 * S, null, null, 75);
+		expect(d.view(30 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false });
+		// A reading of any tier replaces the forced number at once.
+		d.push(31 * S, 70, 1, 70);
+		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false });
+	});
+	it("no estimate at all: still measuring after 30 s (nothing to show); no face: no forcing, the timer runs on", () => {
+		const d = new PulseDisplay();
+		for (let t = 0; t <= 40 * S; t += 1000) d.push(t, null, null, null);
+		expect(d.view(40 * S)).toEqual({ kind: "measuring", state: "measuring" });
+		const e = new PulseDisplay();
+		for (let t = 0; t <= 35 * S; t += 1000) d.push(t, null, null, 80);
+		for (let t = 0; t <= 35 * S; t += 1000) e.push(t, null, null, 80);
+		expect(e.view(35 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace" });
+		expect(e.view(35 * S, true)).toMatchObject({ kind: "live", bpm: 80, forced: true, level: "low" });
+	});
+	it("never over 60 s between new numbers: a held number is replaced by the best estimate at 60 s, lowest level", () => {
+		expect(READING_FORCE_GAP_MS).toBe(60 * S);
+		const d = new PulseDisplay();
+		d.push(10 * S, 72, 5, 72);
+		expect(d.view(10 * S)).toEqual({ kind: "live", bpm: 72, tier: 5, level: "high", state: "live", showAge: false });
+		for (let t = 11 * S; t < 70 * S; t += 1000) d.push(t, null, null, 81);
+		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: false });
+		d.push(70 * S, null, null, 82);
+		expect(d.view(70 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false });
+		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false });
+	});
+	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
+		const d = new PulseDisplay();
+		d.push(10 * S, 72, 5, 72);
+		expect(d.view(25 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: 72, atMs: 10 * S, agoS: 15, showAge: true, ageText: "15 s ago" } });
+		const p = new PulseDisplay();
+		p.push(10 * S, 72, 5);
+		for (let t = 11 * S; t <= 80 * S; t += 1000) p.push(t, null, null);
+		expect(p.view(80 * S)).toEqual({ kind: "last", bpm: 72, agoS: 70, tier: 5, level: "low" });
+	});
+	it("case 1: measuring at the start of a new session shows the last stored reading with its age (72, 2 h ago)", () => {
+		const d = new PulseDisplay();
+		const now = 2 * 3600 * S;
+		d.setLast({ bpm: 72, atMs: 0 });
+		d.push(now, null, null, null);
+		expect(d.view(now)).toEqual({ kind: "last", bpm: 72, agoS: 7200, tier: null, level: null, state: "measuring", showAge: true, ageText: "2 h ago" });
+		// A stored reading seconds old still shows its age (someone back within seconds).
+		const e = new PulseDisplay();
+		e.setLast({ bpm: 72, atMs: 0 });
+		e.push(20 * S, null, null, null);
+		expect(e.view(20 * S)).toMatchObject({ kind: "last", bpm: 72, state: "measuring", showAge: true, ageText: "20 s ago" });
+	});
+	it("case 2: no face shows the last number with its age, seconds then minutes (75 s is 1 min ago)", () => {
+		const d = new PulseDisplay();
+		d.push(10 * S, 72, 5, 72);
+		expect(d.view(70 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: 72, atMs: 10 * S, agoS: 60, showAge: true, ageText: "1 min ago" } });
+		expect(d.view(30 * S, false)).toMatchObject({ held: { bpm: 72, agoS: 20, showAge: true, ageText: "20 s ago" } });
+		expect(d.view(85 * S, false)).toMatchObject({ held: { agoS: 75, ageText: "1 min ago" } });
+	});
+	it("the age label: seconds under a minute, then whole minutes, hours, days, weeks, months, years (STATEMACHINE.md 0ac129d)", () => {
+		const M = 60 * S, H = 60 * M, D = 24 * H;
+		expect(
+			[0, 20 * S, 59 * S, 60 * S, 75 * S, 119 * S, 59 * M, H, 2 * H + 59 * M, D, 6 * D, 7 * D, 29 * D, 30 * D, 364 * D, 365 * D, 800 * D].map(formatAge),
+		).toEqual([
+			"0 s ago", "20 s ago", "59 s ago", "1 min ago", "1 min ago", "1 min ago", "59 min ago", "1 h ago", "2 h ago", "1 day ago", "6 days ago", "1 week ago",
+			"4 weeks ago", "1 month ago", "12 months ago", "1 year ago", "2 years ago",
+		]);
+		expect(formatAge(75 * S)).toBe("1 min ago");
 	});
 });
