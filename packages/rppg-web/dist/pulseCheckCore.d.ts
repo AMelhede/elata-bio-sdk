@@ -101,7 +101,17 @@ export interface OwnPulseEstimate {
      * flag (pulseReading.ts). Left out when no rule set a line aside.
      */
     vetoed?: OwnPulseVetoed | null;
+    /** With capByRate under 6 fps: the highest rate the window's samples resolve (bpm); the band was cut there. */
+    capBpm?: number;
 }
+/**
+ * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
+ * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
+ * Under this cap no heart rate can be measured at all (about 1.7 fps over 16 s), and the reading shows nothing.
+ */
+export declare const READING_MIN_CAP_BPM = 48;
+/** The highest rate (Hz) evenly enough spaced sample times resolve, or null: any interval over 1 s, or a cap under READING_MIN_CAP_BPM. */
+export declare function readingCapHz(t: readonly number[]): number | null;
 /** A line set aside by rule fpsCeiling or slowDouble: its rate and SNR before the rule. */
 export type OwnPulseVetoed = {
     bpm: number;
@@ -344,7 +354,13 @@ patches?: readonly PatchSample[] | null,
 /** Rule fpsCeiling: a line above what the window's own frame rate resolves (FPS_CEILING_SHARE) is not a line. */
 fpsCeiling?: boolean, 
 /** Rule localSpread: the coherent line over its own local spread before the spectrum (overLocalSpread). */
-localSpread?: boolean): OwnPulseEstimate | null;
+localSpread?: boolean, 
+/**
+ * The reading's capped line (SPEC-READING-2 section 3): only where the window refuses today (under 2 x the band's top, 6 fps),
+ * read the band from 0.7 Hz up to what the samples resolve (readingCapHz), the result carrying `capBpm`. Null with any
+ * interval over 1 s or a cap under READING_MIN_CAP_BPM. Only the reading's window passes it, never the proven path.
+ */
+capByRate?: boolean): OwnPulseEstimate | null;
 /**
  * Walk a whole recording in `stepS` steps and return the estimate at each
  * step: what the app would have concluded, second by second, offline.

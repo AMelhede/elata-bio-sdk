@@ -15,6 +15,29 @@ export const REGIONS = [
     "leftCheek",
     "rightCheek",
 ];
+/**
+ * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
+ * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
+ * Under this cap no heart rate can be measured at all (about 1.7 fps over 16 s), and the reading shows nothing.
+ */
+export const READING_MIN_CAP_BPM = 48;
+/** The highest rate (Hz) evenly enough spaced sample times resolve, or null: any interval over 1 s, or a cap under READING_MIN_CAP_BPM. */
+export function readingCapHz(t) {
+    if (t.length < 8)
+        return null;
+    const iv = [];
+    for (let i = 1; i < t.length; i++)
+        iv.push(t[i] - t[i - 1]);
+    if (iv.some((d) => d > 1))
+        return null;
+    const sorted = [...iv].sort((a, b) => a - b);
+    const m = sorted.length % 2 ? sorted[sorted.length >> 1] : (sorted[(sorted.length >> 1) - 1] + sorted[sorted.length >> 1]) / 2;
+    const span = t[t.length - 1] - t[0];
+    if (!(m > 0) || !(span > 0))
+        return null;
+    const capHz = 1 / m / 2 - 1 / (2 * span);
+    return capHz * 60 < READING_MIN_CAP_BPM ? null : capHz;
+}
 export function resample(t, v, from, to) {
     const out = [];
     let j = 0;
@@ -620,7 +643,13 @@ patches = null,
 /** Rule fpsCeiling: a line above what the window's own frame rate resolves (FPS_CEILING_SHARE) is not a line. */
 fpsCeiling = false, 
 /** Rule localSpread: the coherent line over its own local spread before the spectrum (overLocalSpread). */
-localSpread = false) {
+localSpread = false, 
+/**
+ * The reading's capped line (SPEC-READING-2 section 3): only where the window refuses today (under 2 x the band's top, 6 fps),
+ * read the band from 0.7 Hz up to what the samples resolve (readingCapHz), the result carrying `capBpm`. Null with any
+ * interval over 1 s or a cap under READING_MIN_CAP_BPM. Only the reading's window passes it, never the proven path.
+ */
+capByRate = false) {
     if (samples.length < 8)
         return null;
     const end = atMs;
@@ -633,8 +662,16 @@ localSpread = false) {
     const t = win.map((s) => s[0] / 1000);
     const span = t[t.length - 1] - t[0];
     const fps = win.length / Math.max(span, 1e-6);
-    if (fps < 2 * OWN_PULSE_BAND_HZ[1])
-        return null;
+    let capHz = null;
+    if (fps < 2 * OWN_PULSE_BAND_HZ[1]) {
+        if (!capByRate)
+            return null;
+        capHz = readingCapHz(t);
+        if (capHz == null)
+            return null;
+    }
+    // The capped band: every spectrum is cut at capHz, so no line, harmonic or noise above what the samples resolve is read.
+    const cut = (P) => (capHz == null ? P : P.filter(([f]) => f <= capHz));
     const from = t[0];
     const to = t[t.length - 1];
     const spectra = [];
@@ -667,7 +704,7 @@ localSpread = false) {
             : posOf[ri];
         const dpulse = detrend(pulse, OWN_PULSE_DETREND_S);
         pulses.push(dpulse);
-        const P = spectrum(dpulse);
+        const P = cut(spectrum(dpulse));
         spectra.push(P);
         const { bpm, snrDb } = peakOfSpectrum(P);
         return { region, bpm, snrDb, meanRgb: [mean(R), mean(G), mean(B)] };
@@ -678,7 +715,7 @@ localSpread = false) {
     // (whitenedSpectrum); its SNR is judged on the spectrum as measured.
     // Rule allPatches: the coherent line from every valid face patch instead of the three regions (patchPulses).
     const fromPatches = coherent && method === "pos" && patches ? patchPulses(patches, from, to, start, end, win.length) : null;
-    const measured = coherent ? coherentSpectrum(fromPatches ?? pulses, localSpread) : combinedSpectrum(spectra);
+    const measured = cut(coherent ? coherentSpectrum(fromPatches ?? pulses, localSpread) : combinedSpectrum(spectra));
     const comb = whitenedSpectrum(measured);
     let line = peakOfSpectrum(comb, OWN_PULSE_HARMONIC_WEIGHT, measured);
     if (driftLine)
@@ -726,6 +763,7 @@ localSpread = false) {
         wallLevel: wallLevel == null ? null : Math.round(wallLevel * 1000) / 1000,
         wallToFace: wallToFace == null ? null : Math.round(wallToFace * 1000) / 1000,
         ...(vetoed ? { vetoed } : {}),
+        ...(capHz != null ? { capBpm: Math.round(capHz * 600) / 10 } : {}),
         ...(wantBand
             ? {
                 measuredBand: measured

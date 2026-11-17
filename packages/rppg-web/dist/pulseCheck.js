@@ -1092,6 +1092,10 @@ export class PulseCheck {
         const readingEst = est ??
             (spanS >= READING_FIRST_S && spanS < OWN_PULSE_WINDOW_S
                 ? estimateOwnPulse(this.samples, spanS, timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread)
+                : null) ??
+            // Under 6 fps both refuse: the reading's capped line (SPEC-READING-2 section 3), never the proven path.
+            (spanS >= READING_FIRST_S
+                ? estimateOwnPulse(this.samples, Math.min(spanS, OWN_PULSE_WINDOW_S), timestampMs, OWN_PULSE_COLOUR_SWITCH, this.swapMinWall, this.rules.coherentFusion, this.rules.driftLine, this.rules.slowDouble, false, this.rules.allPatches ? this.patchRows : null, this.rules.fpsCeiling, this.rules.localSpread, true)
                 : null);
         // The wall's line for a window end, found once per evaluation: the taint, the wall check and
         // the state read the newest one, and the wall rows do not change while this runs.
@@ -1327,7 +1331,10 @@ export class PulseCheck {
     /** The reading of this evaluation (pulseReading.ts), from the window it read and the flags the rules raised. */
     setReading(w, t, windowScreenSteps) {
         const s = this.state;
-        s.windowLine = w && w.bpm != null && w.snrDb != null ? { bpm: w.bpm, bpmFine: w.bpmFine ?? null, snrDb: w.snrDb } : null;
+        s.windowLine =
+            w && w.bpm != null && w.snrDb != null
+                ? { bpm: w.bpm, bpmFine: w.bpmFine ?? null, snrDb: w.snrDb, ...(w.capBpm != null ? { capBpm: w.capBpm } : {}) }
+                : null;
         s.windowAgreeing = w?.bpm != null ? w.agreeing.length : 0;
         s.windowS = w ? w.windowS : null;
         s.windowHeadTimed = this.rules.headMotion && w?.bpm != null && headKeepsTime(this.head, t, w.bpm);
@@ -1344,7 +1351,25 @@ export class PulseCheck {
      * been in view READING_FALLBACK_S. Null with neither.
      */
     readingWith(engineBpm) {
-        return this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000 });
+        return this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
+    }
+    /**
+     * The highest rate the last 16 s of frames resolve when they run under 6 fps (30 f - 30 / 16 bpm, f = 1 / the median frame
+     * interval), or null at 6 fps and up (the engine's rate is not capped there). The engine's rate above it is no reading.
+     */
+    frameCapBpm() {
+        const t = this.lastFrameMs;
+        if (t == null)
+            return null;
+        const iv = [];
+        for (let i = this.samples.length - 1; i > 0 && this.samples[i - 1][0] >= t - OWN_PULSE_WINDOW_S * 1000; i--)
+            iv.push(this.samples[i][0] - this.samples[i - 1][0]);
+        if (iv.length < 2)
+            return null;
+        iv.sort((a, b) => a - b);
+        const m = iv.length % 2 ? iv[iv.length >> 1] : (iv[(iv.length >> 1) - 1] + iv[iv.length >> 1]) / 2;
+        const f = 1000 / m;
+        return f < 2 * OWN_PULSE_BAND_HZ[1] ? Math.round((30 * f - 30 / OWN_PULSE_WINDOW_S) * 10) / 10 : null;
     }
     /** Rule tracker: one window into the tracker, and the shown number from it alone (replaces the streak's decision). */
     trackerDecides(est, t, lineAt, roomLineAt, wallFrames, windowScreenSteps) {

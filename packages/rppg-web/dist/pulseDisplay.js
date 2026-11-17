@@ -59,6 +59,11 @@ export const PULSE_DISPLAY_RECOMMENDED = Object.freeze({
 });
 /** The cuts before any calibration: high is a proven number with no flag and a still head; medium a full window that agrees. */
 export const UNCALIBRATED_LEVEL_CUTS = Object.freeze({ high: 5, medium: 3 });
+/**
+ * Level v2 (SPEC-READING-2): the cuts of a kind with fewer than 5 proven references of its own, and of any unknown kind: the
+ * pooled cuts without high (a proven number is medium, a window line low). No kind is high without 5 of its own.
+ */
+export const UNTESTED_LEVEL_CUTS = Object.freeze({ high: null, medium: 4 });
 /** A number held on screen longer than this is a past reading: level low whatever it was (held 11 to 30 s, 38% within 5 bpm). */
 export const READING_HELD_LOW_MS = 10000;
 /** The level of a tier under a kind's cuts: high at cuts.high or more, medium at cuts.medium or more, else low. */
@@ -75,6 +80,19 @@ export const READING_LIVE_MS = 2000;
 export const READING_FORCE_FIRST_MS = 30000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export const READING_FORCE_GAP_MS = 60000;
+/**
+ * The two forced rules count face time (SPEC-READING-2 section 3): only the time in which a frame with a face reached the check.
+ * Each push carrying the best estimate and each view with a face adds the step since the call before when it is this long or
+ * shorter; a longer step is a hole in the frames (a slow or stalled camera, a hidden page) and adds nothing. No frame is no face.
+ */
+export const READING_FACE_STEP_MAX_MS = 2000;
+/**
+ * Product rule (2026-11-17): with the state machine on, a number at level low (an unproven reading) never goes on screen as it
+ * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
+ * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
+ * false: every tier shows as it comes (the C build of 2026-11-17). One constant.
+ */
+export const READING_LOW_WAITS = true;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
  * "3 days ago", "1 week ago", "5 months ago", "1 year ago". 75 s is "1 min ago", never "75 s".
@@ -135,6 +153,12 @@ export class PulseDisplay {
         this.startMs = null;
         this.best = null;
         this.forced = false;
+        /** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time and whether it had a face, and the face time at the first-number clock's start and at the newest number. */
+        this.faceMs = 0;
+        this.tickMs = null;
+        this.tickFace = true;
+        this.faceAtStartMs = 0;
+        this.faceAtNewMs = 0;
         this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
         this.recentMs = options.recentMs ?? PULSE_DISPLAY_RECENT_MS;
         this.showEveryMs = options.showEveryMs ?? 0;
@@ -174,11 +198,15 @@ export class PulseDisplay {
             this.machine = true;
             this.tiered = true;
             this.startMs ?? (this.startMs = atMs);
+            this.tick(atMs, null);
             const b = bpm != null && Number.isFinite(bpm) ? bpm : best;
             if (b != null && Number.isFinite(b) && b > 0)
                 this.best = { atMs, bpm: b };
         }
         if (bpm == null || !Number.isFinite(bpm))
+            return;
+        // READING_LOW_WAITS: a low number is the best estimate only (kept above), shown by the forced rules.
+        if (this.machine && READING_LOW_WAITS && tier != null && Number.isFinite(tier) && levelOf(tier, this.levelCuts) === "low")
             return;
         if (tier != null && Number.isFinite(tier)) {
             this.tiered = true;
@@ -190,6 +218,7 @@ export class PulseDisplay {
             this.shownTier = tier;
             this.forced = false;
         }
+        this.faceAtNewMs = this.faceMs;
         if (this.smoothS > 0) {
             this.pushSmooth(atMs, bpm);
             return;
@@ -273,25 +302,52 @@ export class PulseDisplay {
      * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
      * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
      */
-    view(nowMs, faceInView = true) {
+    view(nowMs, faceInView = true, reason) {
+        this.tick(nowMs, faceInView);
         if (this.machine)
-            return this.machineView(nowMs, faceInView);
+            return this.machineView(nowMs, faceInView, reason);
         if (!faceInView)
-            return { kind: "measuring", reason: "noFace" };
+            return { kind: "measuring", reason: reason === "noFrames" ? "noFrames" : "noFace" };
         return this.plainView(nowMs);
     }
+    /**
+     * One call on the face clock: `face` true or false from a view, null from a push (which never starts or ends face time). A
+     * view with a face after one without, or after a hole, is a return: a number on screen over READING_FORCE_GAP_MS old
+     * becomes the last reading with its age and the first-number clock restarts, as at a session start.
+     */
+    tick(atMs, face) {
+        const step = this.tickMs == null ? null : atMs - this.tickMs;
+        const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
+        if (face !== false && this.tickFace && steady && step != null)
+            this.faceMs += step;
+        if (face === true && this.tickMs != null && (!this.tickFace || !steady))
+            this.onReturn(atMs);
+        this.tickMs = atMs;
+        if (face != null)
+            this.tickFace = face;
+    }
+    onReturn(atMs) {
+        if (!this.machine || !this.shown || atMs - this.shown.atMs <= READING_FORCE_GAP_MS)
+            return;
+        this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
+        this.restart();
+        this.shownTier = null;
+        this.forced = false;
+        this.faceAtStartMs = this.faceMs;
+    }
     /** The state machine's view: the two forced rules first, then the state of the number on screen. */
-    machineView(nowMs, faceInView) {
+    machineView(nowMs, faceInView, reason) {
         this.startMs ?? (this.startMs = nowMs);
+        const heldOf = (h) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) });
         if (!faceInView) {
             const h = this.shown ?? this.last;
-            return h
-                ? { kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) } }
-                : { kind: "measuring", reason: "noFace", state: "noFace" };
+            const why = reason === "noFrames" ? "noFrames" : "noFace";
+            return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
         }
         const b = this.best;
         const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
-        const due = this.shown == null ? nowMs - this.startMs >= READING_FORCE_FIRST_MS : nowMs - this.shown.atMs >= READING_FORCE_GAP_MS;
+        // Both clocks run on face time (READING_FACE_STEP_MAX_MS): a camera that stops is not a face in view.
+        const due = this.shown == null ? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS : this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS;
         if (fresh && due && b) {
             this.restart();
             this.shown = { atMs: b.atMs, bpm: Math.round(b.bpm) };
@@ -299,7 +355,11 @@ export class PulseDisplay {
                 this.smooth = { x: b.bpm, atMs: b.atMs };
             this.shownTier = 0;
             this.forced = true;
+            this.faceAtNewMs = this.faceMs;
         }
+        // Under about 1.7 fps no rate is measurable: "Measuring" with the reason and the stored last reading, never a number.
+        if (!this.shown && reason === "lowFrameRate")
+            return { kind: "measuring", reason: "lowFrameRate", state: "measuring", ...(this.last ? { held: heldOf(this.last) } : {}) };
         const v = this.plainView(nowMs);
         if (v.kind === "measuring")
             return { kind: "measuring", state: "measuring" };
@@ -346,6 +406,11 @@ export class PulseDisplay {
         this.smooth = null;
     }
     reset() {
+        this.faceMs = 0;
+        this.tickMs = null;
+        this.tickFace = true;
+        this.faceAtStartMs = 0;
+        this.faceAtNewMs = 0;
         this.shownTier = null;
         this.forced = false;
         this.best = null;

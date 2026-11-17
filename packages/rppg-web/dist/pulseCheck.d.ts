@@ -884,6 +884,11 @@ export declare class PulseCheck {
      * been in view READING_FALLBACK_S. Null with neither.
      */
     readingWith(engineBpm: number | null | undefined): PulseReading | null;
+    /**
+     * The highest rate the last 16 s of frames resolve when they run under 6 fps (30 f - 30 / 16 bpm, f = 1 / the median frame
+     * interval), or null at 6 fps and up (the engine's rate is not capped there). The engine's rate above it is no reading.
+     */
+    frameCapBpm(): number | null;
     /** Rule tracker: the one-model tracker (pulseTracker.ts). */
     private tracker;
     /** Rule tracker: a reset (or a resume point) happened; seed the filter from followKept at the next window. */

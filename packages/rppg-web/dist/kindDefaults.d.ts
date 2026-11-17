@@ -123,7 +123,7 @@ export interface KindDisplayOptions {
     hystBpm: number;
     smoothS: number;
     bandBpm: number;
-    /** The reading's level cuts for the kind (LEVEL_CUTS_BY_KIND); kindDisplayOptions adds them for a calibrated kind only. */
+    /** The reading's level cuts for the kind (LEVELS_BY_KIND): kindReadingDisplayOptions adds them; kindDisplayOptions leaves them out. */
     levelCuts?: Readonly<LevelCuts>;
 }
 /** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */
@@ -139,22 +139,38 @@ export declare const DISPLAY_SMOOTH: Readonly<KindDisplayOptions>;
 export declare const DISPLAY_BY_KIND: Readonly<Record<string, Readonly<KindDisplayOptions>>>;
 /** Whether a kind's display is the smoothed one. */
 export declare function displaySmoothByDefault(kind: string): boolean;
-/**
- * The reading's level cuts per device kind (pulseReading.ts calibrateLevels), calibrated on received references: each with
- * the references it rests on (n). A kind not listed takes UNCALIBRATED_LEVEL_CUTS. High is null where no tier held 90 of 100
- * within 5 bpm on enough references of that kind; a kind under five references has no high at all.
- */
-export declare const LEVEL_CUTS_BY_KIND: Readonly<Record<string, Readonly<LevelCuts & {
-    n: number;
-}>>>;
-/** A kind's level cuts: calibrated (LEVEL_CUTS_BY_KIND) or UNCALIBRATED_LEVEL_CUTS. */
+/** One kind's level fit (pulseReading.ts calibrateLevels, level v2): the cuts, the proven and window references and right ones, and the file dates. */
+export type KindLevelFit = LevelCuts & {
+    untested: boolean;
+    proven: {
+        n: number;
+        right: number;
+    };
+    window: {
+        n: number;
+        right: number;
+    };
+    files: string;
+};
+export declare const LEVELS_BY_KIND: Readonly<Record<string, Readonly<KindLevelFit>>>;
+/** The cuts alone per kind (the name before level v2). */
+export declare const LEVEL_CUTS_BY_KIND: Readonly<Record<string, Readonly<LevelCuts>>>;
+/** A kind's level cuts: its fit (LEVELS_BY_KIND), or UNTESTED_LEVEL_CUTS for a kind the table does not know. */
 export declare function kindLevelCuts(kind: string): LevelCuts;
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export declare function kindDisplayOptions(kind?: string | DeviceKind): KindDisplayOptions;
+/**
+ * The display for an app that shows the reading (Metrics.reading with its tier): kindDisplayOptions plus the kind's level
+ * cuts (LEVELS_BY_KIND, or UNTESTED_LEVEL_CUTS for a kind the table does not know): `new PulseDisplay(kindReadingDisplayOptions())`.
+ * The cuts stay out of kindDisplayOptions, which is the page's display row for row (the parity fixture).
+ */
+export declare function kindReadingDisplayOptions(kind?: string | DeviceKind): KindDisplayOptions;
 /** A device kind with the rules and display it gets. */
 export interface KindDefaults extends DeviceKind {
     rules: PulseCheckRules;
     display: KindDisplayOptions;
+    /** The reading's level cuts for the kind (kindLevelCuts): pass `{ ...display, levelCuts }` to a display that shows the reading. */
+    levelCuts: LevelCuts;
 }
 /** The kind of this browser (or of the device described), its rules and its display. */
 export declare function kindDefaults(input?: DeviceKindInput | DeviceKind): KindDefaults;

@@ -1,3 +1,4 @@
+import { readingWithheldWhy } from "./pulseReading.js";
 import { LIGHT_CLIP_MAX } from "./lightLevel.js";
 import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
@@ -113,7 +114,9 @@ export class RppgSession {
         return this.noteRead({
             ...metrics,
             bpm: shownPulseBpm(state),
-            reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source } : null,
+            reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
+            // With a face in view and no reading because the frames run under about 1.7 fps: the view's reason (lowFrameRate).
+            ...(r == null && typeof check.frameCapBpm === "function" && readingWithheldWhy(check.frameCapBpm()) ? { readingWhy: "lowFrameRate" } : {}),
             hrv_rmssd: null,
             respiration_rate: null,
             respiration_confidence: null,

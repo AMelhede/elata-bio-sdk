@@ -16,7 +16,7 @@
  * Self-contained on purpose: it imports only PulseDisplay's constants, so a replay tool can read the table from a
  * packed build without running a session.
  */
-import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNCALIBRATED_LEVEL_CUTS } from "./pulseDisplay.js";
+import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNTESTED_LEVEL_CUTS } from "./pulseDisplay.js";
 /** The operating system from the user agent and touch points (an iPad asking for the desktop site reads as a Mac with touch). */
 export function deviceClass(userAgent, maxTouchPoints) {
     const ua = userAgent ?? "";
@@ -208,25 +208,48 @@ export function displaySmoothByDefault(kind) {
     return (DISPLAY_BY_KIND[kind] ?? DISPLAY_TODAY).smoothS > 0;
 }
 /**
- * The reading's level cuts per device kind (pulseReading.ts calibrateLevels), calibrated on received references: each with
- * the references it rests on (n). A kind not listed takes UNCALIBRATED_LEVEL_CUTS. High is null where no tier held 90 of 100
- * within 5 bpm on enough references of that kind; a kind under five references has no high at all.
+ * The reading's level per device kind (SPEC-READING-2 section 2), fit on received references by the meter band (LEVEL_RIGHT):
+ * each kind's cuts with its references and the dates of the files behind them. A kind with fewer than 5 proven references of
+ * its own is untested (UNTESTED_LEVEL_CUTS: no high). Every kind the table knows is listed; an unknown kind gets the untested cuts.
  */
-export const LEVEL_CUTS_BY_KIND = Object.freeze({});
-/** A kind's level cuts: calibrated (LEVEL_CUTS_BY_KIND) or UNCALIBRATED_LEVEL_CUTS. */
+const UNTESTED_FIT = Object.freeze({ ...UNTESTED_LEVEL_CUTS, untested: true, proven: { n: 0, right: 0 }, window: { n: 0, right: 0 }, files: "none" });
+export const LEVELS_BY_KIND = Object.freeze({
+    "windows-chromium": UNTESTED_FIT,
+    "windows-firefox": UNTESTED_FIT,
+    "android-chromium": UNTESTED_FIT,
+    "android-firefox": UNTESTED_FIT,
+    "iphone-webkit": UNTESTED_FIT,
+    "ipad-webkit": UNTESTED_FIT,
+    "mac-chromium": UNTESTED_FIT,
+    "mac-safari": UNTESTED_FIT,
+    "mac-firefox": UNTESTED_FIT,
+    other: UNTESTED_FIT,
+});
+/** The cuts alone per kind (the name before level v2). */
+export const LEVEL_CUTS_BY_KIND = LEVELS_BY_KIND;
+/** A kind's level cuts: its fit (LEVELS_BY_KIND), or UNTESTED_LEVEL_CUTS for a kind the table does not know. */
 export function kindLevelCuts(kind) {
-    const c = LEVEL_CUTS_BY_KIND[kind];
-    return c ? { high: c.high, medium: c.medium } : { ...UNCALIBRATED_LEVEL_CUTS };
+    const c = LEVELS_BY_KIND[kind];
+    return c ? { high: c.high, medium: c.medium } : { ...UNTESTED_LEVEL_CUTS };
 }
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export function kindDisplayOptions(kind = resolveDeviceKind()) {
     const k = typeof kind === "string" ? kind : kind.kind;
-    return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY), ...(LEVEL_CUTS_BY_KIND[k] ? { levelCuts: kindLevelCuts(k) } : {}) };
+    return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY) };
+}
+/**
+ * The display for an app that shows the reading (Metrics.reading with its tier): kindDisplayOptions plus the kind's level
+ * cuts (LEVELS_BY_KIND, or UNTESTED_LEVEL_CUTS for a kind the table does not know): `new PulseDisplay(kindReadingDisplayOptions())`.
+ * The cuts stay out of kindDisplayOptions, which is the page's display row for row (the parity fixture).
+ */
+export function kindReadingDisplayOptions(kind = resolveDeviceKind()) {
+    const k = typeof kind === "string" ? kind : kind.kind;
+    return { ...kindDisplayOptions(k), levelCuts: kindLevelCuts(k) };
 }
 /** The kind of this browser (or of the device described), its rules and its display. */
 export function kindDefaults(input = {}) {
     const d = "kind" in input && "deviceClass" in input ? input : resolveDeviceKind(input);
-    return { ...d, rules: kindPulseCheckRules(d), display: kindDisplayOptions(d.kind) };
+    return { ...d, rules: kindPulseCheckRules(d), display: kindDisplayOptions(d.kind), levelCuts: kindLevelCuts(d.kind) };
 }
 /**
  * Received sessions per device kind that ran each switch at the setting the function returns true for, from every
