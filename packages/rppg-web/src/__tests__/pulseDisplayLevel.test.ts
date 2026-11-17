@@ -86,10 +86,10 @@ describe("8. the state machine's forced rules", () => {
 		d.push(31 * S, 70, 1, 70);
 		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false, atMs: 31 * S, source: null });
 	});
-	it("no estimate at all (SPEC-R7 D2): the population rate at 30 s of face time, source population; no face: no forcing, the timer runs on", () => {
+	it("no estimate at all: still measuring after 30 s (never a generic number, owner 2026-11-17 20:25); no face: no forcing, the timer runs on", () => {
 		const d = new PulseDisplay();
 		for (let t = 0; t <= 40 * S; t += 1000) d.push(t, null, null, null);
-		expect(d.view(40 * S)).toMatchObject({ kind: "live", bpm: 70, forced: true, level: "low", source: "population", atMs: 40 * S });
+		expect(d.view(40 * S)).toEqual({ kind: "measuring", state: "measuring" });
 		const e = new PulseDisplay();
 		for (let t = 0; t <= 35 * S; t += 1000) d.push(t, null, null, 80);
 		for (let t = 0; t <= 35 * S; t += 1000) e.push(t, null, null, 80);

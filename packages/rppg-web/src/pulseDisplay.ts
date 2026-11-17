@@ -153,14 +153,6 @@ export const READING_FORCE_ON_WALL = false;
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
  */
 export const READING_FORCE_ANY_BEST = true;
-/**
- * The last link of the forced number (SPEC-R7 link 5, PulseDisplay at the due moment): the rate shown to a first-time person
- * (no own prior, no stored last reading) when no usable frame gave any estimate in 30 s of face time. Source "prior", level
- * low. OPEN FOR THE OWNER (SPEC-R7 section 5, not answered on 2026-11-17): this is one named constant that can be removed;
- * set it to null and that one case keeps "Measuring". 70 until measured: the recommendation is the median of all placed
- * received references (evsave tools/refs.mjs), written here with its file dates once computed.
- */
-export const READING_POPULATION_PRIOR_BPM: number | null = 70;
 export const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
@@ -183,9 +175,10 @@ export function formatAge(ageMs: number): string {
 
 /**
  * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
- * this display showed, or the stored last reading), "population" (link 5: READING_POPULATION_PRIOR_BPM), null when unknown.
+ * this display showed, or the stored last reading), null when unknown. No generic number exists (owner 2026-11-17 20:25: the
+ * population rate was deleted, never a constant).
  */
-export type DisplaySource = ReadingSource | "last" | "population" | null;
+export type DisplaySource = ReadingSource | "last" | null;
 
 /**
  * With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast).
@@ -529,9 +522,10 @@ export class PulseDisplay {
 				? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
 				: this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
 		if (due) {
-			// SPEC-R7: a due number always shows, the first link that exists: the best estimate (the session's chain, links 1 to 3;
-			// READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last reading (link
-			// 4), else READING_POPULATION_PRIOR_BPM (link 5). Only no face in view withholds.
+			// SPEC-R7 (owner 2026-11-17 20:25): a due number is the most accurate one the signal gives, the first link that exists:
+			// the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
+			// sample; READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last
+			// reading. Never a generic number: with none of them (no estimate ever reached the display) it stays "Measuring".
 			const pick =
 				b != null && (fresh || READING_FORCE_ANY_BEST)
 					? { bpm: b.bpm, at: fresh ? b.atMs : nowMs, source: b.source }
@@ -539,9 +533,7 @@ export class PulseDisplay {
 						? { bpm: this.lastShownBpm, at: nowMs, source: "last" as const }
 						: this.last != null
 							? { bpm: this.last.bpm, at: nowMs, source: "last" as const }
-							: READING_POPULATION_PRIOR_BPM != null
-								? { bpm: READING_POPULATION_PRIOR_BPM, at: nowMs, source: "population" as const }
-								: null;
+							: null;
 			if (pick) {
 				this.restart();
 				this.shown = { atMs: pick.at, bpm: Math.round(pick.bpm) };

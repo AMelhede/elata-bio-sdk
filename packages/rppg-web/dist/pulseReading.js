@@ -12,8 +12,8 @@
  */
 import { OWN_PULSE_MIN_SNR_DB, OWN_PULSE_WINDOW_S } from "./pulseCheckCore.js";
 import { FOLLOW_MIN_SNR_DB, shownPulseBpm } from "./pulseCheck.js";
-import { READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
-export { READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
+import { READING_HELD_LOW_MS, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
+export { READING_HELD_LOW_MS, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
 /** The first reading once the growing window spans this long (the spectrum has a peak after about 8 s). */
 export const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */

@@ -22,7 +22,7 @@
 import { FACE_PATCH_COUNT } from "./facePatches.js";
 import { SKIN_FALLBACK_SHARE } from "./frameSource.js";
 import { headKeepsTime, headKeepsTimeAll, headMoving } from "./headMotion.js";
-import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker.js";
+import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_PRIOR_SD_BPM, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker.js";
 import { SLOW_SWITCH_RULES } from "./slowSwitch.js";
 import { READING_FIRST_S, readingOf, READING_PEAK_FALLBACK } from "./pulseReading.js";
 import { averageRgbInROINonSkinCounted } from "./frameSource.js";
@@ -1351,8 +1351,10 @@ export class PulseCheck {
      * The reading the session reports (SPEC-R7 chain, links 1 to 3; the first that exists): 1, the latest evaluation's, or with
      * no line the engine's own rate (tier 0) once a face has been in view READING_FALLBACK_S, or the window's strongest peak from
      * READING_FIRST_S of frames; 2, the argmax of whatever spectrum exists (strongestPeakBpm from READING_ARGMAX_MIN_FRAMES frames
-     * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior").
-     * All of 2 and 3 are tier 0. Null only before any frame reached the check, or with none of them.
+     * over READING_ARGMAX_MIN_SPAN_S, source "argmax"); 3, the person's own rate (personalRate, readPersonalPrior, source "prior"),
+     * only with no usable samples at all (owner 2026-11-17 20:25: never a generic number). With rule tracker on and a personal
+     * rate (the kinds where the personal prior is on), the peak and the argmax are weighted by that prior. All of 2 and 3 are
+     * tier 0. Null only before any frame reached the check, or with none of them.
      */
     readingWith(engineBpm) {
         const r = this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
@@ -1360,10 +1362,11 @@ export class PulseCheck {
             return r;
         // READING_PEAK_FALLBACK: with no line and no engine rate (a low frame rate, a noisy camera), the window's strongest
         // in-band peak, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
-        const peak = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_FIRST_S);
+        const prior = this.rules.tracker && this.personalRate != null ? { bpm: this.personalRate, sd: this.personalSpread ?? TRACKER_PRIOR_SD_BPM } : null;
+        const peak = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_FIRST_S, prior);
         if (peak != null)
             return { bpm: peak, tier: 0, source: "peak", flags: [] };
-        const arg = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_ARGMAX_MIN_SPAN_S);
+        const arg = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_ARGMAX_MIN_SPAN_S, prior);
         if (arg != null)
             return { bpm: arg, tier: 0, source: "argmax", flags: [] };
         return this.personalRate != null ? { bpm: this.personalRate, tier: 0, source: "prior", flags: [] } : null;

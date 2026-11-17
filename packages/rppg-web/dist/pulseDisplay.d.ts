@@ -137,14 +137,6 @@ export declare const READING_FORCE_ON_WALL = false;
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
  */
 export declare const READING_FORCE_ANY_BEST = true;
-/**
- * The last link of the forced number (SPEC-R7 link 5, PulseDisplay at the due moment): the rate shown to a first-time person
- * (no own prior, no stored last reading) when no usable frame gave any estimate in 30 s of face time. Source "prior", level
- * low. OPEN FOR THE OWNER (SPEC-R7 section 5, not answered on 2026-11-17): this is one named constant that can be removed;
- * set it to null and that one case keeps "Measuring". 70 until measured: the recommendation is the median of all placed
- * received references (evsave tools/refs.mjs), written here with its file dates once computed.
- */
-export declare const READING_POPULATION_PRIOR_BPM: number | null;
 export declare const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
@@ -153,9 +145,10 @@ export declare const READING_LOW_STEADY_BPM = 3;
 export declare function formatAge(ageMs: number): string;
 /**
  * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
- * this display showed, or the stored last reading), "population" (link 5: READING_POPULATION_PRIOR_BPM), null when unknown.
+ * this display showed, or the stored last reading), null when unknown. No generic number exists (owner 2026-11-17 20:25: the
+ * population rate was deleted, never a constant).
  */
-export type DisplaySource = ReadingSource | "last" | "population" | null;
+export type DisplaySource = ReadingSource | "last" | null;
 /**
  * With tiered pushes, `tier` and `level` say how far the number on screen can be trusted (null for a reading from setLast).
  * With the state machine, `atMs` is when the number on screen was set (a new number changes it) and `source` where it came from.

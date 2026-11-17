@@ -456,7 +456,6 @@ export {
 	type LevelBand,
 	type ReadingClass,
 	readingClass,
-	READING_POPULATION_PRIOR_BPM,
 	LEVEL_DROP_P,
 	LEVEL_HIGH_WITHIN,
 	LEVEL_MEDIUM_WITHIN,

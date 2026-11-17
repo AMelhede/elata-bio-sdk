@@ -1,7 +1,7 @@
 import type { OwnPulseVetoed } from "./pulseCheckCore.js";
 import { type PulseCheckState } from "./pulseCheck.js";
-import { type LevelCuts, READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
-export { type LevelCuts, READING_HELD_LOW_MS, READING_POPULATION_PRIOR_BPM, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
+import { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay.js";
+export { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
 /** The first reading once the growing window spans this long (the spectrum has a peak after about 8 s). */
 export declare const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */

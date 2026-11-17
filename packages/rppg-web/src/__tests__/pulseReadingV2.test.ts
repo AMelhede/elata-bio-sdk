@@ -1,7 +1,6 @@
 import { PulseCheck } from "../pulseCheck";
 import { RppgSession } from "../rppgSession";
 import { READING_ARGMAX_MIN_SPAN_S } from "../pulseCheckCore";
-import { READING_POPULATION_PRIOR_BPM } from "../pulseDisplay";
 import { OWN_PULSE_WINDOW_S, strongestPeakBpm } from "../pulseCheckCore";
 import { READING_FIRST_S } from "../pulseReading";
 import { estimateOwnPulse, readingCapHz, READING_MIN_CAP_BPM } from "../pulseCheckCore";
@@ -410,7 +409,9 @@ describe("low frame rate and a moving head (Xiaomi 68b3428f, 2026-11-17)", () =>
 			const c = { r: 150 + 0.2 * p, g: 110 + 0.5 * p, b: 90 + 0.1 * p };
 			check.push(t, [c, c, c]);
 			const st = check.getState();
-			out.push({ t, fill: st.windowFill ?? 0, collecting: st.collecting ?? true, reading: check.readingWith(null)?.bpm ?? null });
+			// The window's line and the peak (the argmax of SPEC-R7 link 2 reads from 3 frames and is not the line this test times).
+			const rd = check.readingWith(null);
+			out.push({ t, fill: st.windowFill ?? 0, collecting: st.collecting ?? true, reading: rd && rd.source !== "argmax" ? rd.bpm : null });
 		}
 		return out;
 	};
@@ -491,7 +492,7 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 		const live = after.filter((x) => shown(x.v) && (x.v.agoS ?? 0) <= 60).length;
 		return { firstS: first ? first.t / 1000 : null, blankAfter: after.filter((x) => !shown(x.v)).length, longestNoNewS: longest / 1000, liveShare: after.length ? live / after.length : 0, ages: after.filter((x) => x.v.showAge).length };
 	};
-	it("the peak (strongestPeakBpm): a 60 bpm pulse at 3 fps and 72 at 5 fps and 16 fps read within 4; null under 3 frames or a 1.5 s span (SPEC-R7 D5)", () => {
+	it("the peak (strongestPeakBpm): a 60 bpm pulse at 3 fps and 72 at 5 fps and 16 fps read within 4; null under 3 frames (SPEC-R7 D5, owner 20:25: no shortest span)", () => {
 		const rows = (fps: number, bpm: number, seconds = 16) => {
 			const out: number[][] = [];
 			for (let k = 0; k <= seconds * fps; k++) {
@@ -505,9 +506,9 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 		expect(Math.abs((pk(3, 60) ?? 0) - 60)).toBeLessThanOrEqual(4);
 		expect(Math.abs((pk(5, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
 		expect(Math.abs((pk(16, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
-		expect(pk(3, 60, 1)).toBeNull();
-		expect(pk(16, 72, 1)).toBeNull();
-		expect(pk(3, 60, 2)).not.toBeNull();
+		expect(pk(3, 60, 0.5)).toBeNull(); // 2 frames: a detrended pair has no power
+		expect(pk(16, 72, 0.1)).toBeNull();
+		expect(pk(3, 60, 1)).not.toBeNull(); // owner 2026-11-17 20:25: frames exist, a spectrum exists
 	});
 	for (const [fps, noise, label] of [
 		[30, 0.05, "30 fps clean"],
@@ -602,8 +603,7 @@ describe("SPEC-R7: a number always comes", () => {
 			if (fps >= 4) for (const n of b.news) expect(Math.abs(n.bpm - 72)).toBeLessThanOrEqual(2);
 		});
 	}
-	it("2. zero valid spectra, no prior, no last: READING_POPULATION_PRIOR_BPM at 30.0 s and a new number again by 90.0 s; setLast(64): 64; own prior 58: 58", () => {
-		expect(READING_POPULATION_PRIOR_BPM).toBe(70);
+	it("2. zero valid spectra (owner 2026-11-17 20:25: never a generic number): no prior and no last stays Measuring; setLast(64): 64 at 30.0 s and a new number again by 90.0 s; own prior 58 (zero usable samples): 58", () => {
 		const drive = (d: PulseDisplay, best: number | null = null, source: "prior" | null = null) => {
 			const rows: Row[] = [];
 			for (let t = 0; t <= 95_000; t += READ_MS) {
@@ -612,20 +612,55 @@ describe("SPEC-R7: a number always comes", () => {
 			}
 			return bars(rows);
 		};
-		const pop = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }));
-		expect(pop.news.slice(0, 2).map((n) => [n.t, n.bpm, n.source])).toEqual([[30_000, 70, "population"], [90_000, 70, "last"]]);
+		const none = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }));
+		expect(none.firstFaceS).toBeNull();
+		expect(none.news).toEqual([]);
 		const dl = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		dl.setLast({ bpm: 64, atMs: -3_600_000 });
 		const last = drive(dl);
 		expect(last.firstFaceS).toBe(0); // the stored reading shows with its age while measuring
-		expect(last.news[0]).toMatchObject({ t: 30_000, bpm: 64, source: "last" });
-		// Link 3 through the check: one frame (no spectrum), the person's own rate 58 is the reading, source prior.
+		expect(last.news.slice(0, 2).map((n) => [n.t, n.bpm, n.source])).toEqual([[30_000, 64, "last"], [90_000, 64, "last"]]);
+		// Link 3 through the check: one frame (no usable spectrum), the person's own rate 58 is the reading, source prior.
 		const check = new PulseCheck({ personalRate: 58 });
 		check.push(0, [{ r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }]);
 		const r = check.readingWith(null);
 		expect(r).toMatchObject({ bpm: 58, tier: 0, source: "prior" });
 		const own = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }), r!.bpm, "prior");
 		expect(own.news[0]).toMatchObject({ t: 30_000, bpm: 58, source: "prior" });
+	});
+	it("2c. 1.5 fps, a 72 bpm pulse plus noise: the 30 s force shows the spectrum's estimate (peak or argmax at that read), not a constant", () => {
+		let seed = 5;
+		const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+		const check = new PulseCheck({ personalRate: 58 });
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		let k = 0, forced: { v: V; r: ReturnType<PulseCheck["readingWith"]> } | null = null;
+		for (let t = 0; t <= 31_000 && !forced; t += READ_MS) {
+			for (; (k * 1000) / 1.5 <= t; k++) {
+				const ft = (k * 1000) / 1.5;
+				const p = 0.25 * Math.sin(2 * Math.PI * 1.2 * (ft / 1000));
+				const c = () => ({ r: 150 + 0.4 * p + 0.1 * rnd(), g: 110 + p + 0.1 * rnd(), b: 90 + 0.2 * p + 0.1 * rnd() });
+				check.push(ft, [c(), c(), c()]);
+			}
+			const r = check.readingWith(null);
+			d.push(t, r ? r.bpm : null, r ? r.tier : null, r ? r.bpm : null, r ? r.source : null);
+			const v = d.view(t, true) as V;
+			if (v.forced) forced = { v, r };
+		}
+		expect(forced).not.toBeNull();
+		expect(["peak", "argmax"]).toContain(forced!.v.source);
+		expect(forced!.v.bpm).toBe(Math.round(forced!.r!.bpm));
+		expect(forced!.v.bpm).not.toBe(58);
+	});
+	it("2d. the personal prior weights the spectrum (kinds with the prior on): of two equal peaks at 60 and 90 bpm the one near the prior wins", () => {
+		const rows: number[][] = [];
+		for (let k = 0; k <= 16 * 30; k++) {
+			const t = (k * 1000) / 30;
+			const p = 0.5 * Math.sin(2 * Math.PI * 1.0 * (t / 1000)) + 0.5 * Math.sin(2 * Math.PI * 1.5 * (t / 1000));
+			rows.push([t, 150, 110 + p, 90, 150, 110 + p, 90, 150, 110 + p, 90]);
+		}
+		const at = rows[rows.length - 1][0];
+		expect(Math.abs((strongestPeakBpm(rows as never, at, 16, 0, { bpm: 88, sd: 12 }) ?? 0) - 90)).toBeLessThanOrEqual(2);
+		expect(Math.abs((strongestPeakBpm(rows as never, at, 16, 0, { bpm: 62, sd: 12 }) ?? 0) - 60)).toBeLessThanOrEqual(2);
 	});
 	it("2b. a prior never replaces a spectral best newer than READING_FORCE_GAP_MS", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });

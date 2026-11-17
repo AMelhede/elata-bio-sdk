@@ -104,9 +104,13 @@ export interface OwnPulseEstimate {
     /** With capByRate under 6 fps: the highest rate the window's samples resolve (bpm); the band was cut there. */
     capBpm?: number;
 }
-/** The argmax link of the reading (SPEC-R7 link 2): the fewest frames, and the shortest span (s), any spectrum is read from. */
+/**
+ * The argmax link of the reading (SPEC-R7 link 2; owner 2026-11-17 20:25: whenever a face is in view and frames exist there is a
+ * spectrum, and its best estimate is shown): the fewest frames a detrended spectrum has power from (3; 2 detrend to zero), and
+ * no shortest span.
+ */
 export declare const READING_ARGMAX_MIN_FRAMES = 3;
-export declare const READING_ARGMAX_MIN_SPAN_S = 1.5;
+export declare const READING_ARGMAX_MIN_SPAN_S = 0;
 /**
  * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
  * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
@@ -571,7 +575,12 @@ quickerProof?: boolean): {
  * frames' own times (no resampling, so any frame rate and uneven frames work) from 0.7 Hz up to 3 Hz or 0.95 of what the
  * frames resolve, whichever is lower, the frame rate taken from the MEDIAN frame interval (SPEC-R7 C3: frames in runs with
  * holes resolve what their spacing resolves; the mean rate understated it). Null under READING_ARGMAX_MIN_FRAMES frames or a
- * span under `minSpanS` (READING_ARGMAX_MIN_SPAN_S by default). Always level low.
+ * span under `minSpanS` (READING_ARGMAX_MIN_SPAN_S by default). `prior` (the person's own rate and spread, where the kind has the
+ * personal prior on): each bin's power is weighted by a Gaussian of that rate, so the estimate leans to the person's own rate
+ * among the peaks the frames allow. Always level low.
  */
-export declare function strongestPeakBpm(samples: readonly RawRoiSample[], atMs: number, windowS?: number, minSpanS?: number): number | null;
+export declare function strongestPeakBpm(samples: readonly RawRoiSample[], atMs: number, windowS?: number, minSpanS?: number, prior?: {
+    bpm: number;
+    sd: number;
+} | null): number | null;
 //# sourceMappingURL=pulseCheckCore.d.ts.map

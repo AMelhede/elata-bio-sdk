@@ -15,9 +15,13 @@ export const REGIONS = [
     "leftCheek",
     "rightCheek",
 ];
-/** The argmax link of the reading (SPEC-R7 link 2): the fewest frames, and the shortest span (s), any spectrum is read from. */
+/**
+ * The argmax link of the reading (SPEC-R7 link 2; owner 2026-11-17 20:25: whenever a face is in view and frames exist there is a
+ * spectrum, and its best estimate is shown): the fewest frames a detrended spectrum has power from (3; 2 detrend to zero), and
+ * no shortest span.
+ */
 export const READING_ARGMAX_MIN_FRAMES = 3;
-export const READING_ARGMAX_MIN_SPAN_S = 1.5;
+export const READING_ARGMAX_MIN_SPAN_S = 0;
 /**
  * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
  * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
@@ -1202,9 +1206,11 @@ quickerProof = false) {
  * frames' own times (no resampling, so any frame rate and uneven frames work) from 0.7 Hz up to 3 Hz or 0.95 of what the
  * frames resolve, whichever is lower, the frame rate taken from the MEDIAN frame interval (SPEC-R7 C3: frames in runs with
  * holes resolve what their spacing resolves; the mean rate understated it). Null under READING_ARGMAX_MIN_FRAMES frames or a
- * span under `minSpanS` (READING_ARGMAX_MIN_SPAN_S by default). Always level low.
+ * span under `minSpanS` (READING_ARGMAX_MIN_SPAN_S by default). `prior` (the person's own rate and spread, where the kind has the
+ * personal prior on): each bin's power is weighted by a Gaussian of that rate, so the estimate leans to the person's own rate
+ * among the peaks the frames allow. Always level low.
  */
-export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, minSpanS = READING_ARGMAX_MIN_SPAN_S) {
+export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, minSpanS = READING_ARGMAX_MIN_SPAN_S, prior = null) {
     const from = atMs - windowS * 1000;
     const win = samples.filter((s) => s[0] >= from && s[0] <= atMs);
     if (win.length < READING_ARGMAX_MIN_FRAMES)
@@ -1247,7 +1253,7 @@ export function strongestPeakBpm(samples, atMs, windowS = OWN_PULSE_WINDOW_S, mi
             re += x[i] * Math.cos(w);
             im -= x[i] * Math.sin(w);
         }
-        const p = re * re + im * im;
+        const p = (re * re + im * im) * (prior ? Math.exp(-0.5 * ((hz * 60 - prior.bpm) / prior.sd) ** 2) : 1);
         if (p > best) {
             best = p;
             bestHz = hz;
