@@ -10,12 +10,12 @@
  *
  * `bpm` keeps its meaning: Metrics.bpm and shownPulseBpm are unchanged; the reading is a separate field.
  */
-import { OWN_PULSE_MIN_SNR_DB, OWN_PULSE_WINDOW_S } from "./pulseCheckCore";
+import { OWN_PULSE_MIN_SNR_DB, OWN_PULSE_WINDOW_S, READING_MIN_CAP_BPM } from "./pulseCheckCore";
 import type { OwnPulseVetoed } from "./pulseCheckCore";
 import { FOLLOW_MIN_SNR_DB, type PulseCheckState, shownPulseBpm } from "./pulseCheck";
-import { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, levelOf } from "./pulseDisplay";
+import { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf } from "./pulseDisplay";
 
-export { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, levelOf };
+export { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, levelOf };
 
 /** The first reading once the growing window spans this long (the spectrum has a peak after about 8 s). */
 export const READING_FIRST_S = 8;
@@ -33,7 +33,9 @@ export type ReadingFlag =
 	| "waitingForBlink"
 	| "windowHeadTimed"
 	| "steadyLightBlocked"
-	| "vetoed";
+	| "vetoed"
+	/** The line was read under 6 fps with the band capped at what the frames resolve (`maxBpm`): a faster heart reads folded. */
+	| "lowFps";
 
 /** 5 proven, still, no flag; 4 proven with a flag or a moving head; 3 a full window that agrees; 2 a full window; 1 any other window line; 0 the engine. */
 export type ReadingTier = 0 | 1 | 2 | 3 | 4 | 5;
@@ -43,10 +45,12 @@ export type PulseReading = {
 	tier: ReadingTier;
 	source: "check" | "window" | "engine";
 	flags: ReadingFlag[];
+	/** Under 6 fps: the highest rate the frames resolve (bpm); a faster heart reads as 60 f minus its rate (disclosed, level low). */
+	maxBpm?: number;
 };
 
 /** The window the reading reads before a number is proven: its line (rate, fine rate, SNR), null when it has none. */
-export type ReadingWindowLine = { bpm: number; bpmFine: number | null; snrDb: number } | null;
+export type ReadingWindowLine = { bpm: number; bpmFine: number | null; snrDb: number; capBpm?: number } | null;
 
 /** The check's state fields the reading reads (all optional: a state from before them reads as no window). */
 export type ReadingState = Pick<PulseCheckState, "verdict" | "bpm" | "buildingBpm" | "followBpm" | "startGated" | "wallMatch" | "roomMatch" | "screenLight" | "headMatch" | "heldFrames" | "waitingForBlink"> & {
@@ -75,6 +79,7 @@ export function readingFlags(state: ReadingState): ReadingFlag[] {
 	const s = state as Record<string, unknown>;
 	const f = FLAG_FIELDS.filter((k) => s[k] === true);
 	if (state.vetoed != null) f.push("vetoed");
+	if (state.windowLine?.capBpm != null) f.push("lowFps");
 	return f;
 }
 
@@ -85,7 +90,7 @@ export function readingFlags(state: ReadingState): ReadingFlag[] {
  */
 export function readingOf(
 	state: ReadingState,
-	opts: { headMoving?: boolean; engineBpm?: number | null; faceInViewS?: number | null } = {},
+	opts: { headMoving?: boolean; engineBpm?: number | null; faceInViewS?: number | null; capBpm?: number | null } = {},
 ): PulseReading | null {
 	const flags = readingFlags(state);
 	const proven = shownPulseBpm(state);
@@ -100,39 +105,78 @@ export function readingOf(
 				: full && !flags.length && line.snrDb >= FOLLOW_MIN_SNR_DB
 					? 2
 					: 1;
-		return { bpm: line.bpmFine ?? line.bpm, tier, source: "window", flags };
+		return { bpm: line.bpmFine ?? line.bpm, tier, source: "window", flags, ...(line.capBpm != null ? { maxBpm: line.capBpm } : {}) };
 	}
 	if (state.vetoed != null && Number.isFinite(state.vetoed.bpm))
 		return { bpm: state.vetoed.bpm, tier: 1, source: "window", flags };
 	const e = opts.engineBpm;
+	const cap = opts.capBpm ?? null;
+	// Under 6 fps the engine's rate counts only under the frames' cap; under READING_MIN_CAP_BPM (about 1.7 fps) nothing is
+	// measurable, and READING_UNDER_FLOOR says what the screen does (a product call; "measuring" by default).
+	if (cap != null && cap < READING_MIN_CAP_BPM && READING_UNDER_FLOOR === "measuring") return null;
+	if (cap != null && cap >= READING_MIN_CAP_BPM && e != null && e > cap) return null;
 	if (e != null && Number.isFinite(e) && e > 0 && (opts.faceInViewS ?? 0) >= READING_FALLBACK_S)
-		return { bpm: e, tier: 0, source: "engine", flags };
+		return { bpm: e, tier: 0, source: "engine", flags, ...(cap != null ? { maxBpm: cap } : {}) };
 	return null;
 }
 
-/** The share of references within 5 bpm a level needs on a kind. */
+/**
+ * Under READING_MIN_CAP_BPM (frames under about 1.7 fps) no heart rate can be measured. "measuring" (the default): the screen
+ * keeps "Measuring" (view reason lowFrameRate) with the stored last reading and its age. "engineLow": the engine's rate shows at
+ * the lowest level, a number with no information in it. One constant, a product call.
+ */
+export const READING_UNDER_FLOOR: "measuring" | "engineLow" = "measuring";
+
+/** The reason a reading is withheld with a face in view: the frames run under READING_MIN_CAP_BPM's rate (and the floor keeps "Measuring"). */
+export function readingWithheldWhy(capBpm: number | null | undefined): "lowFrameRate" | null {
+	return capBpm != null && capBpm < READING_MIN_CAP_BPM && READING_UNDER_FLOOR === "measuring" ? "lowFrameRate" : null;
+}
+
+/**
+ * What "right" means for a level (a product call, one constant): "meter" is the heart-rate meter
+ * standard, within 5 bpm or 10% of the rate, whichever is greater (ANSI/AAMI EC13, now IEC 60601-2-27); "within5" is a flat
+ * 5 bpm. The public table prints both. Under "within5" no kind earns high on the received references of 2026-11-17.
+ */
+export const LEVEL_RIGHT: LevelBand = "meter";
+export type LevelBand = "meter" | "within5";
+/** The share of right readings high needs on a kind's proven class. */
 export const LEVEL_HIGH_WITHIN = 0.9;
-/** Medium: a default pending the product's own word (one named constant). */
+/** The share medium needs (the proven class falls to low under it with LEVEL_MIN_ROWS rows; the window class needs it for medium). */
 export const LEVEL_MEDIUM_WITHIN = 0.7;
-/** References a cut needs at or above it before it is set from a kind's own rows. */
+/** A kind's own rows decide alone from this many references of a class. */
 export const LEVEL_MIN_ROWS = 20;
-/** A kind with fewer references than this gets no high and is printed as untested. */
+/** Under this many references of its own a kind is untested: no high, never on pooled rows alone. */
 export const LEVEL_MIN_REFS = 5;
-/** Within this many bpm of the reference counts as right. */
+/** Within this many bpm of the reference counts as right (the floor of both bands). */
 export const LEVEL_WITHIN_BPM = 5;
-/** A kind's own rows drop a pooled high when P(X <= within | n, 0.9) is under this. */
+/** Between LEVEL_MIN_REFS and LEVEL_MIN_ROWS a pooled level holds unless the kind's own rows give P(X <= k | n, p) under this. */
 export const LEVEL_DROP_P = 0.05;
 
-/** One received reference against the number on screen at that second: its tier (-1: held past READING_HELD_LOW_MS) and error. */
-export type LevelRow = { kind: string; person?: string; tier: number; errBpm: number };
+/** A reading right against a reference under a band: "meter" |err| <= max(5, 0.1 ref); "within5" |err| <= 5. */
+export function isRight(errBpm: number, refBpm: number, band: LevelBand = LEVEL_RIGHT): boolean {
+	const e = Math.abs(errBpm);
+	return band === "within5" ? e <= LEVEL_WITHIN_BPM : e <= Math.max(LEVEL_WITHIN_BPM, 0.1 * refBpm);
+}
+
+/** The evidence class of a tier: proven (4, 5: the check's own number), window (1 to 3), forced (0 or a forced number), held (-1). */
+export type ReadingClass = "proven" | "window" | "forced" | "held";
+export function readingClass(tier: number): ReadingClass {
+	return tier >= 4 ? "proven" : tier >= 1 ? "window" : tier === 0 ? "forced" : "held";
+}
+
+/** One received reference against the number on screen at that second: its tier (-1: held past READING_HELD_LOW_MS), error and the reference. */
+export type LevelRow = { kind: string; person?: string; tier: number; errBpm: number; refBpm: number };
+
+/** A class's tally on a kind: references, right ones, and the level it earned. */
+export type ClassFit = { n: number; right: number; level: ReadingLevel | "untested"; from: "own" | "pooled" | "none" };
 
 export type KindLevelCuts = LevelCuts & {
-	/** References on the kind. */
+	/** References on the kind (all classes). */
 	n: number;
-	/** Fewer than LEVEL_MIN_REFS: high off, medium at most. */
+	/** Fewer than LEVEL_MIN_REFS proven references of its own: high off, medium at most. */
 	untested: boolean;
-	/** Where each cut came from. */
-	from: { high: "own" | "pooled" | "dropped" | "none"; medium: "own" | "pooled" | "none" };
+	proven: ClassFit;
+	window: ClassFit;
 };
 
 /** P(X <= k) for X ~ Binomial(n, p). */
@@ -146,77 +190,49 @@ export function binomCdf(k: number, n: number, p: number): number {
 	return t;
 }
 
-const within = (r: LevelRow) => Math.abs(r.errBpm) <= LEVEL_WITHIN_BPM;
-
-/** The cuts one set of rows gives on its own: high and medium by the rules of calibrateLevels, null where none holds. */
-function ownCuts(rows: readonly LevelRow[]): LevelCuts {
-	const tiers = [...new Set(rows.map((r) => r.tier).filter((t) => t >= 0))].sort((a, b) => a - b);
-	const at = (t: number) => {
-		const xs = rows.filter((r) => r.tier >= t);
-		return { n: xs.length, share: xs.length ? xs.filter(within).length / xs.length : 0 };
-	};
-	let high: number | null = null;
-	for (const t of tiers) {
-		const a = at(t);
-		if (a.n < LEVEL_MIN_ROWS || a.share < LEVEL_HIGH_WITHIN) continue;
-		if (tiers.filter((u) => u > t).every((u) => at(u).n < LEVEL_MIN_ROWS || at(u).share >= LEVEL_HIGH_WITHIN)) {
-			high = t;
-			break;
-		}
-	}
-	let medium: number | null = null;
-	for (const t of tiers) {
-		if (high != null && t >= high) break;
-		const a = at(t);
-		if (a.n >= LEVEL_MIN_ROWS && a.share >= LEVEL_MEDIUM_WITHIN) {
-			medium = t;
-			break;
-		}
-	}
-	return { high, medium };
-}
-
 /**
- * The level cuts per device kind from received references (pure). high: the lowest tier t whose rows at t or above number
- * LEVEL_MIN_ROWS or more and are LEVEL_HIGH_WITHIN within 5 bpm, every higher tier with that many rows holding too.
- * medium: the lowest t below high with LEVEL_MIN_ROWS rows at or above it and LEVEL_MEDIUM_WITHIN within. A cut with too
- * few of the kind's own rows takes the pooled cut (all kinds), and a pooled high is dropped when the kind's own rows at it
- * give a binomial P(X <= within | n, 0.9) under LEVEL_DROP_P. A kind under LEVEL_MIN_REFS gets no high and is untested.
+ * Level v2 (SPEC-READING-2 section 2): two evidence classes, each judged on its own rows per kind; the 6-tier order and its
+ * cumulative cuts are deleted. A class earns share p on a kind when its own rows number LEVEL_MIN_ROWS or more at p or more;
+ * or LEVEL_MIN_REFS to LEVEL_MIN_ROWS - 1 of them, the pooled class (all kinds, LEVEL_MIN_ROWS or more) is at p or more, and
+ * binomCdf(k, n, p) >= LEVEL_DROP_P; never under LEVEL_MIN_REFS. Proven: high if it earns LEVEL_HIGH_WITHIN; else low with
+ * LEVEL_MIN_ROWS own rows under LEVEL_MEDIUM_WITHIN; else medium (untested under LEVEL_MIN_REFS). Window: medium if it earns
+ * LEVEL_MEDIUM_WITHIN, else low. Forced and held: low. The cuts: high 4 or null; medium 1 (the window is medium), 4 (proven
+ * medium or high) or null (proven low).
  */
-export function calibrateLevels(rows: readonly LevelRow[]): { pooled: LevelCuts & { n: number }; kinds: Record<string, KindLevelCuts> } {
-	const pooled = { ...ownCuts(rows), n: rows.length };
+export function calibrateLevels(
+	rows: readonly LevelRow[],
+	band: LevelBand = LEVEL_RIGHT,
+): { pooled: { proven: { n: number; right: number }; window: { n: number; right: number } }; kinds: Record<string, KindLevelCuts> } {
+	const ok = (r: LevelRow) => isRight(r.errBpm, r.refBpm, band);
+	const tally = (xs: readonly LevelRow[], c: ReadingClass) => {
+		const a = xs.filter((r) => readingClass(r.tier) === c);
+		return { n: a.length, right: a.filter(ok).length };
+	};
+	const pooled = { proven: tally(rows, "proven"), window: tally(rows, "window") };
+	const earns = (own: { n: number; right: number }, pool: { n: number; right: number }, p: number): "own" | "pooled" | null => {
+		if (own.n >= LEVEL_MIN_ROWS) return own.right / own.n >= p ? "own" : null;
+		if (own.n < LEVEL_MIN_REFS) return null;
+		return pool.n >= LEVEL_MIN_ROWS && pool.right / pool.n >= p && binomCdf(own.right, own.n, p) >= LEVEL_DROP_P ? "pooled" : null;
+	};
 	const kinds: Record<string, KindLevelCuts> = {};
 	for (const kind of [...new Set(rows.map((r) => r.kind))].sort()) {
 		const own = rows.filter((r) => r.kind === kind);
-		const o = ownCuts(own);
-		const nAt = (t: number | null) => (t == null ? 0 : own.filter((r) => r.tier >= t).length);
-		const out: KindLevelCuts = { high: null, medium: null, n: own.length, untested: own.length < LEVEL_MIN_REFS, from: { high: "none", medium: "none" } };
-		if (o.medium != null) {
-			out.medium = o.medium;
-			out.from.medium = "own";
-		} else if (pooled.medium != null && nAt(pooled.medium) < LEVEL_MIN_ROWS) {
-			out.medium = pooled.medium;
-			out.from.medium = "pooled";
-		}
-		if (!out.untested) {
-			if (o.high != null) {
-				out.high = o.high;
-				out.from.high = "own";
-			} else if (pooled.high != null && nAt(pooled.high) < LEVEL_MIN_ROWS) {
-				const ph = pooled.high;
-				const at = own.filter((r) => r.tier >= ph);
-				if (at.length && binomCdf(at.filter(within).length, at.length, LEVEL_HIGH_WITHIN) < LEVEL_DROP_P) out.from.high = "dropped";
-				else {
-					out.high = ph;
-					out.from.high = "pooled";
-				}
-			}
-		}
-		if (out.high != null && out.medium != null && out.medium >= out.high) {
-			out.medium = null;
-			out.from.medium = "none";
-		}
-		kinds[kind] = out;
+		const pr = tally(own, "proven");
+		const wi = tally(own, "window");
+		const untested = pr.n < LEVEL_MIN_REFS;
+		const ph = earns(pr, pooled.proven, LEVEL_HIGH_WITHIN);
+		const proven: ClassFit = ph
+			? { ...pr, level: "high", from: ph }
+			: untested
+				? { ...pr, level: "untested", from: "none" }
+				: pr.n >= LEVEL_MIN_ROWS && pr.right / pr.n < LEVEL_MEDIUM_WITHIN
+					? { ...pr, level: "low", from: "own" }
+					: { ...pr, level: "medium", from: pr.n >= LEVEL_MIN_ROWS ? "own" : "none" };
+		const wm = earns(wi, pooled.window, LEVEL_MEDIUM_WITHIN);
+		const window: ClassFit = wm ? { ...wi, level: "medium", from: wm } : { ...wi, level: "low", from: wi.n >= LEVEL_MIN_ROWS ? "own" : "none" };
+		const high = proven.level === "high" ? 4 : null;
+		const medium = window.level === "medium" ? 1 : proven.level === "low" ? null : 4;
+		kinds[kind] = { high, medium, n: own.length, untested, proven, window };
 	}
 	return { pooled, kinds };
 }

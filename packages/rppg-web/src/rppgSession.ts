@@ -1,3 +1,4 @@
+import { readingWithheldWhy } from "./pulseReading";
 import { LIGHT_CLIP_MAX, type LightLevel } from "./lightLevel";
 import type {
 	FrameSource,
@@ -537,7 +538,9 @@ export class RppgSession {
 			{
 				...metrics,
 				bpm: shownPulseBpm(state),
-				reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source } : null,
+				reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
+				// With a face in view and no reading because the frames run under about 1.7 fps: the view's reason (lowFrameRate).
+				...(r == null && typeof check.frameCapBpm === "function" && readingWithheldWhy(check.frameCapBpm()) ? { readingWhy: "lowFrameRate" as const } : {}),
 				hrv_rmssd: null,
 				respiration_rate: null,
 				respiration_confidence: null,

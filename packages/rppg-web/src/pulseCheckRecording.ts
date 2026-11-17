@@ -32,6 +32,7 @@
  * go replays as a check that began at its first kept event; its first numbers can then differ from
  * what was shown, until the check's memory of the earlier frames would have run out.
  */
+import { readingWithheldWhy } from "./pulseReading";
 import type { PulseReading } from "./pulseReading";
 import { FACE_PATCH_LAYOUT_ID } from "./facePatches";
 import { RPPG_WEB_BUILD_VERSION } from "./buildInfo";
@@ -345,6 +346,8 @@ export type PulseCheckReplayRead = {
 	reading: PulseReading | null;
 	/** Whether the read recorded the engine's own rate (the event's 5th element): without it tier 0 is not replayable. */
 	engineRecorded: boolean;
+	/** With a face in view and no reading: why (frames under about 1.7 fps: "lowFrameRate"), else absent. */
+	readingWhy?: "lowFrameRate";
 };
 
 /** One evaluation of the replayed check (about one a second while frames arrive). */
@@ -424,14 +427,17 @@ export function replayPulseCheck(
 			const state = check.getState();
 			const reason = e[3];
 			const engineRecorded = e.length >= 5;
+			const reading = reason != null ? null : check.readingWith(engineRecorded ? (e[4] ?? null) : null);
+			const why = reason == null && reading == null ? readingWithheldWhy(check.frameCapBpm()) : null;
 			reads.push({
 				t: e[1],
 				bpm: reason != null ? null : shownPulseBpm(state),
 				live: e[2],
 				reason,
 				state,
-				reading: reason != null ? null : check.readingWith(engineRecorded ? (e[4] ?? null) : null),
+				reading,
 				engineRecorded,
+				...(why ? { readingWhy: why } : {}),
 			});
 		}
 	}

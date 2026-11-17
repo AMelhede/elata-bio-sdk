@@ -145,32 +145,32 @@ describe("3. a nod with no pulse (fixture nod60-nopulse)", () => {
 });
 
 const rows = (kind: string, tier: number, n: number, ok: number): LevelRow[] =>
-	Array.from({ length: n }, (_, i) => ({ kind, person: "p", tier, errBpm: i < ok ? 1 : 9 }));
+	Array.from({ length: n }, (_, i) => ({ kind, person: "p", tier, errBpm: i < ok ? 1 : 9, refBpm: 70 }));
 
-describe("6. calibrateLevels", () => {
-	it("40 rows (tier 5: 19 of 20 within 5; tier 3: 15 of 20) give high 5, medium 3", () => {
+// SPEC-READING-2 replaced the cumulative tier cuts by two evidence classes (pulseReadingV2.test.ts holds its known answers);
+// each case below keeps its intent under level v2.
+describe("6. calibrateLevels (level v2)", () => {
+	it("40 rows (proven 19 of 20 right; window 15 of 20) give high (proven), medium (the window): cuts 4 and 1", () => {
 		const c = calibrateLevels([...rows("k", 5, 20, 19), ...rows("k", 3, 20, 15)]);
-		expect([c.kinds.k.high, c.kinds.k.medium, c.kinds.k.n, c.kinds.k.untested]).toEqual([5, 3, 40, false]);
-		expect([levelOf(5, c.kinds.k), levelOf(4, c.kinds.k), levelOf(3, c.kinds.k), levelOf(1, c.kinds.k)]).toEqual(["high", "medium", "medium", "low"]);
+		expect([c.kinds.k.high, c.kinds.k.medium, c.kinds.k.n, c.kinds.k.untested]).toEqual([4, 1, 40, false]);
+		expect([levelOf(5, c.kinds.k), levelOf(4, c.kinds.k), levelOf(3, c.kinds.k), levelOf(1, c.kinds.k), levelOf(0, c.kinds.k)]).toEqual(["high", "high", "medium", "medium", "low"]);
 	});
 	it("4 rows give high off and the kind untested", () => {
 		const c = calibrateLevels([...rows("k", 5, 20, 19), ...rows("k", 3, 20, 15), ...rows("few", 5, 4, 4)]);
 		expect([c.kinds.few.high, c.kinds.few.untested]).toEqual([null, true]);
-		expect(c.kinds.few.medium).toBe(3);
+		expect(c.kinds.few.medium).toBe(4);
 	});
-	it("12 own rows (pooled high 5, own 8 of 12 within 5) give high dropped", () => {
+	it("12 own rows (pooled proven at 0.9 or more, own 8 of 12) give no high; 12 of 12 take the pooled high", () => {
 		const c = calibrateLevels([...rows("k", 5, 60, 59), ...rows("k", 3, 20, 15), ...rows("small", 5, 12, 8)]);
-		expect(c.pooled.high).toBe(5);
+		expect(c.pooled.proven.right / c.pooled.proven.n).toBeGreaterThanOrEqual(0.9);
 		expect(binomCdf(8, 12, 0.9)).toBeLessThan(0.05);
-		expect([c.kinds.small.high, c.kinds.small.from.high]).toEqual([null, "dropped"]);
-		// The control: 12 of 12 within keeps the pooled high (k's tier 3 at 10 of 20 keeps the pooled high at 5).
+		expect([c.kinds.small.high, c.kinds.small.proven.level]).toEqual([null, "medium"]);
 		const d = calibrateLevels([...rows("k", 5, 60, 59), ...rows("k", 3, 20, 10), ...rows("small", 5, 12, 12)]);
-		expect(d.pooled.high).toBe(5);
-		expect([d.kinds.small.high, d.kinds.small.from.high]).toEqual([5, "pooled"]);
+		expect([d.kinds.small.high, d.kinds.small.proven.from]).toEqual([4, "pooled"]);
 	});
-	it("held past 10 s (tier -1) is never a cut, and uncalibrated cuts are high 5, medium 3", () => {
+	it("held past 10 s (tier -1) is in no class, and uncalibrated cuts are high 5, medium 3", () => {
 		const c = calibrateLevels([...rows("k", 5, 20, 20), ...rows("k", -1, 30, 0)]);
-		expect(c.kinds.k.high).toBe(5);
+		expect(c.kinds.k.high).toBe(4);
 		expect(UNCALIBRATED_LEVEL_CUTS).toEqual({ high: 5, medium: 3 });
 	});
 });
