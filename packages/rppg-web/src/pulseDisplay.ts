@@ -504,7 +504,8 @@ export class PulseDisplay {
 		if (!this.shown) return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
-		return { ...v, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false };
+		// Between new numbers the number is held with its age, as a live heart rate app marks an older number; a live number carries none.
+		return { ...v, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, ...(state === "held" ? { showAge: true, ageText: formatAge(age) } : { showAge: false }) };
 	}
 
 	private plainView(nowMs: number): PulseDisplayView {

@@ -1,3 +1,6 @@
+import { PulseCheck } from "../pulseCheck";
+import { OWN_PULSE_WINDOW_S } from "../pulseCheckCore";
+import { READING_FIRST_S } from "../pulseReading";
 import { estimateOwnPulse, readingCapHz, READING_MIN_CAP_BPM } from "../pulseCheckCore";
 import {
 	binomCdf,
@@ -344,14 +347,14 @@ describe("SPEC-READING-3: the forced number after a gap", () => {
 		expect(run(55)).toMatchObject({ after: 10, v: { bpm: 80, level: "low" } });
 		expect(run(33)).toMatchObject({ after: 30, v: { bpm: 80, level: "low" } });
 	});
-	it("4. a 5 s hole with a number 20 s old on screen: held, no age, clocks paused", () => {
+	it("4. a 5 s hole with a number 20 s old on screen: held with its age (owner 2026-11-17 final), clocks paused", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		d.push(0, 72, 5, 72); d.view(0, true);
 		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 1, 80); d.view(t * S, true); }
 		d.view(25 * S, false, "noFrames");
 		d.push(26 * S, 80, 1, 80);
 		const v = d.view(26 * S, true) as V & { state?: string; showAge?: boolean };
-		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: false });
+		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: true });
 		let next: number | null = null;
 		for (let t = 27; t <= 80; t++) { d.push(t * S, 80, 1, 80); const w = d.view(t * S, true) as V; if (next == null && w.bpm === 80) next = t; }
 		expect(next).toBe(66);
@@ -403,5 +406,58 @@ describe("SPEC-READING-3 rule S: a steady low number (READING_LOW_STEADY_MS, off
 			a.push(t, bp, tier, bp); b.push(t, bp, tier, bp);
 			expect(a.view(t, face)).toEqual(b.view(t, face));
 		}
+	});
+});
+
+// Xiaomi 13T Pro 68b3428f (Opera Android, about 16 fps, frame noise 5x other phones, first number 35 s; lane/lean/XIAOMI-68b3428f-diag.txt):
+// the window fills on time, never on a frame count, and a moving head holds the number on screen instead of blanking it.
+describe("low frame rate and a moving head (Xiaomi 68b3428f, 2026-11-17)", () => {
+	const S = 1000;
+	// A 72 bpm pulse on all three regions at `fps` for `seconds`, as the page pushes it.
+	const run = (fps: number, seconds: number) => {
+		const check = new PulseCheck();
+		const out: { t: number; fill: number; collecting: boolean; reading: number | null }[] = [];
+		for (let k = 0; k <= seconds * fps; k++) {
+			const t = (k * 1000) / fps;
+			const p = Math.sin(2 * Math.PI * 1.2 * (t / 1000));
+			const c = { r: 150 + 0.2 * p, g: 110 + 0.5 * p, b: 90 + 0.1 * p };
+			check.push(t, [c, c, c]);
+			const st = check.getState();
+			out.push({ t, fill: st.windowFill ?? 0, collecting: st.collecting ?? true, reading: check.readingWith(null)?.bpm ?? null });
+		}
+		return out;
+	};
+	const at = (rows: ReturnType<typeof run>, s: number) => rows.filter((r) => r.t <= s * S).slice(-1)[0];
+	it("the window fill counts time: at 16, 10 and 30 fps the fill is 0.5 at 8 s and full at 16 s", () => {
+		for (const fps of [10, 16, 30]) {
+			const rows = run(fps, 18);
+			expect(Math.abs(at(rows, 8).fill - 8 / OWN_PULSE_WINDOW_S)).toBeLessThanOrEqual(1 / fps / OWN_PULSE_WINDOW_S + 1e-9);
+			expect(at(rows, 15.5).collecting).toBe(true);
+			expect(at(rows, 16).collecting).toBe(false);
+			expect(at(rows, 16).fill).toBe(1);
+		}
+	});
+	it("the first window line comes at the same second of time at 16 fps as at 30 fps (READING_FIRST_S), within 1 s, and reads 72 +- 3", () => {
+		const first = (fps: number) => run(fps, 14).find((r) => r.reading != null);
+		const a = first(16);
+		const b = first(30);
+		expect(a && b).toBeTruthy();
+		expect(a!.t).toBeLessThanOrEqual((READING_FIRST_S + 1) * S);
+		expect(Math.abs(a!.t - b!.t)).toBeLessThanOrEqual(1 * S);
+		expect(Math.abs(a!.reading! - 72)).toBeLessThanOrEqual(3);
+	});
+	it("a moving head (face in view, no new number, frames every 62 ms): the number stays on screen with its age in the view, never Measuring, until the 60 s floor", () => {
+		type W = { kind: string; bpm?: number; agoS?: number; state?: string; showAge?: boolean };
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		for (let t = 0; t <= 10; t++) { d.push(t * S, t >= 8 ? 72 : null, t >= 8 ? 4 : null, t >= 8 ? 72 : null); d.view(t * S, true); }
+		// From 10 s the head moves: the check holds back every number (null) at 16 fps, the best estimate gone too.
+		const seen: W[] = [];
+		for (let ms = 10 * S + 62; ms < 69 * S; ms += 62) { d.push(ms, null, null, null); seen.push(d.view(ms, true) as W); }
+		expect(seen.every((w) => w.kind !== "measuring" && w.bpm === 72)).toBe(true);
+		const late = seen[seen.length - 1];
+		// Owner 2026-11-17 (final): held with its age between new numbers.
+		expect(late.state).toBe("held");
+		expect(late.showAge).toBe(true);
+		expect(Math.abs((late.agoS ?? 0) - 59)).toBeLessThanOrEqual(1);
 	});
 });
