@@ -21,6 +21,12 @@ export { type LevelCuts, READING_HELD_LOW_MS, type ReadingLevel, UNCALIBRATED_LE
 export const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */
 export const READING_FALLBACK_S = 15;
+/**
+ * The reading rule (every session with a face meets the 30 s and 60 s bounds): with no window line and no engine rate,
+ * the reading is the window's strongest in-band peak (strongestPeakBpm) from READING_FIRST_S on, tier 0, level low. Only no
+ * face in view (the session clears the reading) withholds.
+ */
+export const READING_PEAK_FALLBACK = true;
 
 /** A flag that lowers the tier: each is a rule that would withhold the number today. */
 export type ReadingFlag =
@@ -43,7 +49,8 @@ export type ReadingTier = 0 | 1 | 2 | 3 | 4 | 5;
 export type PulseReading = {
 	bpm: number;
 	tier: ReadingTier;
-	source: "check" | "window" | "engine";
+	/** "peak": the window's strongest in-band peak, no gate (READING_PEAK_FALLBACK), tier 0. */
+	source: "check" | "window" | "engine" | "peak";
 	flags: ReadingFlag[];
 	/** Under 6 fps: the highest rate the frames resolve (bpm); a faster heart reads as 60 f minus its rate (disclosed, level low). */
 	maxBpm?: number;

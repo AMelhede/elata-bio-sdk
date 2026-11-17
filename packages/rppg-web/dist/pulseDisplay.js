@@ -119,6 +119,17 @@ export const READING_FRESH_RUN_MS = 8000;
  * inside. 0: off (every low number waits for the forced points).
  */
 export const READING_LOW_STEADY_MS = 0;
+/**
+ * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
+ * face time (STATEMACHINE.md, QUEUE 2026-11-17), so a hidden page or a stalled camera never counts; kept as a switch for the
+ * bench's wall-time cells (K8).
+ */
+export const READING_FORCE_ON_WALL = false;
+/**
+ * The same reading rule: when a number is due and no fresh estimate exists (after a gap, or the engine has no rate), the newest best
+ * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
+ */
+export const READING_FORCE_ANY_BEST = true;
 export const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
@@ -193,6 +204,9 @@ export class PulseDisplay {
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
+        /** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
+        this.wallAtStartMs = null;
+        this.wallAtNewMs = null;
         this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
         const ls = options.lowSteadyMs ?? READING_LOW_STEADY_MS;
         if (!(ls >= 0 && Number.isFinite(ls)))
@@ -236,6 +250,8 @@ export class PulseDisplay {
             this.machine = true;
             this.tiered = true;
             this.startMs ?? (this.startMs = atMs);
+            this.wallAtStartMs ?? (this.wallAtStartMs = atMs);
+            this.wallAtNewMs ?? (this.wallAtNewMs = atMs);
             this.tick(atMs, null);
             const own = bpm != null && Number.isFinite(bpm);
             const b = own ? bpm : best;
@@ -261,6 +277,7 @@ export class PulseDisplay {
             this.forced = false;
         }
         this.faceAtNewMs = this.faceMs;
+        this.wallAtNewMs = atMs;
         if (this.smoothS > 0) {
             this.pushSmooth(atMs, bpm);
             return;
@@ -388,6 +405,7 @@ export class PulseDisplay {
         this.shownTier = null;
         this.forced = false;
         this.faceAtStartMs = this.faceMs;
+        this.wallAtStartMs = atMs;
     }
     /** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
     steadyAdd(bpm) {
@@ -414,6 +432,8 @@ export class PulseDisplay {
     /** The state machine's view: the two forced rules first, then the state of the number on screen. */
     machineView(nowMs, faceInView, reason) {
         this.startMs ?? (this.startMs = nowMs);
+        this.wallAtStartMs ?? (this.wallAtStartMs = nowMs);
+        this.wallAtNewMs ?? (this.wallAtNewMs = nowMs);
         const heldOf = (h) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) });
         if (!faceInView) {
             const h = this.shown ?? this.last;
@@ -429,17 +449,26 @@ export class PulseDisplay {
         const fresh = b != null && !engineStale && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
         // Both clocks run on face time (READING_FACE_STEP_MAX_MS): a camera that stops is not a face in view. G3: after a return
         // with no number on screen the first-number clock runs, but never past READING_FORCE_GAP_MS since the last new number.
+        // READING_FORCE_ON_WALL: the same two bounds on wall time as well, whichever comes first (a face in view at this view).
+        const wall = READING_FORCE_ON_WALL;
+        const wallFirst = wall && this.wallAtStartMs != null && nowMs - this.wallAtStartMs >= READING_FORCE_FIRST_MS;
+        const wallGap = wall && this.wallAtNewMs != null && nowMs - this.wallAtNewMs >= READING_FORCE_GAP_MS;
         const due = this.shown == null
-            ? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS
-            : this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS;
-        if (fresh && due && b) {
+            ? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
+            : this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
+        // READING_FORCE_ANY_BEST: with no fresh estimate when a number is due, the newest best estimate whatever its age (a
+        // pre-gap one included), shown now at the lowest level. Only no face in view withholds.
+        const stale = !fresh && READING_FORCE_ANY_BEST && b != null;
+        if ((fresh || stale) && due && b) {
+            const at = fresh ? b.atMs : nowMs;
             this.restart();
-            this.shown = { atMs: b.atMs, bpm: Math.round(b.bpm) };
+            this.shown = { atMs: at, bpm: Math.round(b.bpm) };
             if (this.smoothS > 0)
-                this.smooth = { x: b.bpm, atMs: b.atMs };
+                this.smooth = { x: b.bpm, atMs: at };
             this.shownTier = 0;
             this.forced = true;
             this.faceAtNewMs = this.faceMs;
+            this.wallAtNewMs = nowMs;
         }
         // Under about 1.7 fps no rate is measurable: "Measuring" with the reason and the stored last reading, never a number.
         if (!this.shown && reason === "lowFrameRate")
@@ -452,8 +481,8 @@ export class PulseDisplay {
             return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
         const age = nowMs - this.shown.atMs;
         const state = age <= READING_LIVE_MS ? "live" : "held";
-        // Between new numbers the number is held with its age, as a live heart rate app marks an older number; a live number carries none.
-        return { ...v, ...(this.forced ? { level: "low", forced: true } : {}), state, ...(state === "held" ? { showAge: true, ageText: formatAge(age) } : { showAge: false }) };
+        // A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
+        return { ...v, ...(this.forced ? { level: "low", forced: true } : {}), state, showAge: false };
     }
     plainView(nowMs) {
         if (!this.shown) {
@@ -500,6 +529,8 @@ export class PulseDisplay {
         this.steadyFromMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
+        this.wallAtStartMs = null;
+        this.wallAtNewMs = null;
         this.shownTier = null;
         this.forced = false;
         this.best = null;

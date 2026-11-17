@@ -1,5 +1,5 @@
 import { PulseCheck } from "../pulseCheck";
-import { OWN_PULSE_WINDOW_S } from "../pulseCheckCore";
+import { OWN_PULSE_WINDOW_S, strongestPeakBpm } from "../pulseCheckCore";
 import { READING_FIRST_S } from "../pulseReading";
 import { estimateOwnPulse, readingCapHz, READING_MIN_CAP_BPM } from "../pulseCheckCore";
 import {
@@ -15,7 +15,7 @@ import {
 	type ReadingState,
 	readingWithheldWhy,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FRESH_RUN_MS, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FRESH_RUN_MS, READING_FORCE_ANY_BEST, READING_FORCE_ON_WALL, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVELS_BY_KIND } from "../kindDefaults";
 
 // SPEC-READING-2 (2026-11-17): level v2 by evidence class and the meter band, the clocks on face time, the line capped by
@@ -297,8 +297,9 @@ describe("frame gaps 2026-11-17 (lane/lean/STALLS.md): both clocks pause on a ga
 describe("SPEC-READING-3: the forced number after a gap", () => {
 	const S = 1000;
 	type V = { kind: string; bpm?: number; level?: string | null; forced?: boolean; held?: unknown };
-	it("1. G1/G2: a low 70 for 24 s, 58 s without frames, then nothing until 8 s after the return and 74 from there: 74 forced on its first push, never 70", () => {
+	it("1. owner rule (READING_FORCE_ANY_BEST): a low 70 for 24 s, 58 s without frames, nothing fresh after the return: the pre-gap 70 forced at 30 s of face time, low; a fresh 74 later replaces it at the 60 s floor or when proven", () => {
 		expect(READING_FRESH_RUN_MS).toBe(8_000);
+		expect(READING_FORCE_ANY_BEST).toBe(true);
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); expect((d.view(t * S, true) as V).kind).not.toBe("live"); }
 		const back = 82; let first: { t: number; v: V } | null = null;
@@ -307,28 +308,21 @@ describe("SPEC-READING-3: the forced number after a gap", () => {
 			d.push(t * S, ok ? 74 : null, ok ? 1 : null, ok ? 74 : null);
 			const v = d.view(t * S, true) as V;
 			if (first == null && (v.kind === "live" || v.kind === "recent")) first = { t, v };
-			if (!first) expect(v.held).toBeUndefined();
-			if (v.bpm === 70 && (v.kind === "live" || v.kind === "recent")) throw new Error("70 shown");
 		}
-		// Face time reaches 30 s at back + 6 (24 + 6); nothing fresh then. The first fresh best is 74 at back + 8.
-		expect(first?.t).toBe(back + 8);
-		expect(first?.v).toMatchObject({ bpm: 74, level: "low", forced: true });
+		// Face time reaches 30 s at back + 6 (24 + 6) with nothing fresh: the newest best (70, from before the gap) is forced.
+		expect(first?.t).toBe(back + 6);
+		expect(first?.v).toMatchObject({ bpm: 70, level: "low", forced: true });
 	});
-	it("2. G1 on the engine rate: after the return every push carries 70 at tier 0: forced at 8 s of face time after the hole; a tier 1 best of 74 at 7 s is forced at 7 s", () => {
-		const run = (tierOneAt: number | null) => {
-			const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
-			for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); d.view(t * S, true); }
-			const back = 82;
-			for (let t = back; t <= back + 20; t++) {
-				const one = tierOneAt != null && t - back === tierOneAt;
-				d.push(t * S, one ? 74 : 70, one ? 1 : 0, one ? 74 : 70);
-				const v = d.view(t * S, true) as V;
-				if (v.kind === "live" || v.kind === "recent") return { s: t - back, v };
-			}
-			return null;
-		};
-		expect(run(null)).toMatchObject({ s: 8, v: { bpm: 70, forced: true } });
-		expect(run(7)).toMatchObject({ s: 7, v: { bpm: 74, forced: true } });
+	it("2. the engine rate after a hole (stale until 8 s of face time): with nothing fresh at 30 s of face time the newest best is forced then, not 2 s later", () => {
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); d.view(t * S, true); }
+		const back = 82; let hit: { s: number; v: V } | null = null;
+		for (let t = back; t <= back + 20 && !hit; t++) {
+			d.push(t * S, null, null, 71);
+			const v = d.view(t * S, true) as V;
+			if (v.kind === "live" || v.kind === "recent") hit = { s: t - back, v };
+		}
+		expect(hit).toMatchObject({ s: 6, v: { bpm: 71, forced: true, level: "low" } });
 	});
 	it("3. G3: a proven number at face second 5, low bests to face 55, a 15 s break: the last number, then forced 10 s after the return (60 s since the new number); a break at face 33: forced 30 s after", () => {
 		const run = (breakAt: number) => {
@@ -347,14 +341,14 @@ describe("SPEC-READING-3: the forced number after a gap", () => {
 		expect(run(55)).toMatchObject({ after: 10, v: { bpm: 80, level: "low" } });
 		expect(run(33)).toMatchObject({ after: 30, v: { bpm: 80, level: "low" } });
 	});
-	it("4. a 5 s hole with a number 20 s old on screen: held with its age (owner 2026-11-17 final), clocks paused", () => {
+	it("4. a 5 s hole with a number 20 s old on screen: held, no age, clocks paused", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		d.push(0, 72, 5, 72); d.view(0, true);
 		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 1, 80); d.view(t * S, true); }
 		d.view(25 * S, false, "noFrames");
 		d.push(26 * S, 80, 1, 80);
 		const v = d.view(26 * S, true) as V & { state?: string; showAge?: boolean };
-		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: true });
+		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: false });
 		let next: number | null = null;
 		for (let t = 27; t <= 80; t++) { d.push(t * S, 80, 1, 80); const w = d.view(t * S, true) as V; if (next == null && w.bpm === 80) next = t; }
 		expect(next).toBe(66);
@@ -446,7 +440,7 @@ describe("low frame rate and a moving head (Xiaomi 68b3428f, 2026-11-17)", () =>
 		expect(Math.abs(a!.t - b!.t)).toBeLessThanOrEqual(1 * S);
 		expect(Math.abs(a!.reading! - 72)).toBeLessThanOrEqual(3);
 	});
-	it("a moving head (face in view, no new number, frames every 62 ms): the number stays on screen with its age in the view, never Measuring, until the 60 s floor", () => {
+	it("a moving head (face in view, no new number, frames every 62 ms): the number stays on screen as current (age in the view only), never Measuring, until the 60 s floor", () => {
 		type W = { kind: string; bpm?: number; agoS?: number; state?: string; showAge?: boolean };
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 10; t++) { d.push(t * S, t >= 8 ? 72 : null, t >= 8 ? 4 : null, t >= 8 ? 72 : null); d.view(t * S, true); }
@@ -455,9 +449,96 @@ describe("low frame rate and a moving head (Xiaomi 68b3428f, 2026-11-17)", () =>
 		for (let ms = 10 * S + 62; ms < 69 * S; ms += 62) { d.push(ms, null, null, null); seen.push(d.view(ms, true) as W); }
 		expect(seen.every((w) => w.kind !== "measuring" && w.bpm === 72)).toBe(true);
 		const late = seen[seen.length - 1];
-		// Owner 2026-11-17 (final): held with its age between new numbers.
+		// STATEMACHINE.md HELD: under 60 s the held number shows as current, no age label; the age stays in the view (agoS).
 		expect(late.state).toBe("held");
-		expect(late.showAge).toBe(true);
+		expect(late.showAge).toBe(false);
 		expect(Math.abs((late.agoS ?? 0) - 59)).toBeLessThanOrEqual(1);
+	});
+});
+
+// Owner bars 2026-11-17 (QUEUE.md, STATEMACHINE.md): every session with a face in view: a first number by 30 s of face time, a
+// new number at least every 60 s, never blank after it, and a live number (held up to 60 s counts as live) over 50% of the
+// face-in-view seconds after the first. The level is API only. Run here through the check and the display as the page wires them.
+describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)", () => {
+	const S = 1000;
+	type W = { kind: string; bpm?: number; agoS?: number; state?: string; showAge?: boolean };
+	let seed = 11;
+	const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
+	// `amp` the pulse's size, `noise` the frame noise, both on the green channel's scale (110).
+	const session = (fps: number, seconds: number, bpm: number, amp: number, noise: number) => {
+		seed = 11;
+		const check = new PulseCheck();
+		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		const views: { t: number; v: W; tier: number | null; source: string | null }[] = [];
+		let nextView = 0;
+		for (let k = 0; k <= seconds * fps; k++) {
+			const t = (k * 1000) / fps;
+			const p = amp * Math.sin(2 * Math.PI * (bpm / 60) * (t / 1000));
+			const c = () => ({ r: 150 + 0.4 * p + noise * rnd(), g: 110 + p + noise * rnd(), b: 90 + 0.2 * p + noise * rnd() });
+			check.push(t, [c(), c(), c()]);
+			if (t >= nextView) {
+				nextView += S;
+				const r = check.readingWith(null);
+				d.push(t, r ? r.bpm : null, r ? r.tier : null, r ? r.bpm : null);
+				views.push({ t, v: d.view(t, true) as W, tier: r ? r.tier : null, source: r ? r.source : null });
+			}
+		}
+		return views;
+	};
+	const bars = (views: ReturnType<typeof session>) => {
+		const shown = (w: W) => w.kind !== "measuring" && w.bpm != null;
+		const first = views.find((x) => shown(x.v));
+		const after = first ? views.filter((x) => x.t >= first.t) : [];
+		let longest = 0;
+		let lastNew = first ? first.t : 0;
+		for (const x of after) {
+			if ((x.v.agoS ?? 0) === 0 && x.v.kind === "live") lastNew = x.t;
+			longest = Math.max(longest, x.t - lastNew);
+		}
+		const live = after.filter((x) => shown(x.v) && (x.v.agoS ?? 0) <= 60).length;
+		return { firstS: first ? first.t / 1000 : null, blankAfter: after.filter((x) => !shown(x.v)).length, longestNoNewS: longest / 1000, liveShare: after.length ? live / after.length : 0, ages: after.filter((x) => x.v.showAge).length };
+	};
+	it("the peak (strongestPeakBpm): a 60 bpm pulse at 3 fps and 72 at 5 fps and 16 fps read within 4; null under 8 frames or the span", () => {
+		const rows = (fps: number, bpm: number, seconds = 16) => {
+			const out: number[][] = [];
+			for (let k = 0; k <= seconds * fps; k++) {
+				const t = (k * 1000) / fps;
+				const p = 0.5 * Math.sin(2 * Math.PI * (bpm / 60) * (t / 1000));
+				out.push([t, 150, 110 + p, 90, 150, 110 + p, 90, 150, 110 + p, 90]);
+			}
+			return out;
+		};
+		const pk = (fps: number, bpm: number, seconds = 16) => { const r = rows(fps, bpm, seconds); return strongestPeakBpm(r as never, r[r.length - 1][0]); };
+		expect(Math.abs((pk(3, 60) ?? 0) - 60)).toBeLessThanOrEqual(4);
+		expect(Math.abs((pk(5, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
+		expect(Math.abs((pk(16, 72) ?? 0) - 72)).toBeLessThanOrEqual(4);
+		expect(pk(3, 60, 2)).toBeNull();
+		expect(pk(16, 72, 3)).toBeNull();
+	});
+	for (const [fps, noise, label] of [
+		[30, 0.05, "30 fps clean"],
+		[16, 0.5, "16 fps, frame noise 2x the pulse (Xiaomi-like)"],
+		[5, 0.05, "5 fps"],
+		[3, 0.05, "3 fps (under the 6 fps window)"],
+		[1.5, 0.05, "1.5 fps (under the floor)"],
+		[16, 5, "16 fps, no visible pulse (noise 20x)"],
+	] as const) {
+		it(`${label}: first number by 30 s, never blank after, a new number at least every 60 s over 200 s, live over 50%, no age label with a face`, () => {
+			const b = bars(session(fps, 200, 72, 0.25, noise));
+			expect(b.firstS).not.toBeNull();
+			expect(b.firstS!).toBeLessThanOrEqual(30 + 1);
+			expect(b.blankAfter).toBe(0);
+			expect(b.longestNoNewS).toBeLessThanOrEqual(60 + 1);
+			expect(b.liveShare).toBeGreaterThan(0.5);
+			expect(b.ages).toBe(0);
+		});
+	}
+	it("the peak is level low on every kind (tier 0) and needs READING_FIRST_S of frames; wall-time forcing is off (face time is the bar)", () => {
+		expect(READING_FORCE_ON_WALL).toBe(false);
+		const v = session(1.5, 12, 72, 0.25, 0.05);
+		const firstPeak = v.find((x) => x.source === "peak");
+		expect(firstPeak?.tier).toBe(0);
+		expect(firstPeak!.t).toBeGreaterThanOrEqual(READING_FIRST_S * S);
+		expect(levelOf(0, UNTESTED_LEVEL_CUTS)).toBe("low");
 	});
 });

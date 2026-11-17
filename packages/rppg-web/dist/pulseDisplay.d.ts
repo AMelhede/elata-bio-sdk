@@ -132,6 +132,17 @@ export declare const READING_FRESH_RUN_MS = 8000;
  * inside. 0: off (every low number waits for the forced points).
  */
 export declare const READING_LOW_STEADY_MS = 0;
+/**
+ * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
+ * face time (STATEMACHINE.md, QUEUE 2026-11-17), so a hidden page or a stalled camera never counts; kept as a switch for the
+ * bench's wall-time cells (K8).
+ */
+export declare const READING_FORCE_ON_WALL = false;
+/**
+ * The same reading rule: when a number is due and no fresh estimate exists (after a gap, or the engine has no rate), the newest best
+ * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
+ */
+export declare const READING_FORCE_ANY_BEST = true;
 export declare const READING_LOW_STEADY_BPM = 3;
 /**
  * The one age label of the SDK, in whole units: seconds under a minute ("20 s ago"), then "1 min ago", "2 h ago",
@@ -209,6 +220,9 @@ export declare class PulseDisplay {
     private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
+    /** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
+    private wallAtStartMs;
+    private wallAtNewMs;
     /**
      * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
      * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without

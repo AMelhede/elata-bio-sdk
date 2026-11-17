@@ -18,6 +18,12 @@ export { READING_HELD_LOW_MS, UNCALIBRATED_LEVEL_CUTS, UNTESTED_LEVEL_CUTS, leve
 export const READING_FIRST_S = 8;
 /** With no window line (under 6 fps the window refuses), the engine's own rate after this long with a face in view. */
 export const READING_FALLBACK_S = 15;
+/**
+ * The reading rule (every session with a face meets the 30 s and 60 s bounds): with no window line and no engine rate,
+ * the reading is the window's strongest in-band peak (strongestPeakBpm) from READING_FIRST_S on, tier 0, level low. Only no
+ * face in view (the session clears the reading) withholds.
+ */
+export const READING_PEAK_FALLBACK = true;
 const FLAG_FIELDS = [
     "wallMatch",
     "roomMatch",

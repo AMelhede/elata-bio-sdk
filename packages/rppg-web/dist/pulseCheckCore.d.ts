@@ -529,4 +529,11 @@ quickerProof?: boolean): {
     clearBpm?: number | null;
     clearSnrDb?: number | null;
 };
+/**
+ * The window's strongest in-band peak with no gate (the reading rule: a face in view always gets a forced number): the
+ * green mean of the three regions over the last `windowS` seconds, detrended and scaled by its mean, its power read on the
+ * frames' own times (no resampling, so any frame rate and uneven frames work) from 0.7 Hz up to 3 Hz or 0.95 of what the
+ * frames resolve, whichever is lower (never under 0.8 Hz). Null under 8 frames or a span under `minSpanS`. Always level low.
+ */
+export declare function strongestPeakBpm(samples: readonly RawRoiSample[], atMs: number, windowS?: number, minSpanS?: number): number | null;
 //# sourceMappingURL=pulseCheckCore.d.ts.map

@@ -39,7 +39,7 @@ export type Metrics = {
     reading?: {
         bpm: number;
         tier: number;
-        source: "check" | "window" | "engine";
+        source: "check" | "window" | "engine" | "peak";
         maxBpm?: number;
     } | null;
     /** With a face in view and no reading because the frames run under about 1.7 fps (no rate is measurable): "lowFrameRate". */

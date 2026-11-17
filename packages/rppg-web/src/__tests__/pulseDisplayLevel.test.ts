@@ -102,10 +102,10 @@ describe("8. the state machine's forced rules", () => {
 		d.push(10 * S, 72, 5, 72);
 		expect(d.view(10 * S)).toEqual({ kind: "live", bpm: 72, tier: 5, level: "high", state: "live", showAge: false });
 		for (let t = 11 * S; t < 70 * S; t += 1000) d.push(t, null, null, 81);
-		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: true, ageText: "59 s ago" });
+		expect(d.view(69 * S)).toEqual({ kind: "last", bpm: 72, agoS: 59, tier: 5, level: "low", state: "held", showAge: false });
 		d.push(70 * S, null, null, 82);
 		expect(d.view(70 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "live", showAge: false });
-		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: true, ageText: "3 s ago" });
+		expect(d.view(73 * S)).toEqual({ kind: "live", bpm: 82, tier: 0, level: "low", forced: true, state: "held", showAge: false });
 	});
 	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
 		const d = new PulseDisplay();

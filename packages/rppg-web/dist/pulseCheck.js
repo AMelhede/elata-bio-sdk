@@ -24,9 +24,9 @@ import { SKIN_FALLBACK_SHARE } from "./frameSource.js";
 import { headKeepsTime, headKeepsTimeAll, headMoving } from "./headMotion.js";
 import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker.js";
 import { SLOW_SWITCH_RULES } from "./slowSwitch.js";
-import { READING_FIRST_S, readingOf } from "./pulseReading.js";
+import { READING_FIRST_S, readingOf, READING_PEAK_FALLBACK } from "./pulseReading.js";
 import { averageRgbInROINonSkinCounted } from "./frameSource.js";
-import { FPS_CEILING_SHARE, OWN_PULSE_AGREE_BPM, OWN_PULSE_BAND_HZ, OWN_PULSE_DETREND_S, OWN_PULSE_COLOUR_SWITCH, OWN_PULSE_EDGE_BPM, OWN_PULSE_LOW_BAND_BPM, OWN_PULSE_MIN_AGREEING, OWN_PULSE_ONE_REGION_MIN_AGREEING, OWN_PULSE_STRONG_STREAK, OWN_PULSE_MIN_SNR_DB, OWN_PULSE_STREAK, OWN_PULSE_WINDOW_S, detrend, estimateOwnPulse, ownPulseVerdict, peakOfSpectrum, resample, spectrum, } from "./pulseCheckCore.js";
+import { FPS_CEILING_SHARE, OWN_PULSE_AGREE_BPM, OWN_PULSE_BAND_HZ, OWN_PULSE_DETREND_S, OWN_PULSE_COLOUR_SWITCH, OWN_PULSE_EDGE_BPM, OWN_PULSE_LOW_BAND_BPM, OWN_PULSE_MIN_AGREEING, OWN_PULSE_ONE_REGION_MIN_AGREEING, OWN_PULSE_STRONG_STREAK, OWN_PULSE_MIN_SNR_DB, OWN_PULSE_STREAK, OWN_PULSE_WINDOW_S, detrend, estimateOwnPulse, ownPulseVerdict, peakOfSpectrum, resample, spectrum, strongestPeakBpm, } from "./pulseCheckCore.js";
 /**
  * Following a proven rate. The windows that prove a rate span 16 s, so while the heart rate
  * moves the proven rate trails it. Once proven, the shown rate is the line in the newest 12 s
@@ -1351,7 +1351,13 @@ export class PulseCheck {
      * been in view READING_FALLBACK_S. Null with neither.
      */
     readingWith(engineBpm) {
-        return this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
+        const r = this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
+        if (r || !READING_PEAK_FALLBACK || this.lastFrameMs == null)
+            return r;
+        // READING_PEAK_FALLBACK: with no line and no engine rate (a frame rate under the floor, a noisy camera), the window's
+        // strongest in-band peak from READING_FIRST_S on, tier 0, so the forced 30 s and 60 s numbers always have an estimate.
+        const peak = strongestPeakBpm(this.samples, this.lastFrameMs, OWN_PULSE_WINDOW_S, READING_FIRST_S);
+        return peak == null ? null : { bpm: peak, tier: 0, source: "peak", flags: [] };
     }
     /**
      * The highest rate the last 16 s of frames resolve when they run under 6 fps (30 f - 30 / 16 bpm, f = 1 / the median frame

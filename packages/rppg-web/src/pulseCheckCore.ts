@@ -1289,3 +1289,50 @@ export function ownPulseVerdict(
 		...streakStats,
 	};
 }
+
+/**
+ * The window's strongest in-band peak with no gate (the reading rule: a face in view always gets a forced number): the
+ * green mean of the three regions over the last `windowS` seconds, detrended and scaled by its mean, its power read on the
+ * frames' own times (no resampling, so any frame rate and uneven frames work) from 0.7 Hz up to 3 Hz or 0.95 of what the
+ * frames resolve, whichever is lower (never under 0.8 Hz). Null under 8 frames or a span under `minSpanS`. Always level low.
+ */
+export function strongestPeakBpm(samples: readonly RawRoiSample[], atMs: number, windowS: number = OWN_PULSE_WINDOW_S, minSpanS = 5): number | null {
+	const from = atMs - windowS * 1000;
+	const win = samples.filter((s) => s[0] >= from && s[0] <= atMs);
+	if (win.length < 8) return null;
+	const t = win.map((s) => s[0] / 1000);
+	const span = t[t.length - 1] - t[0];
+	if (!(span >= minSpanS)) return null;
+	const g = win.map((s) => (s[2] + s[5] + s[8]) / 3);
+	const n = g.length;
+	const tm = t.reduce((a, b) => a + b, 0) / n;
+	const gm = g.reduce((a, b) => a + b, 0) / n;
+	if (!(Math.abs(gm) > 1e-9)) return null;
+	let num = 0;
+	let den = 0;
+	for (let i = 0; i < n; i++) {
+		num += (t[i] - tm) * (g[i] - gm);
+		den += (t[i] - tm) ** 2;
+	}
+	const slope = den > 0 ? num / den : 0;
+	const x = g.map((v, i) => (v - gm - slope * (t[i] - tm)) / gm);
+	const fps = (n - 1) / span;
+	const top = Math.max(0.8, Math.min(OWN_PULSE_BAND_HZ[1], 0.95 * (fps / 2)));
+	let best = -1;
+	let bestHz = 0;
+	for (let hz = OWN_PULSE_BAND_HZ[0]; hz <= top + 1e-9; hz += 1 / 120) {
+		let re = 0;
+		let im = 0;
+		for (let i = 0; i < n; i++) {
+			const w = 2 * Math.PI * hz * t[i];
+			re += x[i] * Math.cos(w);
+			im -= x[i] * Math.sin(w);
+		}
+		const p = re * re + im * im;
+		if (p > best) {
+			best = p;
+			bestHz = hz;
+		}
+	}
+	return best > 0 ? Math.round(bestHz * 600) / 10 : null;
+}
