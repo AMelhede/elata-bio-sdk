@@ -132,6 +132,25 @@ export function agreeingOffByDefault(cls, browser) {
 export function fpsCeilingByDefault(cls, browser) {
     return cls === "android" && browser !== "firefox";
 }
+/**
+ * The off set (2026-11-17): blinkGate, screenLight, roomLight, lightTaint, slowDouble, heldFrames and fpsCeiling off on
+ * Windows Chromium and iPhone WebKit, the two kinds whose received sessions were replayed with the set off. Every other
+ * kind keeps the 0.15.0 rules.
+ */
+export function auditOffByDefault(cls, browser) {
+    const k = deviceKindName(cls, browser);
+    return k === "windows-chromium" || k === "iphone-webkit";
+}
+/** The rules the AUDIT off set turns off. */
+export const AUDIT_RULES_OFF = Object.freeze({
+    blinkGate: false,
+    screenLight: false,
+    roomLight: false,
+    lightTaint: false,
+    slowDouble: false,
+    heldFrames: false,
+    fpsCeiling: false,
+});
 /** The rules the agreeing switch turns off. */
 export const AGREEING_RULES_OFF = Object.freeze({ clearWindows: false, coherentStart: false, steadyLight: false });
 /**
@@ -153,6 +172,7 @@ export function kindPulseCheckRules(device) {
         localSpread: localSpreadByDefault(c, b),
         fpsCeiling: fpsCeilingByDefault(c, b),
         ...(agreeingOffByDefault(c, b) ? AGREEING_RULES_OFF : {}),
+        ...(auditOffByDefault(c, b) ? AUDIT_RULES_OFF : {}),
     };
 }
 /** The recommended display (PULSE_DISPLAY_RECOMMENDED: 60% follow, 5 s refresh, 30 s recent) with the 5 s median and no hold. */
@@ -216,6 +236,8 @@ export const KIND_EVIDENCE = Object.freeze({
     fpsCeilingByDefault: { "android-chromium": 53 },
     // Every received session replayed per read with it (2026-11-12): the sessions with a reference per kind.
     displaySmoothByDefault: { "windows-chromium": 54, "android-chromium": 22 },
+    // Every received session replayed with the off set (2026-11-17).
+    auditOffByDefault: { "windows-chromium": 84, "iphone-webkit": 9 },
 });
 /**
  * Kinds a switch is on for with no run at that setting, each with its reason, so none can hide. The test fails if a
@@ -227,4 +249,5 @@ export const UNPROVEN_ON = Object.freeze({
     agreeingOffByDefault: {},
     fpsCeilingByDefault: {},
     displaySmoothByDefault: {},
+    auditOffByDefault: {},
 });

@@ -60,6 +60,22 @@ export declare function agreeingOffByDefault(cls: DeviceClass, browser?: string)
  * where cameras under 9 fps were received (testbed DECISIONS.md#fps-ceiling-android). It changes nothing at 9.1 fps and up.
  */
 export declare function fpsCeilingByDefault(cls: DeviceClass, browser?: string): boolean;
+/**
+ * The off set (2026-11-17): blinkGate, screenLight, roomLight, lightTaint, slowDouble, heldFrames and fpsCeiling off on
+ * Windows Chromium and iPhone WebKit, the two kinds whose received sessions were replayed with the set off. Every other
+ * kind keeps the 0.15.0 rules.
+ */
+export declare function auditOffByDefault(cls: DeviceClass, browser?: string): boolean;
+/** The rules the AUDIT off set turns off. */
+export declare const AUDIT_RULES_OFF: Readonly<{
+    readonly blinkGate: false;
+    readonly screenLight: false;
+    readonly roomLight: false;
+    readonly lightTaint: false;
+    readonly slowDouble: false;
+    readonly heldFrames: false;
+    readonly fpsCeiling: false;
+}>;
 /** The rules the agreeing switch turns off. */
 export declare const AGREEING_RULES_OFF: Readonly<{
     readonly clearWindows: false;
@@ -112,7 +128,7 @@ export interface KindDefaults extends DeviceKind {
 /** The kind of this browser (or of the device described), its rules and its display. */
 export declare function kindDefaults(input?: DeviceKindInput | DeviceKind): KindDefaults;
 /** The per-kind switches of this table. */
-export type KindSwitch = "trackerByDefault" | "localSpreadByDefault" | "agreeingOffByDefault" | "fpsCeilingByDefault" | "displaySmoothByDefault";
+export type KindSwitch = "trackerByDefault" | "localSpreadByDefault" | "agreeingOffByDefault" | "fpsCeilingByDefault" | "displaySmoothByDefault" | "auditOffByDefault";
 /**
  * Received sessions per device kind that ran each switch at the setting the function returns true for, from every
  * received recording replayed per kind (the counts the testbed page held on 2026-11-14).

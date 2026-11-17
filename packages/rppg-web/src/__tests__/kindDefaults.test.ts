@@ -29,6 +29,8 @@ jest.mock("../demoRunner", () => ({
 }));
 
 import {
+	AUDIT_RULES_OFF,
+	auditOffByDefault,
 	type DeviceClass,
 	DISPLAY_BY_KIND,
 	DISPLAY_SMOOTH,
@@ -97,11 +99,14 @@ describe("the per-kind table equals the testbed page's at 1049230d", () => {
 		]);
 		for (const c of fixture.cases) expect(Object.keys(c.rules).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
 	});
+	// The page's rules at 1049230d, plus the AUDIT off set on the two kinds the owner turned it on for (2026-11-17,
+	// evsave QUEUE.md 987ae9a): every other kind must still equal the page exactly, and those two exactly the page plus the set.
+	const pageWithOffSet = (c: Case) => (auditOffByDefault(libOf(c).deviceClass, libOf(c).browser) ? { ...c.rules, ...AUDIT_RULES_OFF } : c.rules);
 	it.each(fixture.cases.map((c) => [c.name, c] as const))("%s: kind, browser, every resolved rule and the display", (_n, c) => {
 		const d = libOf(c);
 		expect(d.kind).toBe(c.kind);
 		expect(d.browser).toBe(c.browser);
-		expect(sorted(resolvePulseCheckRules(meshRuleDefaults(d.rules)))).toEqual(sorted(c.rules));
+		expect(sorted(resolvePulseCheckRules(meshRuleDefaults(d.rules)))).toEqual(sorted(pageWithOffSet(c)));
 		expect(sorted(d.display)).toEqual(sorted(c.display));
 	});
 	it("can fail: one rule turned on for a kind that does not have it shows in the comparison", () => {
@@ -138,6 +143,7 @@ const ON: Record<KindSwitch, (c: DeviceClass, b: string) => boolean> = {
 	agreeingOffByDefault,
 	fpsCeilingByDefault,
 	displaySmoothByDefault: (c, b) => displaySmoothByDefault(deviceKindName(c, b)),
+	auditOffByDefault,
 };
 const onKinds = (fn: KindSwitch) =>
 	[...new Set(KINDS.flatMap(([c, es]) => es.filter((e) => ON[fn](c, BROWSER[e])).map((e) => deviceKindName(c, BROWSER[e]))))].sort();
@@ -164,15 +170,17 @@ describe("kind evidence", () => {
 		expect(onKinds("agreeingOffByDefault")).toEqual(["mac-safari", "windows-firefox"]);
 		expect(onKinds("fpsCeilingByDefault")).toEqual(["android-chromium"]);
 		expect(onKinds("displaySmoothByDefault")).toEqual(["android-chromium", "windows-chromium"]);
+		expect(onKinds("auditOffByDefault")).toEqual(["iphone-webkit", "windows-chromium"]);
 	});
 	it("the check can fail: a kind turned on without a run is caught", () => {
 		const kind = "mac-chromium";
 		expect((KIND_EVIDENCE.trackerByDefault[kind] ?? 0) > 0 || kind in UNPROVEN_ON.trackerByDefault).toBe(false);
 	});
-	// A count that only grows has a ceiling (owner's rule): five per-kind switches; a sixth fails until raised here on purpose,
+	// A count that only grows has a ceiling (owner's rule): six per-kind switches; a seventh fails until raised here on purpose,
 	// with its received runs per kind. The pulse check's own rule ceiling is ruleCeiling.test.ts (27, unchanged by the table).
-	it("the table holds at most five per-kind switches", () => {
-		expect(Object.keys(KIND_EVIDENCE).length).toBeLessThanOrEqual(5);
+	// Raised from five to six on purpose 2026-11-17: auditOffByDefault, the owner's off set on Windows Chromium (84) and iPhone (9).
+	it("the table holds at most six per-kind switches", () => {
+		expect(Object.keys(KIND_EVIDENCE).length).toBeLessThanOrEqual(6);
 		expect(Object.keys(UNPROVEN_ON).sort()).toEqual(Object.keys(KIND_EVIDENCE).sort());
 	});
 });
@@ -186,7 +194,8 @@ describe("createRppgSession applies the table by default", () => {
 	it("a Windows Chromium device gets the tracker, the face patches and localSpread with no rules passed", async () => {
 		const s = await make({ device: { userAgent: WIN, maxTouchPoints: 0, brands: null, braveApi: false } });
 		const r = s.getBuildSwitches().pulseCheckRules!;
-		expect([r.tracker, r.allPatches, r.localSpread, r.fpsCeiling, r.moreReadings, r.blinkGate]).toEqual([true, true, true, false, true, true]);
+		// blinkGate false: the AUDIT off set is on for Windows Chromium (owner, 2026-11-17).
+		expect([r.tracker, r.allPatches, r.localSpread, r.fpsCeiling, r.moreReadings, r.blinkGate]).toEqual([true, true, true, false, true, false]);
 		expect(s.getKindDefaults()?.kind).toBe("windows-chromium");
 		expect(s.getKindDefaults()?.display).toEqual(DISPLAY_SMOOTH);
 	});

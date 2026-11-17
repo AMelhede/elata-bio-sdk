@@ -175,6 +175,27 @@ export function fpsCeilingByDefault(cls: DeviceClass, browser?: string): boolean
 	return cls === "android" && browser !== "firefox";
 }
 
+/**
+ * The off set (2026-11-17): blinkGate, screenLight, roomLight, lightTaint, slowDouble, heldFrames and fpsCeiling off on
+ * Windows Chromium and iPhone WebKit, the two kinds whose received sessions were replayed with the set off. Every other
+ * kind keeps the 0.15.0 rules.
+ */
+export function auditOffByDefault(cls: DeviceClass, browser?: string): boolean {
+	const k = deviceKindName(cls, browser);
+	return k === "windows-chromium" || k === "iphone-webkit";
+}
+
+/** The rules the AUDIT off set turns off. */
+export const AUDIT_RULES_OFF = Object.freeze({
+	blinkGate: false,
+	screenLight: false,
+	roomLight: false,
+	lightTaint: false,
+	slowDouble: false,
+	heldFrames: false,
+	fpsCeiling: false,
+} as const);
+
 /** The rules the agreeing switch turns off. */
 export const AGREEING_RULES_OFF = Object.freeze({ clearWindows: false, coherentStart: false, steadyLight: false } as const);
 
@@ -198,6 +219,7 @@ export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "br
 		localSpread: localSpreadByDefault(c, b),
 		fpsCeiling: fpsCeilingByDefault(c, b),
 		...(agreeingOffByDefault(c, b) ? AGREEING_RULES_OFF : {}),
+		...(auditOffByDefault(c, b) ? AUDIT_RULES_OFF : {}),
 	};
 }
 
@@ -272,7 +294,8 @@ export type KindSwitch =
 	| "localSpreadByDefault"
 	| "agreeingOffByDefault"
 	| "fpsCeilingByDefault"
-	| "displaySmoothByDefault";
+	| "displaySmoothByDefault"
+	| "auditOffByDefault";
 
 /**
  * Received sessions per device kind that ran each switch at the setting the function returns true for, from every
@@ -293,6 +316,8 @@ export const KIND_EVIDENCE: Readonly<Record<KindSwitch, Readonly<Record<string, 
 	fpsCeilingByDefault: { "android-chromium": 53 },
 	// Every received session replayed per read with it (2026-11-12): the sessions with a reference per kind.
 	displaySmoothByDefault: { "windows-chromium": 54, "android-chromium": 22 },
+	// Every received session replayed with the off set (2026-11-17).
+	auditOffByDefault: { "windows-chromium": 84, "iphone-webkit": 9 },
 });
 
 /**
@@ -305,4 +330,5 @@ export const UNPROVEN_ON: Readonly<Record<KindSwitch, Readonly<Record<string, st
 	agreeingOffByDefault: {},
 	fpsCeilingByDefault: {},
 	displaySmoothByDefault: {},
+	auditOffByDefault: {},
 });
