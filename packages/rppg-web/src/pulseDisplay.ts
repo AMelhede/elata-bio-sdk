@@ -128,8 +128,8 @@ export const READING_LOW_WAITS = true;
  */
 export const READING_PAUSE_ON_GAP = true;
 /**
- * Return after a long gap (2026-11-17, lane/lean/GAPS-CAUSE.md: the owner's Android gaps over 10 s are trips to the ring app,
- * 30 of 33): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
+ * Return after a long gap (2026-11-17, lane/lean/GAPS-CAUSE.md: most long gaps on one Android phone were a hidden page while
+ * another app was read, 30 of 33): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
  * 30 s first-number clock restarts on frames, whatever the number's age. A shorter gap resumes both clocks where they paused
  * (a number over READING_FORCE_GAP_MS old still retires, as before).
  */
