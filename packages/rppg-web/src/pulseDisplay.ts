@@ -175,7 +175,7 @@ export function formatAge(ageMs: number): string {
 
 /**
  * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
- * this display showed, or the stored last reading), null when unknown. No generic number exists (owner 2026-11-17 20:25: the
+ * this display showed, or the stored last reading), null when unknown. No generic number exists (the
  * population rate was deleted, never a constant).
  */
 export type DisplaySource = ReadingSource | "last" | null;
@@ -522,7 +522,7 @@ export class PulseDisplay {
 				? this.faceMs - this.faceAtStartMs >= READING_FORCE_FIRST_MS || this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
 				: this.faceMs - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
 		if (due) {
-			// SPEC-R7 (owner 2026-11-17 20:25): a due number is the most accurate one the signal gives, the first link that exists:
+			// SPEC-R7: a due number is the most accurate one the signal gives, the first link that exists:
 			// the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
 			// sample; READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last
 			// reading. Never a generic number: with none of them (no estimate ever reached the display) it stays "Measuring".

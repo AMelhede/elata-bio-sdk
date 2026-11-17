@@ -1,7 +1,7 @@
 {
 	"name": "@elata-biosciences/rppg-web",
 	"version": "0.15.0",
-	"description": "TypeScript wrapper for the Elata rPPG pipeline: heart rate from a camera, with a real-pulse check (moreReadings and blinkGate on with the face mesh)",
+	"description": "TypeScript wrapper for the Elata rPPG pipeline: heart rate from a camera, with seven fix switches (five heart-rate fixes and two speed changes) and a real-pulse check with twenty-seven rules (moreReadings and blinkGate on with the face mesh)",
 	"license": "MIT",
 	"author": "Elata",
 	"repository": {
