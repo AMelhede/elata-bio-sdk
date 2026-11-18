@@ -73,6 +73,7 @@ export class RppgSession {
         this.keptAt = null;
         /** This session's name in the kept rates (its start): one entry per session in the person's own rate. */
         this.keptSession = Date.now();
+        this.webglProbe = undefined;
     }
     get lastError() {
         return this.lastErrorValue;
@@ -288,16 +289,22 @@ export class RppgSession {
         const g = globalThis;
         const src = this.source;
         const video = this.internals.video;
-        let webgl = null;
-        try {
-            if (typeof document !== "undefined") {
-                const c = document.createElement("canvas");
-                webgl = !!(c.getContext?.("webgl2") ?? c.getContext?.("webgl"));
+        // WebGL is probed once a session (a context made on every call would push the finder's own context out), then released.
+        if (this.webglProbe === undefined) {
+            this.webglProbe = null;
+            try {
+                if (typeof document !== "undefined") {
+                    const c = document.createElement("canvas");
+                    const gl = (c.getContext?.("webgl2") ?? c.getContext?.("webgl"));
+                    this.webglProbe = !!gl;
+                    gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
+                }
+            }
+            catch {
+                this.webglProbe = false;
             }
         }
-        catch {
-            webgl = false;
-        }
+        const webgl = this.webglProbe;
         const ladder = this.internals.ladder ?? null;
         return {
             wasm: typeof g.WebAssembly === "object" && g.WebAssembly != null,

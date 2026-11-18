@@ -27,7 +27,7 @@ export const LADDER_KEEP_FACTOR = 3;
 export const LADDER_KEEP_MAX_MS = 2000;
 export const ASSUMED_BOX_W = 0.4;
 export const ASSUMED_BOX_H = 0.5;
-/** Owner item 1a (SPEC-UNIVERSAL section 6): with no finder answer, a number from the assumed box at level low, faceKnown false. */
+/** SPEC-UNIVERSAL section 6 item 1a: with no finder answer, a number from the assumed box at level low, faceKnown false. */
 export const READING_ASSUME_FACE = true;
 /** Answer times kept per rung for its median. */
 const TOOK_KEEP = 15;
@@ -47,12 +47,16 @@ export function boxCorners(x0, y0, x1, y1) {
         { x: x1, y: y1 },
     ];
 }
-/** The 5th to 95th percentile box of a set of points (the library's region box), as four corners. */
+/**
+ * The region box the library places on a set of points (roiProfile.ts percentileBounds: x at the 5th and 95th, y at the 3rd
+ * and 97th percentile), as four corners, so rung Z puts the regions where the last found face had them.
+ */
 function percentileBox(lm) {
-    const q = (v, p) => v[Math.min(v.length - 1, Math.max(0, Math.round(p * (v.length - 1))))];
-    const xs = lm.map((p) => p.x).sort((a, b) => a - b);
-    const ys = lm.map((p) => p.y).sort((a, b) => a - b);
-    return boxCorners(q(xs, 0.05), q(ys, 0.05), q(xs, 0.95), q(ys, 0.95));
+    const c = (v) => Math.min(1, Math.max(0, v));
+    const q = (v, p) => v[Math.min(v.length - 1, Math.max(0, Math.floor((v.length - 1) * p)))];
+    const xs = lm.map((p) => c(p.x)).sort((a, b) => a - b);
+    const ys = lm.map((p) => c(p.y)).sort((a, b) => a - b);
+    return boxCorners(q(xs, 0.05), q(ys, 0.03), q(xs, 0.95), q(ys, 0.97));
 }
 export class FinderLadder {
     constructor(rungs, opts = {}) {

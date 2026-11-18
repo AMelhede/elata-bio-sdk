@@ -26,7 +26,7 @@ export declare const LADDER_KEEP_FACTOR = 3;
 export declare const LADDER_KEEP_MAX_MS = 2000;
 export declare const ASSUMED_BOX_W = 0.4;
 export declare const ASSUMED_BOX_H = 0.5;
-/** Owner item 1a (SPEC-UNIVERSAL section 6): with no finder answer, a number from the assumed box at level low, faceKnown false. */
+/** SPEC-UNIVERSAL section 6 item 1a: with no finder answer, a number from the assumed box at level low, faceKnown false. */
 export declare const READING_ASSUME_FACE = true;
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
 export type FinderAnswer = {

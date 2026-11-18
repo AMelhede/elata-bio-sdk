@@ -776,20 +776,28 @@ export class RppgSession {
 		return typeof s.pictureStalled === "function" ? s.pictureStalled() : false;
 	}
 
+	private webglProbe: boolean | null | undefined = undefined;
+
 	/** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
 	getSelfCheck(): RppgSelfCheck {
 		const g = globalThis as Record<string, unknown>;
 		const src = this.source as { getFrameHealth?: () => FrameHealthCheck };
 		const video = this.internals.video as unknown as { requestVideoFrameCallback?: unknown } | undefined;
-		let webgl: boolean | null = null;
-		try {
-			if (typeof document !== "undefined") {
-				const c = document.createElement("canvas");
-				webgl = !!(c.getContext?.("webgl2") ?? c.getContext?.("webgl"));
+		// WebGL is probed once a session (a context made on every call would push the finder's own context out), then released.
+		if (this.webglProbe === undefined) {
+			this.webglProbe = null;
+			try {
+				if (typeof document !== "undefined") {
+					const c = document.createElement("canvas");
+					const gl = (c.getContext?.("webgl2") ?? c.getContext?.("webgl")) as WebGLRenderingContext | null;
+					this.webglProbe = !!gl;
+					gl?.getExtension?.("WEBGL_lose_context")?.loseContext();
+				}
+			} catch {
+				this.webglProbe = false;
 			}
-		} catch {
-			webgl = false;
 		}
+		const webgl = this.webglProbe;
 		const ladder = this.internals.ladder ?? null;
 		return {
 			wasm: typeof g.WebAssembly === "object" && g.WebAssembly != null,

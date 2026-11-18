@@ -454,6 +454,7 @@ export declare class RppgSession {
      */
     /** G4: the picture is frozen (its frame counter stopped too) or reads keep failing; false for a source without the check. */
     pictureStalled(): boolean;
+    private webglProbe;
     /** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
     getSelfCheck(): RppgSelfCheck;
     getSlowSwitch(): SlowSwitchRecord | null;
