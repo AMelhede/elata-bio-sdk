@@ -146,6 +146,33 @@ export const READING_PAUSE_ON_GAP = true;
  */
 export const READING_RETURN_RESTART_MS = 10_000;
 /**
+ * The return moment (product rule 2026-11-18, SPEC-BG option 1): on every return of the page from hidden (document
+ * visibilitychange to visible, or markReturn() from an app or a replay) the number on screen becomes the last reading and the
+ * 30 s first-number clock restarts, whatever the number's age and whether frames kept coming while hidden (a background burst
+ * reading through the return), so a new number is on screen within READING_FORCE_FIRST_MS of face time after every return.
+ * (2026-11-18 bench: Chromium and Firefox with WebGL, a burst reading through the return, got no new number for 44.8 face-s;
+ * a received return after 8.4 s hidden got one at 34 face-s.) The age label follows READING_AGE_LABEL_MS. false: as before.
+ */
+export const READING_RETURN_ON_VISIBLE = true;
+/** At a return, the age label shows only on a number this old or older (product rule 2026-11-18: a held number under 60 s has no age label). A stored reading at a session start (setLast) keeps its label from the first second. */
+export const READING_AGE_LABEL_MS = 60_000;
+/** Page returns from hidden counted once per module (one listener, never one per display): each display compares its own count. */
+let visibleReturns = 0;
+let visibleListening = false;
+let visibleWasHidden = false;
+function listenVisible(): void {
+	if (visibleListening || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+	visibleListening = true;
+	visibleWasHidden = document.visibilityState === "hidden";
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") visibleWasHidden = true;
+		else if (document.visibilityState === "visible" && visibleWasHidden) {
+			visibleWasHidden = false;
+			visibleReturns++;
+		}
+	});
+}
+/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
@@ -237,6 +264,11 @@ export class PulseDisplay {
 	private faceMs = 0;
 	private tickMs: number | null = null;
 	private tickFace = true;
+	/** READING_RETURN_ON_VISIBLE: the page returns this display has acted on, and a return marked by markReturn(). */
+	private returnsSeen = 0;
+	private returnMarked = false;
+	/** The last reading came from a return (onReturn), not from setLast: its label follows READING_AGE_LABEL_MS. */
+	private lastFromReturn = false;
 	/** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_FACE_STEP_MAX_MS), for the forced rules' margin. */
 	private steps: number[] = [];
 	/** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
@@ -280,6 +312,8 @@ export class PulseDisplay {
 		} = {},
 	) {
 		this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
+		listenVisible();
+		this.returnsSeen = visibleReturns;
 		const ls = options.lowSteadyMs ?? READING_LOW_STEADY_MS;
 		if (!(ls >= 0 && Number.isFinite(ls)))
 			throw new RangeError(`PulseDisplay lowSteadyMs must be 0 or more, not ${ls}`);
@@ -431,6 +465,7 @@ export class PulseDisplay {
 	 * app shows the latest reading and when it was taken while it measures. Null clears it.
 	 */
 	setLast(last: { bpm: number; atMs: number } | null): void {
+		this.lastFromReturn = false;
 		this.last =
 			last != null &&
 			Number.isFinite(last.bpm) &&
@@ -470,7 +505,12 @@ export class PulseDisplay {
 			this.steadyRun = [];
 			this.steadyFromMs = null;
 		}
-		if (face === true && this.tickMs != null && (!this.tickFace || !steady)) this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs);
+		const pageBack = READING_RETURN_ON_VISIBLE && (this.returnMarked || this.returnsSeen !== visibleReturns);
+		if (pageBack && face === true) {
+			this.returnMarked = false;
+			this.returnsSeen = visibleReturns;
+			this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs, true);
+		} else if (face === true && this.tickMs != null && (!this.tickFace || !steady)) this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs);
 		// A push after a hole is a return too (SPEC-READING-3 G3): the view that follows it at the same moment sees no step.
 		else if (face == null && step != null && !steady) this.onReturn(atMs, step);
 		this.tickMs = atMs;
@@ -478,9 +518,15 @@ export class PulseDisplay {
 		if (face === true) this.frameAtMs = atMs;
 	}
 
-	private onReturn(atMs: number, awayMs: number): void {
-		if (!this.machine || !this.shown || (atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS)) return;
+	/** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
+	markReturn(): void {
+		this.returnMarked = true;
+	}
+
+	private onReturn(atMs: number, awayMs: number, pageBack = false): void {
+		if (!this.machine || !this.shown || (!pageBack && atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS)) return;
 		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
+		this.lastFromReturn = true;
 		this.restart();
 		this.shownTier = null;
 		this.forced = false;
@@ -567,7 +613,7 @@ export class PulseDisplay {
 		const v = this.plainView(nowMs);
 		if (v.kind === "measuring") return { kind: "measuring", state: "measuring" };
 		// No number of this session yet: the last stored reading (setLast) while measuring, with its age once over the floor.
-		if (!this.shown) return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
+		if (!this.shown) return { ...v, state: "measuring", ...(this.last && (!this.lastFromReturn || nowMs - this.last.atMs >= READING_AGE_LABEL_MS) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
@@ -634,6 +680,9 @@ export class PulseDisplay {
 		this.steps = [];
 		this.tickMs = null;
 		this.tickFace = true;
+		this.returnsSeen = visibleReturns;
+		this.returnMarked = false;
+		this.lastFromReturn = false;
 		this.frameAtMs = null;
 		this.shownSource = null;
 		this.lastShownBpm = null;
