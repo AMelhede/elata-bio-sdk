@@ -1,4 +1,5 @@
 import { frameAdvanceGate } from "./frameAdvance";
+import { FrameHealth, type FrameHealthCheck } from "./frameHealth";
 import {
 	type ResolvedRppgFixSwitches,
 	type RppgFixesOption,
@@ -99,6 +100,8 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	private vfcHandle: number | null = null;
 	private smoothedFaceRoi: ROI | null = null;
 	private lastError: FrameSourceError | null = null;
+	/** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
+	private health = new FrameHealth();
 	/**
 	 * Session option faceFinderWorker: the face finder in a Web Worker (faceFinderWorker.ts), or null for the finder on
 	 * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
@@ -318,6 +321,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		this.dutyTimer = null;
 		this.backgroundDuty?.visible(performance.now());
 		this.clockPath = null;
+		this.health = new FrameHealth();
 		this.clockOffset = 0;
 		this.lastTs = null;
 		const cancel = (this.video as any).cancelVideoFrameCallback;
@@ -329,6 +333,22 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 
 	getLastError(): FrameSourceError | null {
 		return this.lastError;
+	}
+
+	/** G4: the frame clock in use, a frozen picture, failed reads (frameHealth.ts), for a self-check and the camera state. */
+	getFrameHealth(): FrameHealthCheck {
+		return this.health.check();
+	}
+
+	/** G4: the picture is frozen or reads keep failing: the camera is stalled whatever the browser's frame counter says. */
+	pictureStalled(): boolean {
+		return this.health.stalled();
+	}
+
+	/** A video file (no stream, a source URL): its mediaTime is its own true clock at any playback rate. */
+	private playsFile(): boolean {
+		const v = this.video as { srcObject?: unknown; currentSrc?: string; src?: string };
+		return v.srcObject == null && !!(v.currentSrc || v.src);
 	}
 
 	/** Switches this source honours (analysisWidth). */
@@ -380,6 +400,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 					this.canvas.height,
 				);
 		} catch (error) {
+			this.health.readFailed();
 			this.reportError("capture_failed", "capture", error);
 			return;
 		}
@@ -453,8 +474,9 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 			}
 		}
 
+		let img: { data: Uint8ClampedArray };
 		try {
-			const img = read
+			img = read
 				? { data: read.pixels }
 				: this.ctx.getImageData(
 						0,
@@ -462,15 +484,19 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 						this.canvas.width,
 						this.canvas.height,
 					);
+		} catch (error) {
+			this.health.readFailed();
+			this.reportError("capture_failed", "capture", error);
+			return;
+		}
+		// G4: a frozen picture is a stopped camera, never a pulse: the frame is not passed on, so the session states "no frames".
+		if (this.health.picture(now, img.data)) return;
+		try {
+			// G4: the video callback's mediaTime unless the clock check found it standing still or at the wrong rate (a file plays on its own clock).
+			const media = typeof metadata?.mediaTime === "number" && metadata.mediaTime > 0 ? metadata.mediaTime * 1000 : now;
 			const ts = trackFrame
 				? this.frameClock(trackFrame.timestamp / 1000, "track", now)
-				: this.frameClock(
-						typeof metadata?.mediaTime === "number" && metadata.mediaTime > 0
-							? metadata.mediaTime * 1000
-							: now,
-						"video",
-						now,
-					);
+				: this.frameClock(this.playsFile() ? media : this.health.time(media, now), "video", now);
 			const frame: Frame = {
 				data: img.data,
 				width: this.canvas.width,

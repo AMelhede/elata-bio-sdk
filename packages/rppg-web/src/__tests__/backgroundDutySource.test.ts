@@ -20,8 +20,12 @@ class FakeCtx {
     }
   }
   drawImage() {}
+  private reads = 0;
   getImageData(_x: number, _y: number, w: number, h: number) {
-    return { data: this.data.slice(0, w * h * 4) } as ImageData;
+    // A camera's sensor noise: the first pixel's green moves by one level on every read (a frozen picture is a stopped camera, frameHealth.ts).
+    const data = this.data.slice(0, w * h * 4);
+    data[1] = (data[1] + (this.reads++ % 2)) & 255;
+    return { data } as ImageData;
   }
 }
 

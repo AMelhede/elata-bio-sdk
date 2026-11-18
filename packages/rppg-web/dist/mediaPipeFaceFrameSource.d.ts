@@ -1,3 +1,4 @@
+import { type FrameHealthCheck } from "./frameHealth.js";
 import { type ResolvedRppgFixSwitches, type RppgFixesOption } from "./fixSwitches.js";
 import { Frame, FrameSource, type FrameSourceError } from "./frameSource.js";
 import type { FaceLandmarkerLike } from "./mediapipeLoader.js";
@@ -64,6 +65,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private vfcHandle;
     private smoothedFaceRoi;
     private lastError;
+    /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
+    private health;
     /**
      * Session option faceFinderWorker: the face finder in a Web Worker (faceFinderWorker.ts), or null for the finder on
      * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
@@ -133,6 +136,12 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private frameClock;
     stop(): Promise<void>;
     getLastError(): FrameSourceError | null;
+    /** G4: the frame clock in use, a frozen picture, failed reads (frameHealth.ts), for a self-check and the camera state. */
+    getFrameHealth(): FrameHealthCheck;
+    /** G4: the picture is frozen or reads keep failing: the camera is stalled whatever the browser's frame counter says. */
+    pictureStalled(): boolean;
+    /** A video file (no stream, a source URL): its mediaTime is its own true clock at any playback rate. */
+    private playsFile;
     /** Switches this source honours (analysisWidth). */
     readonly fixes: ResolvedRppgFixSwitches;
     /** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH with analysisWidth on, else full size as published. */

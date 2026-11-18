@@ -15,7 +15,7 @@ import {
 	readingOf,
 	type ReadingState,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FORCE_ANY_BEST, READING_FORCE_ON_WALL, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FORCE_ANY_BEST, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVELS_BY_KIND } from "../kindDefaults";
 
 // SPEC-READING-2 (2026-11-17): level v2 by evidence class and the meter band, the clocks on face time, the line capped by
@@ -528,8 +528,7 @@ describe("owner bars on every frame rate and noise level (READING_PEAK_FALLBACK)
 			expect(b.ages).toBe(0);
 		});
 	}
-	it("the peak is level low on every kind (tier 0) and needs READING_FIRST_S of frames; wall-time forcing is off (face time is the bar)", () => {
-		expect(READING_FORCE_ON_WALL).toBe(false);
+	it("the peak is level low on every kind (tier 0) and needs READING_FIRST_S of frames (the wall-time switch is deleted: one clock, G1)", () => {
 		const v = session(1.5, 12, 72, 0.25, 0.05);
 		const firstPeak = v.find((x) => x.source === "peak");
 		expect(firstPeak?.tier).toBe(0);

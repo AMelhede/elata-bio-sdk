@@ -84,10 +84,24 @@ export declare function levelOf(tier: number, cuts?: Readonly<LevelCuts>): Readi
  * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
  * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
  * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
- * PAUSED (READING_PAUSE_ON_GAP): no frame for over READING_FACE_STEP_MAX_MS (a stalled camera or a hidden page): both clocks are
- * paused and the last number stays with its age; the app says "Paused".
+ * PAUSED (READING_PAUSE_ON_GAP): the camera is stalled or off (CameraState), or no frame for over READING_FACE_STEP_MAX_MS with
+ * the old "noFrames" reason: both clocks are paused and the last number stays with its age; the app says "Paused".
  */
 export type DisplayState = "measuring" | "live" | "held" | "noFace" | "paused";
+/**
+ * The camera as the browser reports it (displayTick.ts CameraAliveMeter), never as our analysis keeps up with it: "alive", a
+ * live unmuted track on a visible page whose frame counter advanced within CAMERA_STALL_MS; "stalled", live but no new frame for
+ * that long (or a picture that does not change, or reads that fail: frameHealth.ts); "off", ended, muted or the page hidden.
+ * A camera restart the page makes itself is alive: that time is ours, not the person's.
+ */
+export type CameraState = "alive" | "stalled" | "off";
+/** A face: true or false from a finder that ran, "unknown" while no finder has answered (it counts as in view, never as no face). */
+export type FaceState = boolean | "unknown";
+/**
+ * The deadline clock (G1, one clock): every step between two calls with the camera alive and a face not known to be gone counts
+ * whole, however long our own analysis took; only a step over this is a hole (the return rule, READING_RETURN_RESTART_MS).
+ */
+export declare const READING_CLOCK_HOLE_MS = 10000;
 /** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
 export declare const READING_LIVE_MS = 2000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
@@ -95,9 +109,9 @@ export declare const READING_FORCE_FIRST_MS = 30000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export declare const READING_FORCE_GAP_MS = 60000;
 /**
- * The two forced rules count face time (SPEC-READING-2 section 3): only the time in which a frame with a face reached the check.
- * Each push carrying the best estimate and each view with a face adds the step since the call before when it is this long or
- * shorter; a longer step is a hole in the frames (a slow or stalled camera, a hidden page) and adds nothing. No frame is no face.
+ * A gap in the frames for the old "noFrames" reason and for rule S: no frame for longer than this is a gap (PAUSED with
+ * "noFrames", a steady run broken). It is no longer the deadline clock's rule: a slow analysis with the camera alive counts
+ * (READING_CLOCK_HOLE_MS), since the person's face was in front of a delivering camera all that time.
  */
 export declare const READING_FACE_STEP_MAX_MS = 2000;
 /**
@@ -107,6 +121,11 @@ export declare const READING_FACE_STEP_MAX_MS = 2000;
  * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time).
  */
 export declare const READING_FORCE_MARGIN_CALLS = 10;
+/**
+ * G1: the margin also remembers every step of the last this long of calls, so one long step (a main thread stalled by a
+ * slow analysis, every 20 s on a slow device) still sets the margin when the deadline comes 10 calls after it.
+ */
+export declare const READING_FORCE_MARGIN_WINDOW_MS = 30000;
 export declare const READING_FORCE_MARGIN_FACTOR = 1.5;
 export declare const READING_FORCE_MARGIN_MAX_MS = 5000;
 /**
@@ -130,17 +149,22 @@ export declare const READING_PAUSE_ON_GAP = true;
  */
 export declare const READING_RETURN_RESTART_MS = 10000;
 /**
+ * The return moment (product rule 2026-11-18, SPEC-BG option 1): on every return of the page from hidden (document
+ * visibilitychange to visible, or markReturn() from an app or a replay) the number on screen becomes the last reading and the
+ * 30 s first-number clock restarts, whatever the number's age and whether frames kept coming while hidden (a background burst
+ * reading through the return), so a new number is on screen within READING_FORCE_FIRST_MS of face time after every return.
+ * (2026-11-18 bench: Chromium and Firefox with WebGL, a burst reading through the return, got no new number for 44.8 face-s;
+ * a received return after 8.4 s hidden got one at 34 face-s.) The age label follows READING_AGE_LABEL_MS. false: as before.
+ */
+export declare const READING_RETURN_ON_VISIBLE = true;
+/** At a return, the age label shows only on a number this old or older (product rule 2026-11-18: a held number under 60 s has no age label). A stored reading at a session start (setLast) keeps its label from the first second. */
+export declare const READING_AGE_LABEL_MS = 60000;
+/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
  */
 export declare const READING_LOW_STEADY_MS = 0;
-/**
- * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
- * face time (STATEMACHINE.md, QUEUE 2026-11-17), so a hidden page or a stalled camera never counts; kept as a switch for the
- * bench's wall-time cells (K8).
- */
-export declare const READING_FORCE_ON_WALL = false;
 /**
  * The same reading rule: when a number is due and no fresh estimate exists (after a gap, or the engine has no rate), the newest best
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
@@ -171,11 +195,13 @@ type Levelled = {
     ageText?: string;
     atMs?: number;
     source?: DisplaySource;
+    faceKnown?: false;
 };
 export type PulseDisplayView = {
     kind: "measuring";
     reason?: "noFace" | "noFrames";
     state?: DisplayState;
+    faceKnown?: false;
     held?: {
         bpm: number;
         atMs: number;
@@ -227,19 +253,21 @@ export declare class PulseDisplay {
     private steadyFromMs;
     private readonly lowSteadyMs;
     private forced;
-    /** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time and whether it had a face, and the face time at the first-number clock's start and at the newest number. */
+    /** The deadline clock (READING_CLOCK_HOLE_MS): the total, the last call's time and whether it had a face, and the clock at the first-number clock's start and at the newest number. */
     private faceMs;
     private tickMs;
     private tickFace;
-    /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_FACE_STEP_MAX_MS), for the forced rules' margin. */
+    /** READING_RETURN_ON_VISIBLE: the page returns this display has acted on, and a return marked by markReturn(). */
+    private returnsSeen;
+    private returnMarked;
+    /** The last reading came from a return (onReturn), not from setLast: its label follows READING_AGE_LABEL_MS. */
+    private lastFromReturn;
+    /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_CLOCK_HOLE_MS), for the forced rules' margin. */
     private steps;
     /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
     private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
-    /** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
-    private wallAtStartMs;
-    private wallAtNewMs;
     /**
      * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
      * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -309,16 +337,27 @@ export declare class PulseDisplay {
         atMs: number;
     } | null): void;
     /**
-     * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
-     * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
+     * What the screen shows at `nowMs` (one clock, performance.now-based from displayTick.ts). `face` false (a finder that ran
+     * found none; the session's reading is null for no face): "measuring" with reason noFace, the one time a number is withheld;
+     * the held number comes back with its age when the face returns. "unknown" (no finder has answered): in view, the view
+     * carries `faceKnown: false`. `camera` (CameraState, "alive" when left out): "stalled" or "off" pause both clocks and the
+     * view is PAUSED with the last number. The old third argument "noFrames" (with face false) still reads as before.
      */
-    view(nowMs: number, faceInView?: boolean, reason?: "noFrames"): PulseDisplayView;
+    view(nowMs: number, face?: FaceState, camera?: CameraState | "noFrames"): PulseDisplayView;
+    /**
+     * How long until the forced rules are due on the deadline clock if the camera stays alive with a face (ms, 0 when due now,
+     * null with nothing to force): a tick (displayTick.ts) calls view again at that moment, so a forced number never waits for
+     * the interval's phase.
+     */
+    dueInMs(): number | null;
     /**
      * One call on the face clock: `face` true or false from a view, null from a push (which never starts or ends face time). A
      * view with a face after one without, or after a hole, is a return: a number on screen over READING_FORCE_GAP_MS old
      * becomes the last reading with its age and the first-number clock restarts, as at a session start.
      */
     private tick;
+    /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
+    markReturn(): void;
     private onReturn;
     /** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
     private steadyAdd;
@@ -329,7 +368,7 @@ export declare class PulseDisplay {
     private plainView;
     /** A reading of another tier takes the screen: the median, the refresh clock, the hold and the smoother start over. */
     private restart;
-    /** The face time this display has counted (ms; READING_FACE_STEP_MAX_MS), the clock the two forced rules run on, for a page's record and a scorer. */
+    /** The time this display has counted (ms; READING_CLOCK_HOLE_MS), the clock the two forced rules run on, for a page's record and a scorer. */
     faceTimeMs(): number;
     /** The face time (faceTimeMs) at which the newest number went on screen, for a page's record and a scorer. */
     numberFaceMs(): number;

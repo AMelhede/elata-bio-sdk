@@ -1,0 +1,75 @@
+/**
+ * The display's tick (SPEC-UNIVERSAL G1 and G2): one timer started when the camera opens, before any model loads, that asks
+ * the display what the screen shows. Its clock is performance.now. Whether the camera is alive comes from the browser's own
+ * frame counter, never from how fast the analysis keeps up, so the 30 s and 60 s deadlines count the person's time in front
+ * of a delivering camera on any device, however slow.
+ */
+import type { CameraState, FaceState, PulseDisplay, PulseDisplayView } from "./pulseDisplay.js";
+/** The tick's period: four views a second, so a deadline is met within a quarter second of its moment. */
+export declare const DISPLAY_TICK_MS = 250;
+/** A live camera whose frame counter has not moved for this long is stalled. */
+export declare const CAMERA_STALL_MS = 2000;
+/** What the meter reads from a video element: any of these may be missing on an old engine. */
+export type MeterVideo = {
+    currentTime?: number;
+    getVideoPlaybackQuality?: () => {
+        totalVideoFrames?: number;
+    };
+    requestVideoFrameCallback?: (cb: (now: number, meta: {
+        presentedFrames?: number;
+    }) => void) => number;
+    cancelVideoFrameCallback?: (handle: number) => void;
+};
+/** The camera track: readyState "ended" and muted are the browser's own word that no frames come. */
+export type MeterTrack = {
+    readyState?: string;
+    muted?: boolean;
+};
+/**
+ * The browser's frame counter, whichever exists first: presentedFrames from requestVideoFrameCallback, else
+ * getVideoPlaybackQuality().totalVideoFrames, else currentTime. state() is "alive" while it advanced within CAMERA_STALL_MS,
+ * "stalled" when it did not, "off" with the track ended or muted or the page hidden. restarting(true) marks a camera restart
+ * the page itself makes: alive until restarting(false). pictureStalled (frameHealth.ts) turns a counter that moves over a
+ * picture that does not change, or reads that fail, into "stalled" too.
+ */
+export declare class CameraAliveMeter {
+    private readonly video;
+    private readonly track;
+    private readonly hidden;
+    private readonly pictureStalled;
+    private presented;
+    private vfcHandle;
+    private lastCount;
+    private movedAtMs;
+    private restart;
+    constructor(video: MeterVideo | null, track?: () => MeterTrack | null, hidden?: () => boolean, pictureStalled?: () => boolean);
+    /** The frame count the browser reports now, or null when the engine gives none. */
+    private count;
+    restarting(on: boolean): void;
+    state(nowMs: number): CameraState;
+    stop(): void;
+}
+export type DisplayTickOptions = {
+    display: PulseDisplay;
+    /** The camera now (a CameraAliveMeter's state, or the page's own). */
+    camera: (nowMs: number) => CameraState;
+    /** The face now: "unknown" until a finder answers. */
+    face: () => FaceState;
+    /** Called before each view, for the page to push the session's reading on the same clock (optional). */
+    beforeView?: (nowMs: number) => void;
+    onView: (view: PulseDisplayView, nowMs: number) => void;
+    now?: () => number;
+    intervalMs?: number;
+    setTimer?: (fn: () => void, ms: number) => unknown;
+    clearTimer?: (handle: unknown) => void;
+};
+/**
+ * Starts the tick: one view at once (the early first tick, so the clock starts when the camera opens), then every intervalMs,
+ * plus one extra view at the moment the forced rules fall due when that comes before the next interval (PulseDisplay.dueInMs),
+ * so a forced number never waits for the timer's phase. stop() ends both.
+ */
+export declare function startDisplayTick(o: DisplayTickOptions): {
+    stop: () => void;
+    tickNow: () => void;
+};
+//# sourceMappingURL=displayTick.d.ts.map

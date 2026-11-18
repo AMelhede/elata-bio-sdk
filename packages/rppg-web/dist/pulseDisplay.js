@@ -73,6 +73,11 @@ export function levelOf(tier, cuts = UNCALIBRATED_LEVEL_CUTS) {
         return "medium";
     return "low";
 }
+/**
+ * The deadline clock (G1, one clock): every step between two calls with the camera alive and a face not known to be gone counts
+ * whole, however long our own analysis took; only a step over this is a hole (the return rule, READING_RETURN_RESTART_MS).
+ */
+export const READING_CLOCK_HOLE_MS = 10000;
 /** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
 export const READING_LIVE_MS = 2000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
@@ -80,9 +85,9 @@ export const READING_FORCE_FIRST_MS = 30000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export const READING_FORCE_GAP_MS = 60000;
 /**
- * The two forced rules count face time (SPEC-READING-2 section 3): only the time in which a frame with a face reached the check.
- * Each push carrying the best estimate and each view with a face adds the step since the call before when it is this long or
- * shorter; a longer step is a hole in the frames (a slow or stalled camera, a hidden page) and adds nothing. No frame is no face.
+ * A gap in the frames for the old "noFrames" reason and for rule S: no frame for longer than this is a gap (PAUSED with
+ * "noFrames", a steady run broken). It is no longer the deadline clock's rule: a slow analysis with the camera alive counts
+ * (READING_CLOCK_HOLE_MS), since the person's face was in front of a delivering camera all that time.
  */
 export const READING_FACE_STEP_MAX_MS = 2000;
 /**
@@ -92,6 +97,11 @@ export const READING_FACE_STEP_MAX_MS = 2000;
  * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time).
  */
 export const READING_FORCE_MARGIN_CALLS = 10;
+/**
+ * G1: the margin also remembers every step of the last this long of calls, so one long step (a main thread stalled by a
+ * slow analysis, every 20 s on a slow device) still sets the margin when the deadline comes 10 calls after it.
+ */
+export const READING_FORCE_MARGIN_WINDOW_MS = 30000;
 export const READING_FORCE_MARGIN_FACTOR = 1.5;
 export const READING_FORCE_MARGIN_MAX_MS = 5000;
 /**
@@ -115,17 +125,40 @@ export const READING_PAUSE_ON_GAP = true;
  */
 export const READING_RETURN_RESTART_MS = 10000;
 /**
+ * The return moment (product rule 2026-11-18, SPEC-BG option 1): on every return of the page from hidden (document
+ * visibilitychange to visible, or markReturn() from an app or a replay) the number on screen becomes the last reading and the
+ * 30 s first-number clock restarts, whatever the number's age and whether frames kept coming while hidden (a background burst
+ * reading through the return), so a new number is on screen within READING_FORCE_FIRST_MS of face time after every return.
+ * (2026-11-18 bench: Chromium and Firefox with WebGL, a burst reading through the return, got no new number for 44.8 face-s;
+ * a received return after 8.4 s hidden got one at 34 face-s.) The age label follows READING_AGE_LABEL_MS. false: as before.
+ */
+export const READING_RETURN_ON_VISIBLE = true;
+/** At a return, the age label shows only on a number this old or older (product rule 2026-11-18: a held number under 60 s has no age label). A stored reading at a session start (setLast) keeps its label from the first second. */
+export const READING_AGE_LABEL_MS = 60000;
+/** Page returns from hidden counted once per module (one listener, never one per display): each display compares its own count. */
+let visibleReturns = 0;
+let visibleListening = false;
+let visibleWasHidden = false;
+function listenVisible() {
+    if (visibleListening || typeof document === "undefined" || typeof document.addEventListener !== "function")
+        return;
+    visibleListening = true;
+    visibleWasHidden = document.visibilityState === "hidden";
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden")
+            visibleWasHidden = true;
+        else if (document.visibilityState === "visible" && visibleWasHidden) {
+            visibleWasHidden = false;
+            visibleReturns++;
+        }
+    });
+}
+/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
  */
 export const READING_LOW_STEADY_MS = 0;
-/**
- * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
- * face time (STATEMACHINE.md, QUEUE 2026-11-17), so a hidden page or a stalled camera never counts; kept as a switch for the
- * bench's wall-time cells (K8).
- */
-export const READING_FORCE_ON_WALL = false;
 /**
  * The same reading rule: when a number is due and no fresh estimate exists (after a gap, or the engine has no rate), the newest best
  * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
@@ -198,20 +231,24 @@ export class PulseDisplay {
         this.steadyRun = [];
         this.steadyFromMs = null;
         this.forced = false;
-        /** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time and whether it had a face, and the face time at the first-number clock's start and at the newest number. */
+        /** The deadline clock (READING_CLOCK_HOLE_MS): the total, the last call's time and whether it had a face, and the clock at the first-number clock's start and at the newest number. */
         this.faceMs = 0;
         this.tickMs = null;
         this.tickFace = true;
-        /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_FACE_STEP_MAX_MS), for the forced rules' margin. */
+        /** READING_RETURN_ON_VISIBLE: the page returns this display has acted on, and a return marked by markReturn(). */
+        this.returnsSeen = 0;
+        this.returnMarked = false;
+        /** The last reading came from a return (onReturn), not from setLast: its label follows READING_AGE_LABEL_MS. */
+        this.lastFromReturn = false;
+        /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_CLOCK_HOLE_MS), for the forced rules' margin. */
         this.steps = [];
         /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
-        /** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
-        this.wallAtStartMs = null;
-        this.wallAtNewMs = null;
         this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
+        listenVisible();
+        this.returnsSeen = visibleReturns;
         const ls = options.lowSteadyMs ?? READING_LOW_STEADY_MS;
         if (!(ls >= 0 && Number.isFinite(ls)))
             throw new RangeError(`PulseDisplay lowSteadyMs must be 0 or more, not ${ls}`);
@@ -256,8 +293,6 @@ export class PulseDisplay {
             this.machine = true;
             this.tiered = true;
             this.startMs ?? (this.startMs = atMs);
-            this.wallAtStartMs ?? (this.wallAtStartMs = atMs);
-            this.wallAtNewMs ?? (this.wallAtNewMs = atMs);
             this.tick(atMs, null);
             const own = bpm != null && Number.isFinite(bpm);
             const b = own ? bpm : best;
@@ -286,7 +321,6 @@ export class PulseDisplay {
         }
         this.shownSource = source ?? null;
         this.faceAtNewMs = this.faceMs;
-        this.wallAtNewMs = atMs;
         if (this.smoothS > 0) {
             this.pushSmooth(atMs, bpm);
             if (this.shown)
@@ -361,6 +395,7 @@ export class PulseDisplay {
      * app shows the latest reading and when it was taken while it measures. Null clears it.
      */
     setLast(last) {
+        this.lastFromReturn = false;
         this.last =
             last != null &&
                 Number.isFinite(last.bpm) &&
@@ -370,30 +405,55 @@ export class PulseDisplay {
                 : null;
     }
     /**
-     * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
-     * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
+     * What the screen shows at `nowMs` (one clock, performance.now-based from displayTick.ts). `face` false (a finder that ran
+     * found none; the session's reading is null for no face): "measuring" with reason noFace, the one time a number is withheld;
+     * the held number comes back with its age when the face returns. "unknown" (no finder has answered): in view, the view
+     * carries `faceKnown: false`. `camera` (CameraState, "alive" when left out): "stalled" or "off" pause both clocks and the
+     * view is PAUSED with the last number. The old third argument "noFrames" (with face false) still reads as before.
      */
-    view(nowMs, faceInView = true, reason) {
-        this.tick(nowMs, faceInView);
-        if (this.machine)
-            return this.machineView(nowMs, faceInView, reason);
-        if (!faceInView)
-            return { kind: "measuring", reason: reason === "noFrames" ? "noFrames" : "noFace" };
-        return this.plainView(nowMs);
+    view(nowMs, face = true, camera) {
+        const cam = camera === "stalled" || camera === "off" ? camera : "alive";
+        const reason = camera === "noFrames" || cam !== "alive" ? "noFrames" : undefined;
+        const inView = face !== false && cam === "alive";
+        this.tick(nowMs, inView, cam);
+        const v = this.machine
+            ? this.machineView(nowMs, inView, reason, cam !== "alive")
+            : !inView
+                ? { kind: "measuring", reason: reason === "noFrames" ? "noFrames" : "noFace" }
+                : this.plainView(nowMs);
+        return face === "unknown" && inView ? { ...v, faceKnown: false } : v;
+    }
+    /**
+     * How long until the forced rules are due on the deadline clock if the camera stays alive with a face (ms, 0 when due now,
+     * null with nothing to force): a tick (displayTick.ts) calls view again at that moment, so a forced number never waits for
+     * the interval's phase.
+     */
+    dueInMs() {
+        if (!this.machine)
+            return null;
+        const m = this.forceMarginMs();
+        const gap = READING_FORCE_GAP_MS - (this.faceMs - this.faceAtNewMs) - m;
+        const left = this.shown == null ? Math.min(READING_FORCE_FIRST_MS - (this.faceMs - this.faceAtStartMs) - m, gap) : gap;
+        return Math.max(0, left);
     }
     /**
      * One call on the face clock: `face` true or false from a view, null from a push (which never starts or ends face time). A
      * view with a face after one without, or after a hole, is a return: a number on screen over READING_FORCE_GAP_MS old
      * becomes the last reading with its age and the first-number clock restarts, as at a session start.
      */
-    tick(atMs, face) {
+    tick(atMs, face, camera = "alive") {
         const step = this.tickMs == null ? null : atMs - this.tickMs;
         const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
-        if (face !== false && this.tickFace && steady && step != null)
+        // G1: the whole step counts with the camera alive and a face not known gone, however long the analysis took; a step over
+        // READING_CLOCK_HOLE_MS is a hole.
+        const inClock = step != null && step >= 0 && step <= READING_CLOCK_HOLE_MS;
+        const counts = camera === "alive" && face !== false && this.tickFace && inClock && step != null;
+        if (counts && step != null)
             this.faceMs += step;
-        if (steady && step != null && step > 0) {
-            this.steps.push(step);
-            if (this.steps.length > READING_FORCE_MARGIN_CALLS)
+        // The margin learns from the steps the clock spans (a gap with no camera or no face is not a call's length).
+        if (counts && step != null && step > 0) {
+            this.steps.push({ atMs, step });
+            while (this.steps.length > READING_FORCE_MARGIN_CALLS && this.steps[0].atMs < atMs - READING_FORCE_MARGIN_WINDOW_MS)
                 this.steps.shift();
         }
         // A hole (G1): a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
@@ -402,7 +462,13 @@ export class PulseDisplay {
             this.steadyRun = [];
             this.steadyFromMs = null;
         }
-        if (face === true && this.tickMs != null && (!this.tickFace || !steady))
+        const pageBack = READING_RETURN_ON_VISIBLE && (this.returnMarked || this.returnsSeen !== visibleReturns);
+        if (pageBack && face === true) {
+            this.returnMarked = false;
+            this.returnsSeen = visibleReturns;
+            this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs, true);
+        }
+        else if (face === true && this.tickMs != null && (!this.tickFace || !steady))
             this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs);
         // A push after a hole is a return too (SPEC-READING-3 G3): the view that follows it at the same moment sees no step.
         else if (face == null && step != null && !steady)
@@ -413,15 +479,19 @@ export class PulseDisplay {
         if (face === true)
             this.frameAtMs = atMs;
     }
-    onReturn(atMs, awayMs) {
-        if (!this.machine || !this.shown || (atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS))
+    /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
+    markReturn() {
+        this.returnMarked = true;
+    }
+    onReturn(atMs, awayMs, pageBack = false) {
+        if (!this.machine || !this.shown || (!pageBack && atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS))
             return;
         this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
+        this.lastFromReturn = true;
         this.restart();
         this.shownTier = null;
         this.forced = false;
         this.faceAtStartMs = this.faceMs;
-        this.wallAtStartMs = atMs;
     }
     /** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
     steadyAdd(bpm) {
@@ -446,33 +516,27 @@ export class PulseDisplay {
         return this.lowSteadyMs > 0 && this.steadyFromMs != null && this.faceMs - this.steadyFromMs >= this.lowSteadyMs;
     }
     /** The state machine's view: the two forced rules first, then the state of the number on screen. */
-    machineView(nowMs, faceInView, reason) {
+    machineView(nowMs, faceInView, reason, stalled = false) {
         this.startMs ?? (this.startMs = nowMs);
-        this.wallAtStartMs ?? (this.wallAtStartMs = nowMs);
-        this.wallAtNewMs ?? (this.wallAtNewMs = nowMs);
         const heldOf = (h) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) });
         if (!faceInView) {
             const h = this.shown ?? this.last;
             const why = reason === "noFrames" ? "noFrames" : "noFace";
             // No frames for over READING_FACE_STEP_MAX_MS after a frame with a face: paused, the last number kept with its age (a face lost with frames still coming is NO FACE).
-            if (READING_PAUSE_ON_GAP && why === "noFrames" && this.frameAtMs != null && nowMs - this.frameAtMs > READING_FACE_STEP_MAX_MS)
+            if (READING_PAUSE_ON_GAP && why === "noFrames" && (stalled || (this.frameAtMs != null && nowMs - this.frameAtMs > READING_FACE_STEP_MAX_MS)))
                 return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h) } : { kind: "measuring", reason: why, state: "paused" };
             return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
         }
         const b = this.best;
         const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
-        // Both clocks run on face time (READING_FACE_STEP_MAX_MS): a camera that stops is not a face in view. G3: after a return
+        // Both rules run on the deadline clock (READING_CLOCK_HOLE_MS): a camera that stops is not a face in view. G3: after a return
         // with no number on screen the first-number clock runs, but never past READING_FORCE_GAP_MS since the last new number.
-        // READING_FORCE_ON_WALL: the same two bounds on wall time as well, whichever comes first (a face in view at this view).
-        const wall = READING_FORCE_ON_WALL;
-        const wallFirst = wall && this.wallAtStartMs != null && nowMs - this.wallAtStartMs >= READING_FORCE_FIRST_MS;
-        const wallGap = wall && this.wallAtNewMs != null && nowMs - this.wallAtNewMs >= READING_FORCE_GAP_MS;
         // One call early (the margin: READING_FORCE_MARGIN_FACTOR times the longest recent step, capped): a number set now is on
         // screen before the next call could pass the bound, so it is there BY 30 s and 60 s of face time at any call rate and jitter.
         const faceNext = this.faceMs + this.forceMarginMs();
         const due = this.shown == null
-            ? faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
-            : faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
+            ? faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
+            : faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS;
         if (due) {
             // SPEC-R7: a due number is the most accurate one the signal gives, the first link that exists:
             // the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
@@ -495,7 +559,6 @@ export class PulseDisplay {
                 this.shownTier = 0;
                 this.forced = true;
                 this.faceAtNewMs = this.faceMs;
-                this.wallAtNewMs = nowMs;
             }
         }
         const v = this.plainView(nowMs);
@@ -503,7 +566,7 @@ export class PulseDisplay {
             return { kind: "measuring", state: "measuring" };
         // No number of this session yet: the last stored reading (setLast) while measuring, with its age once over the floor.
         if (!this.shown)
-            return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
+            return { ...v, state: "measuring", ...(this.last && (!this.lastFromReturn || nowMs - this.last.atMs >= READING_AGE_LABEL_MS) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
         const age = nowMs - this.shown.atMs;
         const state = age <= READING_LIVE_MS ? "live" : "held";
         // A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
@@ -544,7 +607,7 @@ export class PulseDisplay {
         this.hystPending = null;
         this.smooth = null;
     }
-    /** The face time this display has counted (ms; READING_FACE_STEP_MAX_MS), the clock the two forced rules run on, for a page's record and a scorer. */
+    /** The time this display has counted (ms; READING_CLOCK_HOLE_MS), the clock the two forced rules run on, for a page's record and a scorer. */
     faceTimeMs() {
         return this.faceMs;
     }
@@ -556,8 +619,8 @@ export class PulseDisplay {
     forceMarginMs() {
         let m = 0;
         for (const x of this.steps)
-            if (x > m)
-                m = x;
+            if (x.step > m)
+                m = x.step;
         return Math.min(m * READING_FORCE_MARGIN_FACTOR, READING_FORCE_MARGIN_MAX_MS);
     }
     reset() {
@@ -565,6 +628,9 @@ export class PulseDisplay {
         this.steps = [];
         this.tickMs = null;
         this.tickFace = true;
+        this.returnsSeen = visibleReturns;
+        this.returnMarked = false;
+        this.lastFromReturn = false;
         this.frameAtMs = null;
         this.shownSource = null;
         this.lastShownBpm = null;
@@ -572,8 +638,6 @@ export class PulseDisplay {
         this.steadyFromMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
-        this.wallAtStartMs = null;
-        this.wallAtNewMs = null;
         this.shownTier = null;
         this.forced = false;
         this.best = null;

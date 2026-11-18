@@ -1,4 +1,5 @@
 import { frameAdvanceGate } from "./frameAdvance.js";
+import { FrameHealth } from "./frameHealth.js";
 import { resolveFixSwitches, } from "./fixSwitches.js";
 import { FACE_WORKER_MAX_AGE_MS } from "./faceFinderWorker.js";
 import { createBackgroundFrameFeed, } from "./backgroundFrames.js";
@@ -78,6 +79,8 @@ export class MediaPipeFaceFrameSource {
         this.vfcHandle = null;
         this.smoothedFaceRoi = null;
         this.lastError = null;
+        /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
+        this.health = new FrameHealth();
         /**
          * Session option faceFinderWorker: the face finder in a Web Worker (faceFinderWorker.ts), or null for the finder on
          * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
@@ -297,6 +300,7 @@ export class MediaPipeFaceFrameSource {
         this.dutyTimer = null;
         this.backgroundDuty?.visible(performance.now());
         this.clockPath = null;
+        this.health = new FrameHealth();
         this.clockOffset = 0;
         this.lastTs = null;
         const cancel = this.video.cancelVideoFrameCallback;
@@ -307,6 +311,19 @@ export class MediaPipeFaceFrameSource {
     }
     getLastError() {
         return this.lastError;
+    }
+    /** G4: the frame clock in use, a frozen picture, failed reads (frameHealth.ts), for a self-check and the camera state. */
+    getFrameHealth() {
+        return this.health.check();
+    }
+    /** G4: the picture is frozen or reads keep failing: the camera is stalled whatever the browser's frame counter says. */
+    pictureStalled() {
+        return this.health.stalled();
+    }
+    /** A video file (no stream, a source URL): its mediaTime is its own true clock at any playback rate. */
+    playsFile() {
+        const v = this.video;
+        return v.srcObject == null && !!(v.currentSrc || v.src);
     }
     /** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH with analysisWidth on, else full size as published. */
     frameSize(w, h) {
@@ -346,6 +363,7 @@ export class MediaPipeFaceFrameSource {
                 this.ctx.drawImage((trackFrame ?? this.video), 0, 0, this.canvas.width, this.canvas.height);
         }
         catch (error) {
+            this.health.readFailed();
             this.reportError("capture_failed", "capture", error);
             return;
         }
@@ -425,15 +443,26 @@ export class MediaPipeFaceFrameSource {
                     this.reportError("face_mesh_failed", "face_mesh", error);
                 }
         }
+        let img;
         try {
-            const img = read
+            img = read
                 ? { data: read.pixels }
                 : this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+        }
+        catch (error) {
+            this.health.readFailed();
+            this.reportError("capture_failed", "capture", error);
+            return;
+        }
+        // G4: a frozen picture is a stopped camera, never a pulse: the frame is not passed on, so the session states "no frames".
+        if (this.health.picture(now, img.data))
+            return;
+        try {
+            // G4: the video callback's mediaTime unless the clock check found it standing still or at the wrong rate (a file plays on its own clock).
+            const media = typeof metadata?.mediaTime === "number" && metadata.mediaTime > 0 ? metadata.mediaTime * 1000 : now;
             const ts = trackFrame
                 ? this.frameClock(trackFrame.timestamp / 1000, "track", now)
-                : this.frameClock(typeof metadata?.mediaTime === "number" && metadata.mediaTime > 0
-                    ? metadata.mediaTime * 1000
-                    : now, "video", now);
+                : this.frameClock(this.playsFile() ? media : this.health.time(media, now), "video", now);
             const frame = {
                 data: img.data,
                 width: this.canvas.width,
