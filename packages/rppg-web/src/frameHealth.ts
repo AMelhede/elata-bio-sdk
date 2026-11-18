@@ -9,9 +9,12 @@
  * the frames are timed on the callback's own clock from then on, continuing from the last time given (no step).
  *
  * The picture check: a picture with exactly zero change over PICTURE_FROZEN_MS and PICTURE_FROZEN_FRAMES frames or more is a
- * frozen camera (a driver that repeats one frame); a real sensor's noise changes some pixel by at least one level on every
- * frame. Reads that throw READ_FAILS_STALLED times in a row are a stopped camera as well. Either is "stalled": the frames are
- * not passed on, so the session's existing "no frames" path states it.
+ * frozen camera (a driver that repeats one frame) only when the browser's own frame counter (presentedFrames, else
+ * totalVideoFrames, else currentTime; a track frame's timestamp) has not advanced over the same PICTURE_FROZEN_MS either. A
+ * bit-identical picture whose counter advances is a camera that delivers (a virtual camera showing a still, a photo held up)
+ * and stays alive, so a face in it shows a number (a photo with a face shows a number). A counter the engine does not give
+ * counts as not advancing. Reads that throw READ_FAILS_STALLED times in a row are a stopped camera as well. Either is
+ * "stalled": the frames are not passed on, so the session's existing "no frames" path states it.
  */
 
 export const FRAME_CLOCK_CHECK_MS = 5_000;
@@ -50,6 +53,8 @@ export class FrameHealth {
 	private sameFrames = 0;
 	private frozen = false;
 	private fails = 0;
+	private lastCounter: number | null = null;
+	private counterMovedMs: number | null = null;
 
 	/** The time to give a frame: `raw` (the frame clock) until the check fails, then `nowMs` (the callback's) moved to continue it. */
 	time(raw: number, nowMs: number): number {
@@ -81,9 +86,16 @@ export class FrameHealth {
 		return out;
 	}
 
-	/** One frame's pixels (RGBA); true while the picture is frozen (the frame is not to be passed on). */
-	picture(nowMs: number, data: ArrayLike<number>): boolean {
+	/**
+	 * One frame's pixels (RGBA) and the browser's frame counter for it (null when the engine gives none); true while the
+	 * picture is frozen (the frame is not to be passed on).
+	 */
+	picture(nowMs: number, data: ArrayLike<number>, counter: number | null = null): boolean {
 		this.fails = 0;
+		if (counter != null && Number.isFinite(counter)) {
+			if (this.lastCounter != null && counter !== this.lastCounter) this.counterMovedMs = nowMs;
+			this.lastCounter = counter;
+		}
 		const px = Math.floor(data.length / 4);
 		if (px === 0) return this.frozen;
 		const n = Math.min(PICTURE_SAMPLE_PIXELS, px);
@@ -103,7 +115,8 @@ export class FrameHealth {
 		this.prevSample = s;
 		this.lastPictureMs = nowMs;
 		// sameFrames counts repeats, so the frozen run holds sameFrames + 1 frames.
-		this.frozen = this.sameSinceMs != null && nowMs - this.sameSinceMs >= PICTURE_FROZEN_MS && this.sameFrames + 1 >= PICTURE_FROZEN_FRAMES;
+		const counterStill = this.counterMovedMs == null || nowMs - this.counterMovedMs >= PICTURE_FROZEN_MS;
+		this.frozen = counterStill && this.sameSinceMs != null && nowMs - this.sameSinceMs >= PICTURE_FROZEN_MS && this.sameFrames + 1 >= PICTURE_FROZEN_FRAMES;
 		return this.frozen;
 	}
 	private lastPictureMs = 0;

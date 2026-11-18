@@ -67,6 +67,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private lastError;
     /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
     private health;
+    /** G4 on the track-feed path: its own frame clock (trackFrame.timestamp) gets the same clock check. */
+    private trackHealth;
     /**
      * Session option faceFinderWorker: the face finder in a Web Worker (faceFinderWorker.ts), or null for the finder on
      * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
@@ -140,6 +142,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     getFrameHealth(): FrameHealthCheck;
     /** G4: the picture is frozen or reads keep failing: the camera is stalled whatever the browser's frame counter says. */
     pictureStalled(): boolean;
+    /** The browser's frame counter for this frame: presentedFrames, else totalVideoFrames, else currentTime; a track frame's timestamp. */
+    private frameCounter;
     /** A video file (no stream, a source URL): its mediaTime is its own true clock at any playback rate. */
     private playsFile;
     /** Switches this source honours (analysisWidth). */

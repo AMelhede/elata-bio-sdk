@@ -81,6 +81,8 @@ export class MediaPipeFaceFrameSource {
         this.lastError = null;
         /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
         this.health = new FrameHealth();
+        /** G4 on the track-feed path: its own frame clock (trackFrame.timestamp) gets the same clock check. */
+        this.trackHealth = new FrameHealth();
         /**
          * Session option faceFinderWorker: the face finder in a Web Worker (faceFinderWorker.ts), or null for the finder on
          * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
@@ -301,6 +303,7 @@ export class MediaPipeFaceFrameSource {
         this.backgroundDuty?.visible(performance.now());
         this.clockPath = null;
         this.health = new FrameHealth();
+        this.trackHealth = new FrameHealth();
         this.clockOffset = 0;
         this.lastTs = null;
         const cancel = this.video.cancelVideoFrameCallback;
@@ -319,6 +322,23 @@ export class MediaPipeFaceFrameSource {
     /** G4: the picture is frozen or reads keep failing: the camera is stalled whatever the browser's frame counter says. */
     pictureStalled() {
         return this.health.stalled();
+    }
+    /** The browser's frame counter for this frame: presentedFrames, else totalVideoFrames, else currentTime; a track frame's timestamp. */
+    frameCounter(metadata, trackFrame) {
+        if (trackFrame)
+            return typeof trackFrame.timestamp === "number" ? trackFrame.timestamp : null;
+        if (typeof metadata?.presentedFrames === "number")
+            return metadata.presentedFrames;
+        const v = this.video;
+        try {
+            const q = typeof v.getVideoPlaybackQuality === "function" ? v.getVideoPlaybackQuality()?.totalVideoFrames : undefined;
+            if (typeof q === "number" && q > 0)
+                return q;
+        }
+        catch {
+            // an engine without the call
+        }
+        return typeof v.currentTime === "number" ? v.currentTime : null;
     }
     /** A video file (no stream, a source URL): its mediaTime is its own true clock at any playback rate. */
     playsFile() {
@@ -454,14 +474,15 @@ export class MediaPipeFaceFrameSource {
             this.reportError("capture_failed", "capture", error);
             return;
         }
-        // G4: a frozen picture is a stopped camera, never a pulse: the frame is not passed on, so the session states "no frames".
-        if (this.health.picture(now, img.data))
+        // G4: a frozen picture with a frame counter that stopped too is a stopped camera, never a pulse: the frame is not passed
+        // on, so the session states "no frames". A still picture the browser keeps presenting is a delivering camera.
+        if (this.health.picture(now, img.data, this.frameCounter(metadata, trackFrame)))
             return;
         try {
             // G4: the video callback's mediaTime unless the clock check found it standing still or at the wrong rate (a file plays on its own clock).
             const media = typeof metadata?.mediaTime === "number" && metadata.mediaTime > 0 ? metadata.mediaTime * 1000 : now;
             const ts = trackFrame
-                ? this.frameClock(trackFrame.timestamp / 1000, "track", now)
+                ? this.frameClock(this.trackHealth.time(trackFrame.timestamp / 1000, now), "track", now)
                 : this.frameClock(this.playsFile() ? media : this.health.time(media, now), "video", now);
             const frame = {
                 data: img.data,

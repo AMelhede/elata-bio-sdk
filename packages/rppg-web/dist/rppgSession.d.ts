@@ -2,6 +2,8 @@ import { type LightLevel } from "./lightLevel.js";
 import type { FrameSource } from "./frameSource.js";
 import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
+import { FinderLadder, type LadderSelfCheck } from "./finderLadder.js";
+import type { FrameHealthCheck } from "./frameHealth.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
 import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
 import { PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
@@ -314,6 +316,25 @@ type SessionInternals = {
     light?: boolean;
     /** With `slowSwitch`, the switch. */
     slowSwitch?: SlowSwitch | null;
+    /** The face finder when it is a FinderLadder (finderLadder.ts): which rung answers, and whether the face is known. */
+    ladder?: FinderLadder | null;
+};
+/**
+ * What this session runs on, for a saved file (SPEC-UNIVERSAL self-check; no words on screen): the browser APIs a number may
+ * need, the engine, the finder ladder's rung and changes, and the frame clock and picture checks (frameHealth.ts).
+ */
+export type RppgSelfCheck = {
+    wasm: boolean;
+    webgl: boolean | null;
+    worker: boolean;
+    offscreen: boolean;
+    rvfc: boolean;
+    imageBitmap: boolean;
+    backendMode: RppgSessionBackendMode;
+    faceTrackingMode: RppgSessionFaceTrackingMode;
+    finder: LadderSelfCheck | null;
+    frame: FrameHealthCheck | null;
+    faceKnown: boolean | null;
 };
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
 export type ExperimentalVitals = {
@@ -431,6 +452,10 @@ export declare class RppgSession {
      * memory), in the field names of a saved file's device.slow_switch; null while it has not switched or without the
      * option. A copy.
      */
+    /** G4: the picture is frozen (its frame counter stopped too) or reads keep failing; false for a source without the check. */
+    pictureStalled(): boolean;
+    /** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
+    getSelfCheck(): RppgSelfCheck;
     getSlowSwitch(): SlowSwitchRecord | null;
     /** State of the real-pulse check; null when `pulseCheck` is off. */
     getPulseCheck(): PulseCheckState | null;

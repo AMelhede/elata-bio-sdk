@@ -9,9 +9,12 @@
  * the frames are timed on the callback's own clock from then on, continuing from the last time given (no step).
  *
  * The picture check: a picture with exactly zero change over PICTURE_FROZEN_MS and PICTURE_FROZEN_FRAMES frames or more is a
- * frozen camera (a driver that repeats one frame); a real sensor's noise changes some pixel by at least one level on every
- * frame. Reads that throw READ_FAILS_STALLED times in a row are a stopped camera as well. Either is "stalled": the frames are
- * not passed on, so the session's existing "no frames" path states it.
+ * frozen camera (a driver that repeats one frame) only when the browser's own frame counter (presentedFrames, else
+ * totalVideoFrames, else currentTime; a track frame's timestamp) has not advanced over the same PICTURE_FROZEN_MS either. A
+ * bit-identical picture whose counter advances is a camera that delivers (a virtual camera showing a still, a photo held up)
+ * and stays alive, so a face in it shows a number (a photo with a face shows a number). A counter the engine does not give
+ * counts as not advancing. Reads that throw READ_FAILS_STALLED times in a row are a stopped camera as well. Either is
+ * "stalled": the frames are not passed on, so the session's existing "no frames" path states it.
  */
 export declare const FRAME_CLOCK_CHECK_MS = 5000;
 export declare const FRAME_CLOCK_RATIO_MIN = 0.8;
@@ -47,10 +50,15 @@ export declare class FrameHealth {
     private sameFrames;
     private frozen;
     private fails;
+    private lastCounter;
+    private counterMovedMs;
     /** The time to give a frame: `raw` (the frame clock) until the check fails, then `nowMs` (the callback's) moved to continue it. */
     time(raw: number, nowMs: number): number;
-    /** One frame's pixels (RGBA); true while the picture is frozen (the frame is not to be passed on). */
-    picture(nowMs: number, data: ArrayLike<number>): boolean;
+    /**
+     * One frame's pixels (RGBA) and the browser's frame counter for it (null when the engine gives none); true while the
+     * picture is frozen (the frame is not to be passed on).
+     */
+    picture(nowMs: number, data: ArrayLike<number>, counter?: number | null): boolean;
     private lastPictureMs;
     /** A pixel read (draw or readback) threw. */
     readFailed(): void;

@@ -16,6 +16,8 @@ import {
 	writeLastReading,
 } from "./lastRate";
 import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
+import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
+import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
 import { SLOW_SWITCH_RULES, SlowSwitch, type SlowSwitchRecord } from "./slowSwitch";
@@ -406,6 +408,26 @@ type SessionInternals = {
 	light?: boolean;
 	/** With `slowSwitch`, the switch. */
 	slowSwitch?: SlowSwitch | null;
+	/** The face finder when it is a FinderLadder (finderLadder.ts): which rung answers, and whether the face is known. */
+	ladder?: FinderLadder | null;
+};
+
+/**
+ * What this session runs on, for a saved file (SPEC-UNIVERSAL self-check; no words on screen): the browser APIs a number may
+ * need, the engine, the finder ladder's rung and changes, and the frame clock and picture checks (frameHealth.ts).
+ */
+export type RppgSelfCheck = {
+	wasm: boolean;
+	webgl: boolean | null;
+	worker: boolean;
+	offscreen: boolean;
+	rvfc: boolean;
+	imageBitmap: boolean;
+	backendMode: RppgSessionBackendMode;
+	faceTrackingMode: RppgSessionFaceTrackingMode;
+	finder: LadderSelfCheck | null;
+	frame: FrameHealthCheck | null;
+	faceKnown: boolean | null;
 };
 
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
@@ -539,6 +561,7 @@ export class RppgSession {
 				bpm: shownPulseBpm(state),
 				reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
 				faceInView: true,
+				...(this.internals.ladder && !this.internals.ladder.faceKnown() ? { faceKnown: false as const } : {}),
 				hrv_rmssd: null,
 				respiration_rate: null,
 				respiration_confidence: null,
@@ -747,6 +770,42 @@ export class RppgSession {
 	 * memory), in the field names of a saved file's device.slow_switch; null while it has not switched or without the
 	 * option. A copy.
 	 */
+	/** G4: the picture is frozen (its frame counter stopped too) or reads keep failing; false for a source without the check. */
+	pictureStalled(): boolean {
+		const s = this.source as { pictureStalled?: () => boolean };
+		return typeof s.pictureStalled === "function" ? s.pictureStalled() : false;
+	}
+
+	/** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
+	getSelfCheck(): RppgSelfCheck {
+		const g = globalThis as Record<string, unknown>;
+		const src = this.source as { getFrameHealth?: () => FrameHealthCheck };
+		const video = this.internals.video as unknown as { requestVideoFrameCallback?: unknown } | undefined;
+		let webgl: boolean | null = null;
+		try {
+			if (typeof document !== "undefined") {
+				const c = document.createElement("canvas");
+				webgl = !!(c.getContext?.("webgl2") ?? c.getContext?.("webgl"));
+			}
+		} catch {
+			webgl = false;
+		}
+		const ladder = this.internals.ladder ?? null;
+		return {
+			wasm: typeof g.WebAssembly === "object" && g.WebAssembly != null,
+			webgl,
+			worker: typeof g.Worker === "function",
+			offscreen: typeof g.OffscreenCanvas === "function",
+			rvfc: typeof video?.requestVideoFrameCallback === "function",
+			imageBitmap: typeof g.createImageBitmap === "function",
+			backendMode: this.backendMode,
+			faceTrackingMode: this.faceTrackingMode,
+			finder: ladder ? ladder.selfCheck() : null,
+			frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
+			faceKnown: ladder ? ladder.faceKnown() : null,
+		};
+	}
+
 	getSlowSwitch(): SlowSwitchRecord | null {
 		return this.internals.slowSwitch?.record() ?? null;
 	}
@@ -1298,6 +1357,7 @@ export async function createRppgSession(
 			waveformController,
 			onDispose: () => closeWorker?.(),
 			slowSwitch,
+			ladder: faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null,
 			beforeStart: async () => {
 				await waveformController?.init();
 				if (options.ensureVideoPlayback !== false) {

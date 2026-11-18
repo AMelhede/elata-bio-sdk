@@ -3,6 +3,7 @@ import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
 import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalPrior, writeLastReading, } from "./lastRate.js";
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
+import { FinderLadder } from "./finderLadder.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
 import { SLOW_SWITCH_RULES, SlowSwitch } from "./slowSwitch.js";
@@ -115,6 +116,7 @@ export class RppgSession {
             bpm: shownPulseBpm(state),
             reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
             faceInView: true,
+            ...(this.internals.ladder && !this.internals.ladder.faceKnown() ? { faceKnown: false } : {}),
             hrv_rmssd: null,
             respiration_rate: null,
             respiration_confidence: null,
@@ -276,6 +278,41 @@ export class RppgSession {
      * memory), in the field names of a saved file's device.slow_switch; null while it has not switched or without the
      * option. A copy.
      */
+    /** G4: the picture is frozen (its frame counter stopped too) or reads keep failing; false for a source without the check. */
+    pictureStalled() {
+        const s = this.source;
+        return typeof s.pictureStalled === "function" ? s.pictureStalled() : false;
+    }
+    /** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
+    getSelfCheck() {
+        const g = globalThis;
+        const src = this.source;
+        const video = this.internals.video;
+        let webgl = null;
+        try {
+            if (typeof document !== "undefined") {
+                const c = document.createElement("canvas");
+                webgl = !!(c.getContext?.("webgl2") ?? c.getContext?.("webgl"));
+            }
+        }
+        catch {
+            webgl = false;
+        }
+        const ladder = this.internals.ladder ?? null;
+        return {
+            wasm: typeof g.WebAssembly === "object" && g.WebAssembly != null,
+            webgl,
+            worker: typeof g.Worker === "function",
+            offscreen: typeof g.OffscreenCanvas === "function",
+            rvfc: typeof video?.requestVideoFrameCallback === "function",
+            imageBitmap: typeof g.createImageBitmap === "function",
+            backendMode: this.backendMode,
+            faceTrackingMode: this.faceTrackingMode,
+            finder: ladder ? ladder.selfCheck() : null,
+            frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
+            faceKnown: ladder ? ladder.faceKnown() : null,
+        };
+    }
     getSlowSwitch() {
         return this.internals.slowSwitch?.record() ?? null;
     }
@@ -758,6 +795,7 @@ export async function createRppgSession(options) {
         waveformController,
         onDispose: () => closeWorker?.(),
         slowSwitch,
+        ladder: faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null,
         beforeStart: async () => {
             await waveformController?.init();
             if (options.ensureVideoPlayback !== false) {
