@@ -101,6 +101,15 @@ export declare const READING_FORCE_GAP_MS = 60000;
  */
 export declare const READING_FACE_STEP_MAX_MS = 2000;
 /**
+ * The forced rules' margin (2026-11-18, r8 holes bench: 7 of 12 cells 0.1 to 0.7 face-s late): they fire when the next call
+ * could pass the bound, and the next call's length is unknown, so the margin is READING_FORCE_MARGIN_FACTOR times the longest
+ * step of the last READING_FORCE_MARGIN_CALLS steps (one step alone undershoots at any jitter: 0.3 s then 1.2 s), never more
+ * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time).
+ */
+export declare const READING_FORCE_MARGIN_CALLS = 10;
+export declare const READING_FORCE_MARGIN_FACTOR = 1.5;
+export declare const READING_FORCE_MARGIN_MAX_MS = 5000;
+/**
  * Product rule (2026-11-17): with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
  * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
@@ -222,8 +231,8 @@ export declare class PulseDisplay {
     private faceMs;
     private tickMs;
     private tickFace;
-    /** The last step between two calls (0 < step <= READING_FACE_STEP_MAX_MS): one call's length of face time, the forced rules' margin. */
-    private stepMs;
+    /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_FACE_STEP_MAX_MS), for the forced rules' margin. */
+    private steps;
     /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
     private frameAtMs;
     private faceAtStartMs;
@@ -322,6 +331,10 @@ export declare class PulseDisplay {
     private restart;
     /** The face time this display has counted (ms; READING_FACE_STEP_MAX_MS), the clock the two forced rules run on, for a page's record and a scorer. */
     faceTimeMs(): number;
+    /** The face time (faceTimeMs) at which the newest number went on screen, for a page's record and a scorer. */
+    numberFaceMs(): number;
+    /** The forced rules' margin: READING_FORCE_MARGIN_FACTOR times the longest of the recent steps, at most READING_FORCE_MARGIN_MAX_MS. */
+    private forceMarginMs;
     reset(): void;
 }
 export {};

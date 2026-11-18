@@ -86,6 +86,15 @@ export const READING_FORCE_GAP_MS = 60000;
  */
 export const READING_FACE_STEP_MAX_MS = 2000;
 /**
+ * The forced rules' margin (2026-11-18, r8 holes bench: 7 of 12 cells 0.1 to 0.7 face-s late): they fire when the next call
+ * could pass the bound, and the next call's length is unknown, so the margin is READING_FORCE_MARGIN_FACTOR times the longest
+ * step of the last READING_FORCE_MARGIN_CALLS steps (one step alone undershoots at any jitter: 0.3 s then 1.2 s), never more
+ * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time).
+ */
+export const READING_FORCE_MARGIN_CALLS = 10;
+export const READING_FORCE_MARGIN_FACTOR = 1.5;
+export const READING_FORCE_MARGIN_MAX_MS = 5000;
+/**
  * Product rule (2026-11-17): with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
  * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
@@ -193,8 +202,8 @@ export class PulseDisplay {
         this.faceMs = 0;
         this.tickMs = null;
         this.tickFace = true;
-        /** The last step between two calls (0 < step <= READING_FACE_STEP_MAX_MS): one call's length of face time, the forced rules' margin. */
-        this.stepMs = 0;
+        /** The last READING_FORCE_MARGIN_CALLS steps between two calls (0 < step <= READING_FACE_STEP_MAX_MS), for the forced rules' margin. */
+        this.steps = [];
         /** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
@@ -382,8 +391,11 @@ export class PulseDisplay {
         const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
         if (face !== false && this.tickFace && steady && step != null)
             this.faceMs += step;
-        if (steady && step != null && step > 0)
-            this.stepMs = step;
+        if (steady && step != null && step > 0) {
+            this.steps.push(step);
+            if (this.steps.length > READING_FORCE_MARGIN_CALLS)
+                this.steps.shift();
+        }
         // A hole (G1): a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
         const hole = (step != null && !steady) || (face === true && !this.tickFace && this.frameAtMs != null && atMs - this.frameAtMs > READING_FACE_STEP_MAX_MS);
         if (hole) {
@@ -455,9 +467,9 @@ export class PulseDisplay {
         const wall = READING_FORCE_ON_WALL;
         const wallFirst = wall && this.wallAtStartMs != null && nowMs - this.wallAtStartMs >= READING_FORCE_FIRST_MS;
         const wallGap = wall && this.wallAtNewMs != null && nowMs - this.wallAtNewMs >= READING_FORCE_GAP_MS;
-        // One call early (the margin is the last step between calls): a number set now is on screen before the next call would
-        // pass the bound, so it is there BY 30 s and 60 s of face time at any call rate (2 fps or 30), not one call after.
-        const faceNext = this.faceMs + this.stepMs;
+        // One call early (the margin: READING_FORCE_MARGIN_FACTOR times the longest recent step, capped): a number set now is on
+        // screen before the next call could pass the bound, so it is there BY 30 s and 60 s of face time at any call rate and jitter.
+        const faceNext = this.faceMs + this.forceMarginMs();
         const due = this.shown == null
             ? faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
             : faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
@@ -536,9 +548,21 @@ export class PulseDisplay {
     faceTimeMs() {
         return this.faceMs;
     }
+    /** The face time (faceTimeMs) at which the newest number went on screen, for a page's record and a scorer. */
+    numberFaceMs() {
+        return this.faceAtNewMs;
+    }
+    /** The forced rules' margin: READING_FORCE_MARGIN_FACTOR times the longest of the recent steps, at most READING_FORCE_MARGIN_MAX_MS. */
+    forceMarginMs() {
+        let m = 0;
+        for (const x of this.steps)
+            if (x > m)
+                m = x;
+        return Math.min(m * READING_FORCE_MARGIN_FACTOR, READING_FORCE_MARGIN_MAX_MS);
+    }
     reset() {
         this.faceMs = 0;
-        this.stepMs = 0;
+        this.steps = [];
         this.tickMs = null;
         this.tickFace = true;
         this.frameAtMs = null;

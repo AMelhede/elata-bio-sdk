@@ -132,6 +132,39 @@ describe("8. the state machine's forced rules", () => {
 			expect([stepMs, blinks, gaps.length >= 3, Math.max(...gaps) <= READING_FORCE_GAP_MS]).toEqual([stepMs, blinks, true, true]);
 		}
 	});
+	it("the bounds hold at any call jitter: steps alternating 0.3 s and 1.2 s, 2 fps jittered, a 0.1 s then 1.9 s pattern", () => {
+		// Known answer (2026-11-18, r8 holes bench on 267a609: first numbers 30.0 to 30.7 face-s, gaps 60.0 to 60.5): the margin
+		// was the LAST step, so a short step before a long one overshot the bound. Now it is 1.5 times the longest of the last 10
+		// steps, capped at 5 s: by 30 s and 60 s whatever the jitter, and never before 25 s.
+		const patterns: [string, number[]][] = [
+			["0.3/1.2", [300, 1200]],
+			["2fps jitter", [350, 650, 420, 580, 500, 610, 390]],
+			["0.1/1.9", [100, 100, 100, 1900]],
+			["1.2/0.3/0.3", [1200, 300, 300]],
+		];
+		let badAccessor = 0;
+		for (const [name, steps] of patterns)
+			for (let phase = 0; phase < steps.length; phase++) {
+				const d = new PulseDisplay();
+				const news: number[] = [];
+				let at: number | undefined;
+				for (let t = 0, k = phase; t <= 300 * S; t += steps[k++ % steps.length]) {
+					d.push(t, null, null, 72, "argmax");
+					const v = d.view(t, true);
+					const a = v.kind === "measuring" ? undefined : v.atMs;
+					if (a != null && a !== at) {
+						at = a;
+						news.push(d.faceTimeMs());
+						if ((d as unknown as { numberFaceMs?: () => number }).numberFaceMs?.() !== d.faceTimeMs()) badAccessor++;
+					}
+				}
+				const gaps = news.slice(1).map((x, i) => x - news[i]);
+				expect([name, phase, news[0] <= READING_FORCE_FIRST_MS, news[0] >= READING_FORCE_FIRST_MS - 5 * S]).toEqual([name, phase, true, true]);
+				expect([name, phase, gaps.length >= 3, Math.max(...gaps) <= READING_FORCE_GAP_MS, Math.min(...gaps) >= READING_FORCE_GAP_MS - 5 * S]).toEqual([name, phase, true, true, true]);
+			}
+		// numberFaceMs: the face time at which the newest number went on screen (for a page's record and a strict scorer).
+		expect(badAccessor).toBe(0);
+	});
 	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
 		const d = new PulseDisplay();
 		d.push(10 * S, 72, 5, 72);
