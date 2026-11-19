@@ -10,6 +10,12 @@ import type { CameraState, FaceState, PulseDisplay, PulseDisplayView } from "./p
 export const DISPLAY_TICK_MS = 250;
 /** A live camera whose frame counter has not moved for this long is stalled. */
 export const CAMERA_STALL_MS = 2_000;
+/**
+ * S2 F19: a state() call this long after the previous one (2 tick periods: the governor's GOV_VIEW_LATE_TICKS x 250 ms) finds
+ * the page thread was away: only this much of the gap counts toward a stall, the rest is unknown (the camera may have delivered
+ * frames nobody could count). Long-term mechanism: the page never blames the camera for its own absence (built in the meter).
+ */
+export const METER_LATE_MS = 500;
 
 /** What the meter reads from a video element: any of these may be missing on an old engine. */
 export type MeterVideo = {
@@ -40,6 +46,7 @@ export class CameraAliveMeter {
 	private lastCount: number | null = null;
 	private movedAtMs: number | null = null;
 	private restart = false;
+	private lastCallMs: number | null = null;
 	/** F2: page events (visibilitychange, freeze, pagehide) seen, and the samples state() took. */
 	private events = 0;
 	private samples: MeterSample[] = [];
@@ -133,6 +140,12 @@ export class CameraAliveMeter {
 	}
 
 	state(nowMs: number): CameraState {
+		// F19: the stall clock runs only while the page thread was awake to count frames.
+		if (this.lastCallMs != null && this.movedAtMs != null) {
+			const gap = nowMs - this.lastCallMs;
+			if (gap > METER_LATE_MS) this.movedAtMs = Math.min(nowMs, this.movedAtMs + gap - METER_LATE_MS);
+		}
+		this.lastCallMs = nowMs;
 		const c = this.count();
 		if (c != null && c !== this.lastCount) {
 			this.lastCount = c;

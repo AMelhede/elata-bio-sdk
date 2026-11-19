@@ -321,6 +321,8 @@ describe("G2: the tick from camera open, and the camera state from the browser",
 		expect(m.state(0)).toBe("alive");
 		presentedCb!(100, { presentedFrames: 2 });
 		expect(m.state(1500)).toBe("alive");
+		// S2 F19: the stall clock runs between views on time (every 250 ms here); a late view's gap is not counted.
+		for (let t = 1750; t < 1500 + CAMERA_STALL_MS; t += 250) expect(m.state(t)).toBe("alive");
 		expect(m.state(1500 + CAMERA_STALL_MS + 1)).toBe("stalled");
 		m.restarting(true);
 		expect(m.state(9000)).toBe("alive");
@@ -334,6 +336,7 @@ describe("G2: the tick from camera open, and the camera state from the browser",
 		let n = 0;
 		const q = new CameraAliveMeter({ getVideoPlaybackQuality: () => ({ totalVideoFrames: n }) }, () => null, () => false);
 		n = 5; expect(q.state(0)).toBe("alive");
+		for (let t = 250; t < 2500; t += 250) q.state(t);
 		expect(q.state(2500)).toBe("stalled");
 		n = 6; expect(q.state(2600)).toBe("alive");
 		const v = { currentTime: 0 };

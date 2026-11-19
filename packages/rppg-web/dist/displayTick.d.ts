@@ -9,6 +9,12 @@ import type { CameraState, FaceState, PulseDisplay, PulseDisplayView } from "./p
 export declare const DISPLAY_TICK_MS = 250;
 /** A live camera whose frame counter has not moved for this long is stalled. */
 export declare const CAMERA_STALL_MS = 2000;
+/**
+ * S2 F19: a state() call this long after the previous one (2 tick periods: the governor's GOV_VIEW_LATE_TICKS x 250 ms) finds
+ * the page thread was away: only this much of the gap counts toward a stall, the rest is unknown (the camera may have delivered
+ * frames nobody could count). Long-term mechanism: the page never blames the camera for its own absence (built in the meter).
+ */
+export declare const METER_LATE_MS = 500;
 /** What the meter reads from a video element: any of these may be missing on an old engine. */
 export type MeterVideo = {
     currentTime?: number;
@@ -42,6 +48,7 @@ export declare class CameraAliveMeter {
     private lastCount;
     private movedAtMs;
     private restart;
+    private lastCallMs;
     /** F2: page events (visibilitychange, freeze, pagehide) seen, and the samples state() took. */
     private events;
     private samples;

@@ -457,6 +457,7 @@ export {
 export {
 	CameraAliveMeter,
 	CAMERA_STALL_MS,
+	METER_LATE_MS,
 	DISPLAY_TICK_MS,
 	startDisplayTick,
 	type DisplayTickOptions,
@@ -680,10 +681,18 @@ export {
 	finderCanvas,
 	type FrameCopier,
 	mediaPipeRung,
+	asyncLadderFinder,
+	type AsyncFinderLike,
 	READING_ASSUME_FACE,
 } from "./finderLadder";
+export { wireThreadLoads, THREAD_LOADS_POLL_MS } from "./threadLoads";
 export {
 	AnalysisGovernor,
+	GOV_FAST_MS,
+	GOV_LOAD_BAR_MS,
+	GOV_LOAD_STRETCH_RATIO,
+	GOV_MEASURE_MS,
+	type ThreadMeasure,
 	GOVERNOR_RUNGS,
 	GOVERNOR_SHED_MS,
 	GOVERNOR_UP_AFTER_MS,
