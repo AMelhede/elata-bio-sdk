@@ -103,7 +103,7 @@ export type FaceState = boolean | "unknown";
  */
 export declare const READING_CLOCK_HOLE_MS = 10000;
 /**
- * F2 (S1c-SPEC M2, owner item 3): the first this long of a camera stall counts on the deadline clock, since the person sat in
+ * F2 (S1c-SPEC M2): the first this long of a camera stall counts on the deadline clock, since the person sat in
  * front of the camera all that time (u-stall3of10, 3 s of every 10 stalled: 74.3 s on the wall between numbers under the old
  * rule). No number is set while the camera is stalled; one that fell due is set at the first view with the camera alive. A
  * longer stall stops the clock from here on, as before.

@@ -11,7 +11,7 @@
  * the median W under GOVERNOR_UP_MS. Every step is logged (time, rung, W) for the self-check.
  *
  * Long-term mechanism: the analysis takes at most half of the thread (built) and no single piece of work is longer than
- * half a tick (not built: one finder call is still one piece of work). Named debt: slowSwitch.ts and hdHeavy.ts are older
+ * half a tick (not built: one finder call is still one piece of work). Named debt: slowSwitch.ts and the page's HD-too-heavy watch are older
  * triggers on the same mechanism, not yet folded in (S1c-SPEC M4; expiry 2026-12-10, when the page's own HD watch is
  * replaced by this governor's width rungs or the gate shows it does nothing). Tested in governor.test.ts.
  */

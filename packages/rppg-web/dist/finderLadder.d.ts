@@ -44,7 +44,7 @@ export declare const LADDER_COPY_W = 256;
 export declare const LADDER_COPY_EVERY_MS = 2000;
 /** F6: while "no face" lasts, the rung is asked on its kept copy again this often. */
 export declare const LADDER_RECHECK_MS = 10000;
-/** F6 (owner item 2): a rung that never found a face and answers none this long gets one second opinion from the next rung. */
+/** F6: a rung that never found a face and answers none this long gets one second opinion from the next rung. */
 export declare const LADDER_SECOND_OPINION = 5000;
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
 export type FinderAnswer = {
