@@ -22,7 +22,19 @@ export interface HdWatchInput {
     readonly framesSeen: number;
     /** The library's latest error message, if any. */
     readonly errorMessage?: string | null;
+    /**
+     * F3 (S1c-SPEC M3): the running track's own size (MediaStreamTrack.getSettings) and the frames a second the camera presents
+     * (the browser's frame counter). "slow" only when dropping HD can help: the track above 640x480 and the camera presenting at
+     * least HD_SLOW_PRESENTED_RATIO times the frames analysed. Null: not known, no drop. Left out (an older caller): as before.
+     */
+    readonly trackWidth?: number | null;
+    readonly trackHeight?: number | null;
+    readonly presentedFps?: number | null;
 }
+/** F3: "slow" HD is given up only when the camera presents at least this many times the frames analysed (the analysis is the bottleneck). */
+export declare const HD_SLOW_PRESENTED_RATIO = 1.25;
+/** F3: a track at or under this many pixels (640x480) is not HD: a camera that delivers few frames there is not "slow HD". */
+export declare const HD_SLOW_MIN_PIXELS: number;
 /** Why HD should be given up now, or null. */
 export declare function hdFallback(s: HdWatchInput): HdFallback | null;
 //# sourceMappingURL=hdWatch.d.ts.map

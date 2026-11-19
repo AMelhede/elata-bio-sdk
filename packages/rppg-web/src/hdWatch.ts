@@ -25,7 +25,20 @@ export interface HdWatchInput {
 	readonly framesSeen: number;
 	/** The library's latest error message, if any. */
 	readonly errorMessage?: string | null;
+	/**
+	 * F3 (S1c-SPEC M3): the running track's own size (MediaStreamTrack.getSettings) and the frames a second the camera presents
+	 * (the browser's frame counter). "slow" only when dropping HD can help: the track above 640x480 and the camera presenting at
+	 * least HD_SLOW_PRESENTED_RATIO times the frames analysed. Null: not known, no drop. Left out (an older caller): as before.
+	 */
+	readonly trackWidth?: number | null;
+	readonly trackHeight?: number | null;
+	readonly presentedFps?: number | null;
 }
+
+/** F3: "slow" HD is given up only when the camera presents at least this many times the frames analysed (the analysis is the bottleneck). */
+export const HD_SLOW_PRESENTED_RATIO = 1.25;
+/** F3: a track at or under this many pixels (640x480) is not HD: a camera that delivers few frames there is not "slow HD". */
+export const HD_SLOW_MIN_PIXELS = 640 * 480;
 
 /** Why HD should be given up now, or null. */
 export function hdFallback(s: HdWatchInput): HdFallback | null {
@@ -34,7 +47,16 @@ export function hdFallback(s: HdWatchInput): HdFallback | null {
 	if (
 		s.elapsedMs >= HD_GRACE_MS &&
 		(s.framesSeen * 1000) / s.elapsedMs < HD_MIN_FPS
-	)
+	) {
+		// F3: a restart costs the camera gap and a model load; it is made only when the smaller picture can raise the analysed rate.
+		if (s.trackWidth !== undefined || s.trackHeight !== undefined) {
+			if (s.trackWidth == null || s.trackHeight == null || s.trackWidth * s.trackHeight <= HD_SLOW_MIN_PIXELS) return null;
+		}
+		if (s.presentedFps !== undefined) {
+			const analysed = (s.framesSeen * 1000) / s.elapsedMs;
+			if (s.presentedFps == null || s.presentedFps < HD_SLOW_PRESENTED_RATIO * analysed) return null;
+		}
 		return "slow";
+	}
 	return null;
 }

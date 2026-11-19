@@ -27,3 +27,13 @@ test('an address that sets hd decides alone, and nothing happens with HD off', (
   assert.equal(hdFallback({ ...base, auto: false, framesSeen: 0 }), null);
   assert.equal(hdFallback({ ...base, on: false, framesSeen: 0 }), null);
 });
+
+// F3 (S1c-SPEC M3): "HD drop: slow" ran in 20 of 48 S1b cells, 19 on a camera already 640x480 or smaller, each a camera gap for nothing.
+test('F3: a 640x480 track never drops HD; a camera that itself delivers under 8 a second is not slow HD', () => {
+	const slow = { ...base, framesSeen: 15 };
+	assert.equal(hdFallback({ ...slow, trackWidth: 640, trackHeight: 480, presentedFps: 30 }), null);
+	assert.equal(hdFallback({ ...slow, trackWidth: 1280, trackHeight: 720, presentedFps: 2.2 }), null);
+	assert.equal(hdFallback({ ...slow, trackWidth: 1280, trackHeight: 720, presentedFps: null }), null);
+	assert.equal(hdFallback({ ...slow, trackWidth: 1280, trackHeight: 720, presentedFps: 15 }), 'slow');
+	assert.equal(hdFallback(slow), 'slow');
+});
