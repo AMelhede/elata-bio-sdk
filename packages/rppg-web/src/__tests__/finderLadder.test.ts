@@ -304,3 +304,39 @@ describe("F6: every no-face answer is checked against a known answer", () => {
 		expect(ladder.selfCheck().rungs[0].dropped).toBe("context lost");
 	});
 });
+
+// S1d K25 (2026-11-19, c-nowebgl-ch of S1c): an asynchronous rung asked less often than its keep time is still the face. The
+// frame source asks the ladder only every few frames (landmark reuse: up to 5 frames or 300 ms with a still face; the governor's
+// finder every Nth frame), so an answer to the previous ask is always one ask interval old. Red before: B answered every ask
+// (30 ms runs) and the ladder fell to Z for the whole session on a fast no-WebGL Chromium, the face never known.
+describe("K25 an asynchronous rung asked at any interval", () => {
+	for (const every of [67, 333, 2000, 4000]) {
+		it(`asked every ${every} ms, answering in 30 ms: B answers every ask after the first`, () => {
+			let t = 0;
+			const ladder = new FinderLadder([{ name: "B", load: () => asyncFinder(() => t, 30) }], { now: () => t, assumeFace: true });
+			const by: string[] = [];
+			for (let i = 0; i < 12; i++) {
+				t = 1000 + i * every;
+				ladder.detectForVideo(img, t);
+				by.push(ladder.rung());
+			}
+			expect(by.slice(1)).toEqual(Array(11).fill("B"));
+			expect(ladder.faceKnown()).toBe(true);
+		});
+	}
+	it("a rung whose newest answer is older than the ask before the last is not fresh (stuck: Z, then dropped silent)", () => {
+		let t = 0;
+		let answers = true;
+		const inner = asyncFinder(() => t, 30);
+		const f: LadderFinder = { detectForVideo: (i, ts) => (answers ? inner.detectForVideo(i, ts) : { faceLandmarks: [] }), latestAnswer: () => inner.latestAnswer!() };
+		const ladder = new FinderLadder([{ name: "B", load: () => f }], { now: () => t, assumeFace: true });
+		for (let i = 0; i < 4; i++) { t = 1000 + i * 333; ladder.detectForVideo(img, t); }
+		expect(ladder.rung()).toBe("B");
+		answers = false;
+		t += 333; ladder.detectForVideo(img, t);
+		t += 333; ladder.detectForVideo(img, t);
+		expect(ladder.rung()).toBe("Z");
+		t += LADDER_SILENT_MS; ladder.detectForVideo(img, t);
+		expect(ladder.selfCheck().rungs[0].dropped).toMatch(/no answer/);
+	});
+});

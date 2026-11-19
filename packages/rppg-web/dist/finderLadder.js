@@ -96,7 +96,7 @@ export class FinderLadder {
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.copier = opts.copyFrame ?? copyFrame;
-        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false }));
+        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false, prevAskMs: null, askMs: null }));
         for (const r of this.rungs)
             if (!r.def.lazy)
                 this.load(r);
@@ -198,12 +198,19 @@ export class FinderLadder {
             if (r.tooks.length > TOOK_KEEP)
                 r.tooks.shift();
         }
+        // S1d: freshness and silence are judged against the asks, not the wall alone. The frame source asks only every few frames
+        // (landmark reuse, the governor's finder every Nth frame), so the best an asynchronous rung can give is the answer to the
+        // previous ask. An answer to it (or a newer one) is fresh at any ask interval; silent means no answer to the previous ask and
+        // none for LADDER_SILENT_MS. Long-term mechanism: a rung is judged on what it was asked (built).
+        r.prevAskMs = r.askMs;
+        r.askMs = t;
         const since = r.answerAtMs ?? r.waitFromMs;
-        if (t - since > LADDER_SILENT_MS) {
+        const answeredLast = r.prevAskMs != null && r.answerAtMs != null && r.answerAtMs >= r.prevAskMs;
+        if (!answeredLast && t - since > LADDER_SILENT_MS) {
             this.drop(r, `no answer for ${LADDER_SILENT_MS} ms`);
             return undefined;
         }
-        if (!a || t - a.atMs > this.keepMs(r))
+        if (!a || (t - a.atMs > this.keepMs(r) && !(r.prevAskMs != null && a.atMs >= r.prevAskMs)))
             return undefined;
         this.answerAt = a.atMs;
         const lm = this.found(a.landmarks);
