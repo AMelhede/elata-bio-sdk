@@ -238,8 +238,9 @@ describe("G4: an estimate whenever the pixels change", () => {
 		expect(check.readingWith(processor.getMetrics().bpm ?? null)).not.toBeNull();
 		await runner.stop();
 	});
-	it("K9: a flat picture for 3 s is stalled (not before); a picture with noise of 1 level is never stalled and gives a peak", () => {
-		const flat = new Uint8ClampedArray(64 * 48 * 4).fill(120);
+	it("K9: a bit-identical picture with detail for 3 s is stalled (not before); a picture with noise of 1 level is never stalled and gives a peak", () => {
+		// S1c-SPEC F7: a flat picture (a covered lens) is never frozen, so the frozen picture here has detail (a gradient).
+		const flat = new Uint8ClampedArray(64 * 48 * 4).map((_, i) => 40 + (((i >> 2) * 7) % 160));
 		const h = new FrameHealth();
 		let frozenAt: number | null = null;
 		for (let k = 0; k <= 75; k++) { const now = (k * 1000) / 15; if (h.picture(now, flat) && frozenAt == null) frozenAt = now; }
@@ -278,7 +279,8 @@ describe("G4: an estimate whenever the pixels change", () => {
 			getImageData(_x: number, _y: number, w: number, h: number) {
 				const data = new Uint8ClampedArray(w * h * 4);
 				if (changing) fill = (fill + 1) % 7;
-				for (let i = 0; i < data.length; i += 4) { data[i] = 150; data[i + 1] = 100 + fill; data[i + 2] = 90; data[i + 3] = 255; }
+				// F7: a picture with detail (a flat one is never frozen).
+				for (let i = 0; i < data.length; i += 4) { data[i] = 150; data[i + 1] = 60 + (((i >> 2) * 5) % 120) + fill; data[i + 2] = 90; data[i + 3] = 255; }
 				return { data } as ImageData;
 			},
 		};

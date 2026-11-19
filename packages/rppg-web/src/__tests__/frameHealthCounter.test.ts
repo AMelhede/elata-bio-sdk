@@ -1,34 +1,58 @@
-import { FrameHealth, FRAME_CLOCK_CHECK_MS, PICTURE_FROZEN_MS } from "../frameHealth";
+import { FrameHealth, FRAME_CLOCK_CHECK_MS, PICTURE_FLAT_LEVELS, PICTURE_FROZEN_MS } from "../frameHealth";
 import type { Frame } from "../frameSource";
 import { MediaPipeFaceFrameSource } from "../mediaPipeFaceFrameSource";
 
-// SPEC-UNIVERSAL G4, decided 2026-11-18 by DELIVER.md rule 5 ("a photo with a face shows a number"): a bit-identical picture is a
-// stalled camera ONLY when the browser's frame counter has stopped as well; a still from a camera whose counter advances is
-// alive. And the clock check runs on the track-feed path (a track frame's timestamp) by the same rules.
+// S1c-SPEC F7 (2026-11-19, owner item 1), replacing the counter rule of 2026-11-18: a live sensor has shot and read noise, so a
+// picture with detail never repeats bit for bit; 3 s and 3 frames of exact matches are a stopped camera whatever the frame
+// counter does (u-frozen@20 read on with the counter moving). A flat picture (a covered lens, a black frame) is never frozen:
+// the finder says "No face". The clock check still runs on the track-feed path.
 
 const S = 1000;
 
-describe("G4: a frozen picture is stalled only with the frame counter stopped", () => {
-	it("a bit-identical picture whose counter advances is never frozen; with the counter stopped it is, after 3 s", () => {
-		const flat = new Uint8ClampedArray(64 * 48 * 4).fill(120);
-		const moving = new FrameHealth();
-		for (let k = 0; k <= 150; k++) expect(moving.picture((k * S) / 15, flat, k)).toBe(false);
-		expect(moving.stalled()).toBe(false);
-		const still = new FrameHealth();
+/** A 64x48 picture with detail (a gradient), plus `noise` levels of change per frame when asked. */
+function detail(k = 0, noise = 0): Uint8ClampedArray {
+	const d = new Uint8ClampedArray(64 * 48 * 4);
+	for (let i = 0; i < 64 * 48; i++) {
+		const g = 40 + ((i * 7) % 160) + (noise && (i + k) % 3 === 0 ? noise : 0);
+		d[i * 4] = g; d[i * 4 + 1] = g; d[i * 4 + 2] = g; d[i * 4 + 3] = 255;
+	}
+	return d;
+}
+
+describe("F7: a bit-identical picture with detail is frozen, whatever the frame counter does", () => {
+	it("a bit-identical picture with detail and a moving counter is frozen at 3 s (red on 1d229fa: never frozen)", () => {
+		const still = detail();
+		const h = new FrameHealth();
 		let frozenAt: number | null = null;
-		for (let k = 0; k <= 150; k++) {
+		for (let k = 0; k <= 90; k++) {
 			const now = (k * S) / 15;
-			// The counter advances for the first 2 s, then stops: frozen 3 s after its last move, not 3 s after the picture froze.
-			if (still.picture(now, flat, Math.min(k, 30)) && frozenAt == null) frozenAt = now;
+			if (h.picture(now, still, k) && frozenAt == null) frozenAt = now;
 		}
 		expect(frozenAt).not.toBeNull();
-		expect(frozenAt!).toBeGreaterThanOrEqual(2 * S + PICTURE_FROZEN_MS);
-		expect(frozenAt!).toBeLessThanOrEqual(2 * S + PICTURE_FROZEN_MS + 100);
-		// No counter at all (an engine that gives none) counts as stopped: frozen as before.
+		expect(frozenAt!).toBeGreaterThanOrEqual(PICTURE_FROZEN_MS);
+		expect(frozenAt!).toBeLessThanOrEqual(PICTURE_FROZEN_MS + 100);
+		expect(h.stalled()).toBe(true);
+		// No counter at all: the same.
 		const none = new FrameHealth();
 		let noneAt: number | null = null;
-		for (let k = 0; k <= 75; k++) { const now = (k * S) / 15; if (none.picture(now, flat) && noneAt == null) noneAt = now; }
+		for (let k = 0; k <= 75; k++) { const now = (k * S) / 15; if (none.picture(now, still) && noneAt == null) noneAt = now; }
 		expect(noneAt).not.toBeNull();
+	});
+
+	it("noise of 1 level (a real sensor on a still scene) is never frozen", () => {
+		const h = new FrameHealth();
+		for (let k = 0; k <= 150; k++) expect(h.picture((k * S) / 15, detail(k, 1), null)).toBe(false);
+		expect(h.stalled()).toBe(false);
+	});
+
+	it("identical all-black frames (a covered lens) are never frozen; a picture within PICTURE_FLAT_LEVELS neither", () => {
+		const black = new Uint8ClampedArray(64 * 48 * 4);
+		const h = new FrameHealth();
+		for (let k = 0; k <= 150; k++) expect(h.picture((k * S) / 15, black, k)).toBe(false);
+		const nearFlat = new Uint8ClampedArray(64 * 48 * 4).map((_, i) => (i % 4 === 1 ? 120 + ((i >> 2) % (PICTURE_FLAT_LEVELS + 1)) : 120));
+		const h2 = new FrameHealth();
+		for (let k = 0; k <= 150; k++) expect(h2.picture((k * S) / 15, nearFlat, k)).toBe(false);
+		expect(PICTURE_FLAT_LEVELS).toBe(2);
 	});
 
 	function fakeCanvas(still: () => boolean) {
@@ -38,14 +62,14 @@ describe("G4: a frozen picture is stalled only with the frame counter stopped", 
 			getImageData(_x: number, _y: number, w: number, h: number) {
 				const data = new Uint8ClampedArray(w * h * 4);
 				if (!still()) fill = (fill + 1) % 7;
-				for (let i = 0; i < data.length; i += 4) { data[i] = 150; data[i + 1] = 100 + fill; data[i + 2] = 90; data[i + 3] = 255; }
+				for (let i = 0; i < data.length; i += 4) { const g = 60 + (((i >> 2) * 5) % 120) + fill; data[i] = 150; data[i + 1] = g; data[i + 2] = 90; data[i + 3] = 255; }
 				return { data } as ImageData;
 			},
 		};
 		return ctx;
 	}
 
-	it("in the source: a virtual camera showing one still with presentedFrames advancing keeps passing frames; presentedFrames stuck stops them", async () => {
+	it("in the source: a still with detail stops passing frames within 3 s even with presentedFrames advancing", async () => {
 		let still = false;
 		const ctx = fakeCanvas(() => still);
 		const orig = document.createElement.bind(document);
@@ -57,12 +81,12 @@ describe("G4: a frozen picture is stalled only with the frame counter stopped", 
 			const frames: Frame[] = [];
 			src.onFrame = (f) => frames.push(f);
 			await src.start();
-			still = true;
 			for (let k = 0; k < 150; k++) cb!((k * S) / 15, { mediaTime: k / 15, presentedFrames: k + 1 });
 			expect(frames.length).toBe(150);
 			expect(src.pictureStalled()).toBe(false);
+			still = true;
 			const before = frames.length;
-			for (let k = 150; k < 300; k++) cb!((k * S) / 15, { mediaTime: k / 15, presentedFrames: 150 });
+			for (let k = 150; k < 300; k++) cb!((k * S) / 15, { mediaTime: k / 15, presentedFrames: k + 1 });
 			expect(frames.length - before).toBeLessThanOrEqual(46);
 			expect(src.pictureStalled()).toBe(true);
 			await src.stop();

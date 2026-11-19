@@ -517,8 +517,8 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 			this.reportError("capture_failed", "capture", error);
 			return;
 		}
-		// G4: a frozen picture with a frame counter that stopped too is a stopped camera, never a pulse: the frame is not passed
-		// on, so the session states "no frames". A still picture the browser keeps presenting is a delivering camera.
+		// F7 (G4 as written): a picture with detail that is bit-identical for 3 s is a stopped camera, never a pulse, whatever the
+		// frame counter does: the frame is not passed on, so the session states "no frames". A flat picture goes to the finder.
 		if (this.health.picture(now, img.data, this.frameCounter(metadata, trackFrame))) return;
 		try {
 			// G4: the video callback's mediaTime unless the clock check found it standing still or at the wrong rate (a file plays on its own clock).
