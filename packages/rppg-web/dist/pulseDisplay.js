@@ -564,13 +564,17 @@ export class PulseDisplay {
     /** The state machine's view: the two forced rules first, then the state of the number on screen. */
     machineView(nowMs, faceInView, reason, stalled = false) {
         this.startMs ?? (this.startMs = nowMs);
-        const heldOf = (h) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) });
+        // NO FACE labels the age from the first second (STATEMACHINE.md line 26: the person has left). PAUSED follows the held rule
+        // (GOALS.md 2: a held number under READING_AGE_LABEL_MS has no age label; from it, one): the person may still be there.
+        const heldOf = (h, paused = false) => !paused || nowMs - h.atMs >= READING_AGE_LABEL_MS
+            ? { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) }
+            : { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: false };
         if (!faceInView) {
             const h = this.shown ?? this.last;
             const why = reason === "noFrames" ? "noFrames" : "noFace";
             // No frames for over READING_FACE_STEP_MAX_MS after a frame with a face: paused, the last number kept with its age (a face lost with frames still coming is NO FACE).
             if (READING_PAUSE_ON_GAP && why === "noFrames" && (stalled || (this.frameAtMs != null && nowMs - this.frameAtMs > READING_FACE_STEP_MAX_MS)))
-                return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h) } : { kind: "measuring", reason: why, state: "paused" };
+                return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h, true) } : { kind: "measuring", reason: why, state: "paused" };
             return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
         }
         const b = this.best;
