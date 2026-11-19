@@ -49,6 +49,8 @@ export const GOVERNOR_RUNGS = [
     { name: "finder/16", where: "page", finderEvery: 16, width: null, assumed: false, needs: "noWorker" },
     { name: "Z", where: "none", finderEvery: Infinity, width: 160, assumed: true, needs: null },
 ];
+/** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
+export const GOV_ONE_OFF_KEEP = 40;
 const median = (xs) => {
     if (!xs.length)
         return null;
@@ -75,6 +77,7 @@ export class AnalysisGovernor {
         this.workerAsked = false;
         this.jobs = new Map();
         this.overUnit = new Set();
+        this.oneOffList = [];
         this.view = null;
         this.log = [];
         /** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
@@ -308,6 +311,15 @@ export class AnalysisGovernor {
             }
         }
     }
+    /**
+     * S2 F20: a named one-off piece (a load stage, a worker start, a restart, an HD drop) ran from `startMs` to `endMs`. Recorded
+     * for the self-check and the saved file, so a long task can be named by the span it falls in; never governed (it is not recurring).
+     */
+    oneOff(name, startMs, endMs) {
+        if (this.oneOffList.length >= GOV_ONE_OFF_KEEP || !Number.isFinite(startMs) || !Number.isFinite(endMs))
+            return;
+        this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
+    }
     rung() {
         return this.level;
     }
@@ -332,6 +344,7 @@ export class AnalysisGovernor {
             worker: this.workerOk,
             work,
             overUnit: [...this.overUnit],
+            oneOffs: [...this.oneOffList],
         };
     }
 }

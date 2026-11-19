@@ -1292,6 +1292,12 @@ export async function createRppgSession(
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
 	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor();
+	// S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
+	// long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
+	const govSpan = (name: string, t0: number, t1: number) => {
+		if (source instanceof MediaPipeFaceFrameSource) source.governor?.oneOff(name, t0, t1);
+	};
+	if (faceMeshResult.faceMesh instanceof FinderLadder) faceMeshResult.faceMesh.onSpan ??= govSpan;
 	if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
 		source.backgroundFrames = true;
 		source.backgroundWorkerRead = options.backgroundWorkerRead !== false;
@@ -1322,7 +1328,9 @@ export async function createRppgSession(
 			source.asyncFinder?.close();
 			source.asyncFinder = null;
 		};
+		const w0 = performance.now();
 		void createWorkerFaceFinder().then((finder) => {
+			govSpan(finder ? "worker start" : "worker start (failed)", w0, performance.now());
 			if (!finder) {
 				// S1d F14: no worker after all: the governor's worker rungs go.
 				source.governor?.workerFailed();
@@ -1352,6 +1360,7 @@ export async function createRppgSession(
 	// mechanism: nothing a number needs waits on a load (built for the engine). Without `governor` nothing changes. backend
 	// "wasm" (strict: a failed load throws) is still awaited.
 	const deferEngine = options.governor === true && backendPreference !== "wasm";
+	const e0 = performance.now();
 	const engineLoad = deferEngine
 		? resolveBackend(backendPreference, { wasmJsUrl: options.wasmJsUrl, wasmBinaryUrl: options.wasmBinaryUrl, wasmImporter: options.wasmImporter })
 		: null;
@@ -1494,8 +1503,14 @@ export async function createRppgSession(
 			lad.otherLoading ??= () => s.engineState() === "loading";
 		}
 		void engineLoad.then(
-			(r) => s.useEngine(r),
-			(cause) => s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } }),
+			(r) => {
+				govSpan("load:engine", e0, performance.now());
+				s.useEngine(r);
+			},
+			(cause) => {
+				govSpan("load:engine (failed)", e0, performance.now());
+				s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } });
+			},
 		);
 	}
 	attachSourceErrorForwarder(source, session);

@@ -73,7 +73,12 @@ export type GovernorCheck = {
 	work?: Record<string, JobWork>;
 	/** F14 rule 5: jobs whose median is over GOV_UNIT_MS (a failed cell in the bench). */
 	overUnit?: string[];
+	/** S2 F20: named one-off spans (loads, worker start, restart, HD drop) on the governor's clock, ms; at most GOV_ONE_OFF_KEEP. */
+	oneOffs?: OneOff[];
 };
+export type OneOff = { name: string; startMs: number; endMs: number };
+/** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
+export const GOV_ONE_OFF_KEEP = 40;
 
 const median = (xs: number[]): number | null => {
 	if (!xs.length) return null;
@@ -104,6 +109,7 @@ export class AnalysisGovernor {
 	private workerAsked = false;
 	private jobs = new Map<string, Job>();
 	private overUnit = new Set<string>();
+	private oneOffList: OneOff[] = [];
 	private view: { run: () => void; lastAtMs: () => number | null; periodMs: number } | null = null;
 	private readonly now: () => number;
 	readonly log: GovernorStep[] = [];
@@ -325,6 +331,15 @@ export class AnalysisGovernor {
 		}
 	}
 
+	/**
+	 * S2 F20: a named one-off piece (a load stage, a worker start, a restart, an HD drop) ran from `startMs` to `endMs`. Recorded
+	 * for the self-check and the saved file, so a long task can be named by the span it falls in; never governed (it is not recurring).
+	 */
+	oneOff(name: string, startMs: number, endMs: number): void {
+		if (this.oneOffList.length >= GOV_ONE_OFF_KEEP || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return;
+		this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
+	}
+
 	rung(): number {
 		return this.level;
 	}
@@ -350,6 +365,7 @@ export class AnalysisGovernor {
 			worker: this.workerOk,
 			work,
 			overUnit: [...this.overUnit],
+			oneOffs: [...this.oneOffList],
 		};
 	}
 }

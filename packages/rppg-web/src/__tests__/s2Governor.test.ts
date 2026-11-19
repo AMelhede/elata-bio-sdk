@@ -49,3 +49,13 @@ describe("S2 F17: one piece over the unit, never twice", () => {
 		expect(g.check().rung).toBe("full");
 	});
 });
+
+describe("S2 F20 named one-off spans", () => {
+	it("K54 governor side: a span is kept in check().oneOffs and the list is capped", () => {
+		const g = new gov.AnalysisGovernor({ now: () => 0 } as never);
+		g.oneOff("load:A", 5000, 6500);
+		expect(g.check().oneOffs).toEqual([{ name: "load:A", startMs: 5000, endMs: 6500 }]);
+		for (let i = 0; i < 100; i++) g.oneOff(`x${i}`, i, i + 1);
+		expect(g.check().oneOffs?.length).toBe(gov.GOV_ONE_OFF_KEEP);
+	});
+});

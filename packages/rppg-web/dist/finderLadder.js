@@ -120,6 +120,8 @@ export class FinderLadder {
         this.slowThread = false;
         this.otherLoading = null;
         this.numberOnScreen = null;
+        /** S2 F20: each rung's load is reported as the one-off span `load:<rung>` (start to ready or drop), on the ladder's clock. */
+        this.onSpan = null;
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.copier = opts.copyFrame ?? copyFrame;
@@ -132,7 +134,17 @@ export class FinderLadder {
         if (r.status !== "idle")
             return;
         r.status = "loading";
+        const t0 = this.now();
+        const span = () => {
+            try {
+                this.onSpan?.(`load:${r.def.name}`, t0, this.now());
+            }
+            catch {
+                // a span reporter's fault never stops a load
+            }
+        };
         const done = (f) => {
+            span();
             if (this.closed) {
                 f?.close?.();
                 return;
@@ -157,6 +169,14 @@ export class FinderLadder {
     drop(r, why) {
         if (r.status === "dropped")
             return;
+        if (r.status === "loading" && why.startsWith("load")) {
+            try {
+                this.onSpan?.(`load:${r.def.name}`, this.now(), this.now());
+            }
+            catch {
+                // as above
+            }
+        }
         r.status = "dropped";
         r.dropped = why;
         try {

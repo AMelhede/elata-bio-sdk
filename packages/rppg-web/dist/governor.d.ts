@@ -80,7 +80,16 @@ export type GovernorCheck = {
     work?: Record<string, JobWork>;
     /** F14 rule 5: jobs whose median is over GOV_UNIT_MS (a failed cell in the bench). */
     overUnit?: string[];
+    /** S2 F20: named one-off spans (loads, worker start, restart, HD drop) on the governor's clock, ms; at most GOV_ONE_OFF_KEEP. */
+    oneOffs?: OneOff[];
 };
+export type OneOff = {
+    name: string;
+    startMs: number;
+    endMs: number;
+};
+/** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
+export declare const GOV_ONE_OFF_KEEP = 40;
 export declare class AnalysisGovernor {
     private level;
     private works;
@@ -99,6 +108,7 @@ export declare class AnalysisGovernor {
     private workerAsked;
     private jobs;
     private overUnit;
+    private oneOffList;
     private view;
     private readonly now;
     readonly log: GovernorStep[];
@@ -140,6 +150,11 @@ export declare class AnalysisGovernor {
     private shed;
     private prevEligible;
     private move;
+    /**
+     * S2 F20: a named one-off piece (a load stage, a worker start, a restart, an HD drop) ran from `startMs` to `endMs`. Recorded
+     * for the self-check and the saved file, so a long task can be named by the span it falls in; never governed (it is not recurring).
+     */
+    oneOff(name: string, startMs: number, endMs: number): void;
     rung(): number;
     /** Where the current rung runs the finder: "page", "worker" or "none" (rung Z). */
     where(): "page" | "worker" | "none";

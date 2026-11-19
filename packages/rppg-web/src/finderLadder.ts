@@ -177,6 +177,8 @@ export class FinderLadder implements FaceLandmarkerLike {
 	slowThread = false;
 	otherLoading: (() => boolean) | null = null;
 	numberOnScreen: (() => boolean) | null = null;
+	/** S2 F20: each rung's load is reported as the one-off span `load:<rung>` (start to ready or drop), on the ladder's clock. */
+	onSpan: ((name: string, startMs: number, endMs: number) => void) | null = null;
 
 	constructor(rungs: LadderRung[], opts: { now?: () => number; assumeFace?: boolean; copyFrame?: FrameCopier } = {}) {
 		this.now = opts.now ?? (() => performance.now());
@@ -189,7 +191,16 @@ export class FinderLadder implements FaceLandmarkerLike {
 	private load(r: Rung): void {
 		if (r.status !== "idle") return;
 		r.status = "loading";
+		const t0 = this.now();
+		const span = () => {
+			try {
+				this.onSpan?.(`load:${r.def.name}`, t0, this.now());
+			} catch {
+				// a span reporter's fault never stops a load
+			}
+		};
 		const done = (f: LadderFinder | null) => {
+			span();
 			if (this.closed) {
 				f?.close?.();
 				return;
@@ -211,6 +222,13 @@ export class FinderLadder implements FaceLandmarkerLike {
 
 	private drop(r: Rung, why: string): void {
 		if (r.status === "dropped") return;
+		if (r.status === "loading" && why.startsWith("load")) {
+			try {
+				this.onSpan?.(`load:${r.def.name}`, this.now(), this.now());
+			} catch {
+				// as above
+			}
+		}
 		r.status = "dropped";
 		r.dropped = why;
 		try {

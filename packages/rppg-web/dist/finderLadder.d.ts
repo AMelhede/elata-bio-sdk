@@ -138,6 +138,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     slowThread: boolean;
     otherLoading: (() => boolean) | null;
     numberOnScreen: (() => boolean) | null;
+    /** S2 F20: each rung's load is reported as the one-off span `load:<rung>` (start to ready or drop), on the ladder's clock. */
+    onSpan: ((name: string, startMs: number, endMs: number) => void) | null;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
