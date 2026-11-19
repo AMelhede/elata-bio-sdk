@@ -298,6 +298,34 @@ export class RppgProcessor {
         }
         return pipeline;
     }
+    /**
+     * S1d F12: hand the processor the engine that finished loading after the session started (createRppgSession with `governor`).
+     * Every later sample goes to its pipeline; the engine's own window starts here (the JavaScript estimators keep theirs), and
+     * the tracker settings given before are applied to it. No-op once disposed or failed.
+     */
+    useBackend(backend) {
+        if (this.disposed || this.failedBackendError)
+            return;
+        this.releasePipeline();
+        this.backend = backend;
+        this.engineOriginMs = null;
+        this.advancedInputs += 1;
+        try {
+            this.pipeline = this.newPipeline();
+        }
+        catch (error) {
+            this.failBackend("new_pipeline", error);
+            return;
+        }
+        if (!this.trackerSettings)
+            return;
+        try {
+            this.enableTracker(...this.trackerSettings);
+        }
+        catch {
+            // failBackend has recorded it
+        }
+    }
     enableTracker(minBpm = 50, maxBpm = 160, numParticles = 150) {
         this.advancedInputs += 1;
         this.trackerSettings = [minBpm, maxBpm, numParticles];

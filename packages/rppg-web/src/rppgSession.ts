@@ -256,6 +256,8 @@ export type CreateRppgSessionOptions = Omit<
 	 * S1c-SPEC F4: the analysis governor (governor.ts): a visible frame is taken no sooner than its predecessor's work W after
 	 * that work ended, and the finder share, then the analysis width, then the finder itself are shed while the median W is
 	 * over 125 ms (one rung back after 30 s under 40 ms). Off by default (every frame as before); the self-check logs it.
+	 * S1d F12: with it the session also does not wait for the WASM engine (frames and the pulse check start at once; the engine
+	 * takes the later frames once loaded; self-check `engine`).
 	 */
 	governor?: boolean;
 	/**
@@ -392,6 +394,8 @@ type SessionInternals = {
 	 */
 	reuseDiagnosticsInCallback?: boolean;
 	backendDegraded?: boolean;
+	/** S1d F12: the deferred engine's state (`governor`); absent when the engine was awaited before the session was made. */
+	engine?: "loading" | "ready" | "failed";
 	faceTrackingDegraded?: boolean;
 	beforeStart?: () => Promise<void>;
 	waveformController?: WaveformReconstructionController;
@@ -437,6 +441,8 @@ export type RppgSelfCheck = {
 	faceKnown: boolean | null;
 	/** S1c-SPEC F4: the analysis governor (rung, median work, every step); null without the `governor` option. */
 	governor?: GovernorCheck | null;
+	/** S1d F12: the WASM engine with `governor` (loaded beside the frames): "loading", "ready" or "failed"; absent without it. */
+	engine?: "loading" | "ready" | "failed";
 };
 
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
@@ -518,10 +524,25 @@ export class RppgSession {
 		public readonly source: FrameSource,
 		public readonly processor: RppgProcessor,
 		public readonly runner: DemoRunner,
-		public readonly backendMode: RppgSessionBackendMode,
+		/** "unavailable" while a deferred engine loads (S1d F12, `governor`); "wasm" once it is ready. */
+		public backendMode: RppgSessionBackendMode,
 		public readonly faceTrackingMode: RppgSessionFaceTrackingMode,
 		private readonly internals: SessionInternals = {},
 	) {}
+
+	/** S1d F12: the deferred engine settled: "ready" hands the processor its pipeline; "failed" is today's no-WASM path. */
+	useEngine(r: { backend: Backend; mode: RppgSessionBackendMode; error?: RppgSessionError }): void {
+		if (this.internals.engine !== "loading") return;
+		if (r.mode === "wasm") {
+			this.processor.useBackend(r.backend);
+			this.backendMode = "wasm";
+			this.internals.engine = "ready";
+			return;
+		}
+		this.internals.engine = "failed";
+		this.internals.backendDegraded = true;
+		if (r.error) this.recordError(r.error);
+	}
 
 	get lastError(): RppgSessionError | null {
 		return this.lastErrorValue;
@@ -833,6 +854,7 @@ export class RppgSession {
 			frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
 			faceKnown: ladder ? ladder.faceKnown() : null,
 			governor: (this.source as unknown as { getGovernor?: () => GovernorCheck | null }).getGovernor?.() ?? null,
+			...(this.internals.engine ? { engine: this.internals.engine } : {}),
 		};
 	}
 
@@ -1272,11 +1294,22 @@ export async function createRppgSession(
 			options.onSlowSwitch?.(record);
 		};
 
-	const backendResult = await resolveBackend(backendPreference, {
-		wasmJsUrl: options.wasmJsUrl,
-		wasmBinaryUrl: options.wasmBinaryUrl,
-		wasmImporter: options.wasmImporter,
-	});
+	// S1d F12: with `governor` the engine is not on the number's path (the number is the pulse check's, plain JavaScript on the
+	// frames' regions), so the session does not wait for it: the processor starts on the no-engine backend, frames flow from the
+	// first video frame, and the engine takes every later frame once it has loaded (a failed load is the no-WASM path). Long-term
+	// mechanism: nothing a number needs waits on a load (built for the engine). Without `governor` nothing changes. backend
+	// "wasm" (strict: a failed load throws) is still awaited.
+	const deferEngine = options.governor === true && backendPreference !== "wasm";
+	const engineLoad = deferEngine
+		? resolveBackend(backendPreference, { wasmJsUrl: options.wasmJsUrl, wasmBinaryUrl: options.wasmBinaryUrl, wasmImporter: options.wasmImporter })
+		: null;
+	const backendResult: { backend: Backend; mode: RppgSessionBackendMode; error?: RppgSessionError } = engineLoad
+		? { backend: createUnavailableBackend(), mode: "unavailable" }
+		: await resolveBackend(backendPreference, {
+				wasmJsUrl: options.wasmJsUrl,
+				wasmBinaryUrl: options.wasmBinaryUrl,
+				wasmImporter: options.wasmImporter,
+			});
 	if ("error" in backendResult && backendResult.error)
 		pendingErrors.push(backendResult.error);
 	const processor: RppgProcessor = new RppgProcessor(
@@ -1383,7 +1416,8 @@ export async function createRppgSession(
 			hrvRegions,
 			foreheadPool: options.foreheadPool ?? faceMeshResult.faceMesh != null,
 			light: options.light === true && pulseCheck != null,
-			backendDegraded: backendResult.mode !== "wasm",
+			backendDegraded: engineLoad ? false : backendResult.mode !== "wasm",
+			...(engineLoad ? { engine: "loading" as const } : {}),
 			faceTrackingDegraded: faceMeshResult.error != null,
 			waveformController,
 			onDispose: () => closeWorker?.(),
@@ -1400,6 +1434,13 @@ export async function createRppgSession(
 		},
 	);
 
+	if (engineLoad) {
+		const s = session;
+		void engineLoad.then(
+			(r) => s.useEngine(r),
+			(cause) => s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } }),
+		);
+	}
 	attachSourceErrorForwarder(source, session);
 	for (const error of pendingErrors) {
 		session.recordError(error);

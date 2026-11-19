@@ -15,7 +15,7 @@ import { type BackgroundBurst } from "./backgroundFrames.js";
 import { type ResolvedRppgFixSwitches } from "./fixSwitches.js";
 import { type CoachInput } from "./pulseGuide.js";
 import { RppgProcessor, type Metrics, type RppgDebugIssueCode, type RppgDebugSnapshot, type RppgProcessorBackendFailure, type RppgTraceSnapshot } from "./rppgProcessor.js";
-import { type WasmImporter } from "./wasmBackend.js";
+import { type Backend, type WasmImporter } from "./wasmBackend.js";
 import { DemoRunner, type DemoRunnerDiagnostics, type DemoRunnerOptions } from "./demoRunner.js";
 import type { BpmEvidenceQualityProvider, BpmTrackerConfigV1 } from "./bpmBayesTracker.js";
 import { HrvRegionBuffer, type HrvWindowResult } from "./hrvTracking.js";
@@ -166,6 +166,8 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * S1c-SPEC F4: the analysis governor (governor.ts): a visible frame is taken no sooner than its predecessor's work W after
      * that work ended, and the finder share, then the analysis width, then the finder itself are shed while the median W is
      * over 125 ms (one rung back after 30 s under 40 ms). Off by default (every frame as before); the self-check logs it.
+     * S1d F12: with it the session also does not wait for the WASM engine (frames and the pulse check start at once; the engine
+     * takes the later frames once loaded; self-check `engine`).
      */
     governor?: boolean;
     /**
@@ -300,6 +302,8 @@ type SessionInternals = {
      */
     reuseDiagnosticsInCallback?: boolean;
     backendDegraded?: boolean;
+    /** S1d F12: the deferred engine's state (`governor`); absent when the engine was awaited before the session was made. */
+    engine?: "loading" | "ready" | "failed";
     faceTrackingDegraded?: boolean;
     beforeStart?: () => Promise<void>;
     waveformController?: WaveformReconstructionController;
@@ -344,6 +348,8 @@ export type RppgSelfCheck = {
     faceKnown: boolean | null;
     /** S1c-SPEC F4: the analysis governor (rung, median work, every step); null without the `governor` option. */
     governor?: GovernorCheck | null;
+    /** S1d F12: the WASM engine with `governor` (loaded beside the frames): "loading", "ready" or "failed"; absent without it. */
+    engine?: "loading" | "ready" | "failed";
 };
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
 export type ExperimentalVitals = {
@@ -386,7 +392,8 @@ export declare class RppgSession {
     readonly source: FrameSource;
     readonly processor: RppgProcessor;
     readonly runner: DemoRunner;
-    readonly backendMode: RppgSessionBackendMode;
+    /** "unavailable" while a deferred engine loads (S1d F12, `governor`); "wasm" once it is ready. */
+    backendMode: RppgSessionBackendMode;
     readonly faceTrackingMode: RppgSessionFaceTrackingMode;
     private readonly internals;
     private lastErrorValue;
@@ -394,7 +401,15 @@ export declare class RppgSession {
     private lastEngineMetrics;
     /** The diagnostics being handed to onDiagnostics, while that callback runs (see emitDiagnostics). */
     private emitting;
-    constructor(source: FrameSource, processor: RppgProcessor, runner: DemoRunner, backendMode: RppgSessionBackendMode, faceTrackingMode: RppgSessionFaceTrackingMode, internals?: SessionInternals);
+    constructor(source: FrameSource, processor: RppgProcessor, runner: DemoRunner, 
+    /** "unavailable" while a deferred engine loads (S1d F12, `governor`); "wasm" once it is ready. */
+    backendMode: RppgSessionBackendMode, faceTrackingMode: RppgSessionFaceTrackingMode, internals?: SessionInternals);
+    /** S1d F12: the deferred engine settled: "ready" hands the processor its pipeline; "failed" is today's no-WASM path. */
+    useEngine(r: {
+        backend: Backend;
+        mode: RppgSessionBackendMode;
+        error?: RppgSessionError;
+    }): void;
     get lastError(): RppgSessionError | null;
     get state(): RppgSessionState;
     getMetrics(): Metrics;

@@ -292,6 +292,12 @@ export declare class RppgProcessor {
         respiration?: boolean;
     });
     private newPipeline;
+    /**
+     * S1d F12: hand the processor the engine that finished loading after the session started (createRppgSession with `governor`).
+     * Every later sample goes to its pipeline; the engine's own window starts here (the JavaScript estimators keep theirs), and
+     * the tracker settings given before are applied to it. No-op once disposed or failed.
+     */
+    useBackend(backend: Backend): void;
     enableTracker(minBpm?: number, maxBpm?: number, numParticles?: number): void;
     /**
      * Feed one frame's capture cues (motion + lighting). Returns the current

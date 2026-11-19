@@ -54,7 +54,9 @@ function clearedMetrics(metrics, reason) {
 export const GUIDE_METER_MS = 500;
 export const GUIDE_METER_SIZE = 16;
 export class RppgSession {
-    constructor(source, processor, runner, backendMode, faceTrackingMode, internals = {}) {
+    constructor(source, processor, runner, 
+    /** "unavailable" while a deferred engine loads (S1d F12, `governor`); "wasm" once it is ready. */
+    backendMode, faceTrackingMode, internals = {}) {
         this.source = source;
         this.processor = processor;
         this.runner = runner;
@@ -75,6 +77,21 @@ export class RppgSession {
         /** This session's name in the kept rates (its start): one entry per session in the person's own rate. */
         this.keptSession = Date.now();
         this.webglProbe = undefined;
+    }
+    /** S1d F12: the deferred engine settled: "ready" hands the processor its pipeline; "failed" is today's no-WASM path. */
+    useEngine(r) {
+        if (this.internals.engine !== "loading")
+            return;
+        if (r.mode === "wasm") {
+            this.processor.useBackend(r.backend);
+            this.backendMode = "wasm";
+            this.internals.engine = "ready";
+            return;
+        }
+        this.internals.engine = "failed";
+        this.internals.backendDegraded = true;
+        if (r.error)
+            this.recordError(r.error);
     }
     get lastError() {
         return this.lastErrorValue;
@@ -332,6 +349,7 @@ export class RppgSession {
             frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
             faceKnown: ladder ? ladder.faceKnown() : null,
             governor: this.source.getGovernor?.() ?? null,
+            ...(this.internals.engine ? { engine: this.internals.engine } : {}),
         };
     }
     getSlowSwitch() {
@@ -720,11 +738,22 @@ export async function createRppgSession(options) {
             pulseCheck?.switchToTracker();
             options.onSlowSwitch?.(record);
         };
-    const backendResult = await resolveBackend(backendPreference, {
-        wasmJsUrl: options.wasmJsUrl,
-        wasmBinaryUrl: options.wasmBinaryUrl,
-        wasmImporter: options.wasmImporter,
-    });
+    // S1d F12: with `governor` the engine is not on the number's path (the number is the pulse check's, plain JavaScript on the
+    // frames' regions), so the session does not wait for it: the processor starts on the no-engine backend, frames flow from the
+    // first video frame, and the engine takes every later frame once it has loaded (a failed load is the no-WASM path). Long-term
+    // mechanism: nothing a number needs waits on a load (built for the engine). Without `governor` nothing changes. backend
+    // "wasm" (strict: a failed load throws) is still awaited.
+    const deferEngine = options.governor === true && backendPreference !== "wasm";
+    const engineLoad = deferEngine
+        ? resolveBackend(backendPreference, { wasmJsUrl: options.wasmJsUrl, wasmBinaryUrl: options.wasmBinaryUrl, wasmImporter: options.wasmImporter })
+        : null;
+    const backendResult = engineLoad
+        ? { backend: createUnavailableBackend(), mode: "unavailable" }
+        : await resolveBackend(backendPreference, {
+            wasmJsUrl: options.wasmJsUrl,
+            wasmBinaryUrl: options.wasmBinaryUrl,
+            wasmImporter: options.wasmImporter,
+        });
     if ("error" in backendResult && backendResult.error)
         pendingErrors.push(backendResult.error);
     const processor = new RppgProcessor(backendResult.backend, sampleRate, windowSec, {
@@ -813,7 +842,8 @@ export async function createRppgSession(options) {
         hrvRegions,
         foreheadPool: options.foreheadPool ?? faceMeshResult.faceMesh != null,
         light: options.light === true && pulseCheck != null,
-        backendDegraded: backendResult.mode !== "wasm",
+        backendDegraded: engineLoad ? false : backendResult.mode !== "wasm",
+        ...(engineLoad ? { engine: "loading" } : {}),
         faceTrackingDegraded: faceMeshResult.error != null,
         waveformController,
         onDispose: () => closeWorker?.(),
@@ -828,6 +858,10 @@ export async function createRppgSession(options) {
             }
         },
     });
+    if (engineLoad) {
+        const s = session;
+        void engineLoad.then((r) => s.useEngine(r), (cause) => s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } }));
+    }
     attachSourceErrorForwarder(source, session);
     for (const error of pendingErrors) {
         session.recordError(error);
