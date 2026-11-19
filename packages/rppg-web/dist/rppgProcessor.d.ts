@@ -60,6 +60,12 @@ export type Metrics = {
      * "unknown" as "unknown", "in" as true to PulseDisplay.view, and say "No face" only on "gone".
      */
     faceState?: "in" | "gone" | "unknown";
+    /**
+     * S1d F11, through a session with a finder ladder: the time (performance.now) a verified "gone" began, the first "no face"
+     * of a finder that had never found one, which a second finder has since agreed with. Apps hand it to
+     * PulseDisplay.noteFaceGoneFrom, which sets the deadline clock back to that moment. Absent otherwise.
+     */
+    faceGoneFromMs?: number;
     /** Recommended display field. Through a session with the pulse check on (this build's default), null until the check proves a pulse and whenever it no longer backs the rate; otherwise the final fused/calibrated estimate, null during warmup (~10s). An unavailable WASM backend does not make it null: the JavaScript estimators still produce one. To tell whether the WASM backend is running, check the session's `backendMode` or the app adapter's `canPublish`, not this value. */
     bpm?: number | null;
     /** 0 to 1, the engine's own confidence in its estimate. With the pulse check on, `bpm` is already gated by the check, and this value passes through unchanged: it does not say whether `bpm` is shown. With the check off, apps commonly show `bpm` only above a threshold of their choosing. */

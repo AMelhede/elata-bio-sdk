@@ -27,6 +27,16 @@
  * stands, asked again every LADDER_RECHECK_MS while it lasts. A rung that never found a face and answers none for
  * LADDER_SECOND_OPINION ms gets one second opinion from the next rung (loaded once): a face there drops it. Open: a blind
  * asynchronous rung (latestAnswer) is not checked on its copy, only by its silence watchdog.
+ *
+ * S1d-SPEC F11, an unverified "no face" is unknown, never gone. Long-term mechanism: every "no face" is checked against a known
+ * answer before it is believed (built for a rung that has found a face, its kept copy, and now for one that never has, by a
+ * second finder; not built for a single finder that never found a face). A rung that never found a face this page load has no
+ * picture with a known answer, so while a next rung can still be asked its "none" is unverified: the frame gets the assumed
+ * box and faceKnown() is false ("Measuring", the deadline clock runs). After LADDER_SECOND_OPINION of it the next rung is loaded
+ * once and asked: a face drops the first rung; LADDER_GONE_ANSWERS no-face answers spanning LADDER_GONE_SPAN_MS (or its load
+ * failing) verify "gone", and faceGoneFromMs() gives the time of the first unverified none, so the display can set its clock
+ * back to that moment. With no next rung (a single-rung ladder) the none stands at once, as before. Uses only the order of
+ * answers: holds for every finder on every device.
  */
 import { type FaceLandmarkerLike, type FaceLandmarkerPoint, type FaceLandmarkerResult, type LoadFaceLandmarkerOptions } from "./mediapipeLoader.js";
 export declare const LADDER_READY_MS = 8000;
@@ -46,6 +56,9 @@ export declare const LADDER_COPY_EVERY_MS = 2000;
 export declare const LADDER_RECHECK_MS = 10000;
 /** F6: a rung that never found a face and answers none this long gets one second opinion from the next rung. */
 export declare const LADDER_SECOND_OPINION = 5000;
+/** F11: the second finder's no-face answers, and their span, that verify "gone" (as demoRunner FACE_GONE_ANSWERS, FACE_GONE_RESET_MS). */
+export declare const LADDER_GONE_ANSWERS = 2;
+export declare const LADDER_GONE_SPAN_MS = 1000;
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
 export type FinderAnswer = {
     atMs: number;
@@ -84,6 +97,9 @@ export type LadderSelfCheck = {
         dropped: string | null;
         medianAnswerMs: number | null;
     }[];
+    /** F11: ms from the first frame to the first unverified "no face" in progress (null: none), and to the start of a verified one. */
+    unverifiedMs?: number | null;
+    goneFromMs?: number | null;
 };
 type RungStatus = "idle" | "loading" | "ready" | "dropped";
 /** A box (normalised, x0 < x1, y0 < y1) as the four corners the library places regions on. */
@@ -106,6 +122,10 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private copyBy;
     private readonly copier;
     private secondOpinion;
+    /** F11: the first unverified none of the run in progress; the start of the verified one; the second finder's no-face run. */
+    private unverifiedFrom;
+    private goneFrom;
+    private soNone;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
@@ -127,6 +147,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
      * rung answers the frame; "stands": the answer is believed; a result: the second opinion found a face (r is dropped).
      */
     private noFaceOn;
+    /** F11: the second finder agreed (or could not load): "gone" is verified from the first unverified none; both rungs proven for none. */
+    private verifiedGone;
     detectForVideo(image: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): FaceLandmarkerResult;
     private whyOf;
     /** F4: the box rung Z would answer now (the last found face's region box, else the assumed box), for a frame with no finder call. */
@@ -135,7 +157,12 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     rung(): string;
     /** F5: when the answer behind the newest frame was asked (on this ladder's clock), null on rung Z: a new value is a new answer. */
     answerAtMs(): number | null;
-    /** Whether a finder that ran answered the newest frame (false on rung Z, and before the first frame). */
+    /**
+     * F11: the ladder-clock time of the first unverified "no face" of a "gone" a second finder has since verified (null: none). A
+     * display sets its deadline clock back to this moment (PulseDisplay.noteFaceGoneFrom): the span was a wall, not a face.
+     */
+    faceGoneFromMs(): number | null;
+    /** Whether a finder that ran answered the newest frame (false on rung Z, on an unverified none, and before the first frame). */
     faceKnown(): boolean;
     selfCheck(): LadderSelfCheck;
     close(): void;

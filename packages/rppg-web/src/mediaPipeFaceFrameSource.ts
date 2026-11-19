@@ -583,6 +583,10 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 			}
 			if (blendshapes) frame.blendshapes = blendshapes;
 			frame.faceAnswer = faceAnswer;
+			if (faceAnswer === false) {
+				const gf = (this.faceLandmarker as { faceGoneFromMs?: () => number | null }).faceGoneFromMs?.() ?? null;
+				if (gf != null) frame.faceGoneFromMs = gf;
+			}
 			if (this.onFrame) this.onFrame(frame);
 		} catch (error) {
 			this.reportError("capture_failed", "capture", error);

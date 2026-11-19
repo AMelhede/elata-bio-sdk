@@ -206,6 +206,12 @@ export class DemoRunner {
             return;
         const t = frame.timestampMs ?? this.now();
         this.lastAnswer = a;
+        // S1d F11: a "gone" a second finder verified began at its first unverified none: the run counts from then, whole.
+        const gf = a ? null : frame.faceGoneFromMs;
+        if (gf != null && gf <= t && (!this.noAnswerRun || this.noAnswerRun.n < FACE_GONE_ANSWERS || gf < this.noAnswerRun.fromMs)) {
+            this.noAnswerRun = { fromMs: Math.min(gf, this.noAnswerRun?.fromMs ?? gf), lastMs: t, n: Math.max(FACE_GONE_ANSWERS, (this.noAnswerRun?.n ?? 0) + 1) };
+            return;
+        }
         if (a)
             this.noAnswerRun = null;
         else if (this.noAnswerRun) {

@@ -550,6 +550,11 @@ export class MediaPipeFaceFrameSource {
             if (blendshapes)
                 frame.blendshapes = blendshapes;
             frame.faceAnswer = faceAnswer;
+            if (faceAnswer === false) {
+                const gf = this.faceLandmarker.faceGoneFromMs?.() ?? null;
+                if (gf != null)
+                    frame.faceGoneFromMs = gf;
+            }
             if (this.onFrame)
                 this.onFrame(frame);
         }

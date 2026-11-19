@@ -553,8 +553,10 @@ export class RppgSession {
 		// a runner without it (an older wrapper) keeps the old rule, no box for FACE_GONE_RESET_MS.
 		const boxless = (this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS;
 		const word = typeof this.runner.faceState === "function" ? this.runner.faceState() : boxless ? "gone" : "in";
-		if (word === "gone")
-			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false, faceState: "gone" }, "no_face");
+		if (word === "gone") {
+			const gf = this.internals.ladder?.faceGoneFromMs?.() ?? null;
+			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false, faceState: "gone", ...(gf != null ? { faceGoneFromMs: gf } : {}) }, "no_face");
+		}
 		// No box for a second with no finder saying the face left (a slow or stale finder): nothing is read, and the face is not known.
 		if (boxless)
 			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false, faceState: "unknown" }, "no_face");

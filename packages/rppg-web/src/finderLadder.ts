@@ -27,6 +27,16 @@
  * stands, asked again every LADDER_RECHECK_MS while it lasts. A rung that never found a face and answers none for
  * LADDER_SECOND_OPINION ms gets one second opinion from the next rung (loaded once): a face there drops it. Open: a blind
  * asynchronous rung (latestAnswer) is not checked on its copy, only by its silence watchdog.
+ *
+ * S1d-SPEC F11, an unverified "no face" is unknown, never gone. Long-term mechanism: every "no face" is checked against a known
+ * answer before it is believed (built for a rung that has found a face, its kept copy, and now for one that never has, by a
+ * second finder; not built for a single finder that never found a face). A rung that never found a face this page load has no
+ * picture with a known answer, so while a next rung can still be asked its "none" is unverified: the frame gets the assumed
+ * box and faceKnown() is false ("Measuring", the deadline clock runs). After LADDER_SECOND_OPINION of it the next rung is loaded
+ * once and asked: a face drops the first rung; LADDER_GONE_ANSWERS no-face answers spanning LADDER_GONE_SPAN_MS (or its load
+ * failing) verify "gone", and faceGoneFromMs() gives the time of the first unverified none, so the display can set its clock
+ * back to that moment. With no next rung (a single-rung ladder) the none stands at once, as before. Uses only the order of
+ * answers: holds for every finder on every device.
  */
 import { type FaceLandmarkerLike, type FaceLandmarkerPoint, type FaceLandmarkerResult, type LoadFaceLandmarkerOptions, loadFaceLandmarker } from "./mediapipeLoader";
 import { takePreloadedFaceModel } from "./rppgPreload";
@@ -52,6 +62,9 @@ export const LADDER_RECHECK_MS = 10_000;
 export const LADDER_SECOND_OPINION = 5_000;
 /** F6: no-face answers in a row before the rung is asked on its kept copy. */
 const COPY_CHECK_AT = 2;
+/** F11: the second finder's no-face answers, and their span, that verify "gone" (as demoRunner FACE_GONE_ANSWERS, FACE_GONE_RESET_MS). */
+export const LADDER_GONE_ANSWERS = 2;
+export const LADDER_GONE_SPAN_MS = 1_000;
 
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
 export type FinderAnswer = { atMs: number; tookMs: number; landmarks: FaceLandmarkerPoint[] | null };
@@ -76,6 +89,9 @@ export type LadderSelfCheck = {
 	changes: LadderChange[];
 	/** Per rung: ms from the first frame to ready (negative: ready before it), or null; and why it was dropped. */
 	rungs: { name: string; status: RungStatus; readyMs: number | null; dropped: string | null; medianAnswerMs: number | null }[];
+	/** F11: ms from the first frame to the first unverified "no face" in progress (null: none), and to the start of a verified one. */
+	unverifiedMs?: number | null;
+	goneFromMs?: number | null;
 };
 type RungStatus = "idle" | "loading" | "ready" | "dropped";
 type Rung = {
@@ -145,6 +161,10 @@ export class FinderLadder implements FaceLandmarkerLike {
 	private copyBy: string | null = null;
 	private readonly copier: FrameCopier;
 	private secondOpinion: "none" | "pending" | "done" = "none";
+	/** F11: the first unverified none of the run in progress; the start of the verified one; the second finder's no-face run. */
+	private unverifiedFrom: number | null = null;
+	private goneFrom: number | null = null;
+	private soNone: { n: number; fromMs: number; lastMs: number; seenAt: number | null } | null = null;
 
 	constructor(rungs: LadderRung[], opts: { now?: () => number; assumeFace?: boolean; copyFrame?: FrameCopier } = {}) {
 		this.now = opts.now ?? (() => performance.now());
@@ -275,6 +295,8 @@ export class FinderLadder implements FaceLandmarkerLike {
 		r.noFaceFromMs = null;
 		r.checkedAtMs = null;
 		r.everFound = true;
+		this.unverifiedFrom = null;
+		this.soNone = null;
 		if (this.copyBy === r.def.name && this.copyAtMs != null && t - this.copyAtMs < LADDER_COPY_EVERY_MS) return;
 		try {
 			const c = this.copier(image, this.copy);
@@ -292,7 +314,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 	 * F6: a no-face answer from rung r. "dropped": r is blind (its kept copy shows no face, or its context is lost) and the next
 	 * rung answers the frame; "stands": the answer is believed; a result: the second opinion found a face (r is dropped).
 	 */
-	private noFaceOn(r: Rung, image: HTMLVideoElement | HTMLCanvasElement, ts: number, t: number): "dropped" | "stands" | FaceLandmarkerResult {
+	private noFaceOn(r: Rung, image: HTMLVideoElement | HTMLCanvasElement, ts: number, t: number): "dropped" | "stands" | "unverified" | FaceLandmarkerResult {
 		r.noFace += 1;
 		r.noFaceFromMs ??= t;
 		const f = r.finder as LadderFinder;
@@ -317,28 +339,53 @@ export class FinderLadder implements FaceLandmarkerLike {
 			}
 			return "stands";
 		}
-		// Never found a face and "no face" for LADDER_SECOND_OPINION: one second opinion from the next rung.
-		if (!r.everFound && this.secondOpinion !== "done" && t - r.noFaceFromMs >= LADDER_SECOND_OPINION) {
+		// F11: a rung that never found a face: its none is unverified while a next rung can be asked; after LADDER_SECOND_OPINION
+		// of it the next rung is loaded once and asked until it finds the face or verifies "gone".
+		if (!r.everFound && this.secondOpinion !== "done") {
 			const i = this.rungs.indexOf(r);
 			const next = this.rungs.slice(i + 1).find((x) => x.status !== "dropped");
 			if (!next) {
+				// The second finder's load failed while the none was unverified: "gone" stands from then, the clock set back.
+				if (this.unverifiedFrom != null) return this.verifiedGone();
+				// No second finder to ask (a single-rung ladder, the no-WebGL path): the none stands at once, as before.
 				this.secondOpinion = "done";
 				return "stands";
 			}
+			this.unverifiedFrom ??= r.noFaceFromMs;
+			if (t - r.noFaceFromMs < LADDER_SECOND_OPINION) return "unverified";
 			this.secondOpinion = "pending";
 			if (next.status === "idle") this.load(next);
-			if (next.status !== "ready") return "stands";
+			if ((next.status as RungStatus) === "dropped") return this.verifiedGone();
+			if (next.status !== "ready") return "unverified";
 			const res = this.ask(next, image, ts, t);
-			if (!res) {
-				if ((next.status as RungStatus) === "dropped") this.secondOpinion = "done";
-				return "stands";
-			}
-			this.secondOpinion = "done";
+			if ((next.status as RungStatus) === "dropped") return this.verifiedGone();
+			if (!res) return "unverified";
 			if (res.faceLandmarks?.[0]?.length) {
+				this.secondOpinion = "done";
+				this.unverifiedFrom = null;
 				this.drop(r, "second opinion found a face");
 				return res;
 			}
+			// One answer counts once (an asynchronous rung's answer can stand for several frames).
+			const at = next.answerAtMs;
+			if (this.soNone == null) this.soNone = { n: 1, fromMs: t, lastMs: t, seenAt: at };
+			else if (at !== this.soNone.seenAt) {
+				this.soNone.n += 1;
+				this.soNone.lastMs = t;
+				this.soNone.seenAt = at;
+			}
+			if (this.soNone.n >= LADDER_GONE_ANSWERS && this.soNone.lastMs - this.soNone.fromMs >= LADDER_GONE_SPAN_MS) return this.verifiedGone();
+			return "unverified";
 		}
+		return "stands";
+	}
+
+	/** F11: the second finder agreed (or could not load): "gone" is verified from the first unverified none; both rungs proven for none. */
+	private verifiedGone(): "stands" {
+		this.secondOpinion = "done";
+		this.goneFrom = this.unverifiedFrom;
+		this.unverifiedFrom = null;
+		this.soNone = null;
 		return "stands";
 	}
 
@@ -348,6 +395,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 		this.wakeLazy(t);
 		let res: FaceLandmarkerResult | undefined;
 		let by = "Z";
+		let unverified = false;
 		this.answerAt = null;
 		for (let i = 0; i < this.rungs.length; i++) {
 			const r = this.rungs[i];
@@ -357,6 +405,13 @@ export class FinderLadder implements FaceLandmarkerLike {
 			if (res.faceLandmarks?.[0]?.length) this.foundOn(r, image, t);
 			else {
 				const v = this.noFaceOn(r, image, timestampMs, t);
+				if (v === "unverified") {
+					// F11: not knowledge: the assumed box answers and the face is not known.
+					res = undefined;
+					unverified = true;
+					by = r.def.name;
+					break;
+				}
 				if (v === "dropped") {
 					res = undefined;
 					this.answerAt = null;
@@ -378,7 +433,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 			if (this.changes.length < 50) this.changes.push({ atMs: Math.round(t - this.firstFrameMs), from: this.current, to: by, why: this.whyOf(by) });
 			this.current = by;
 		}
-		this.known = by !== "Z";
+		this.known = by !== "Z" && !unverified;
 		if (res) return res;
 		if (!this.assumeFace) return { faceLandmarks: [] };
 		return { faceLandmarks: [this.lastBox ?? boxCorners(0.5 - ASSUMED_BOX_W / 2, 0.5 - ASSUMED_BOX_H / 2, 0.5 + ASSUMED_BOX_W / 2, 0.5 + ASSUMED_BOX_H / 2)] };
@@ -405,7 +460,15 @@ export class FinderLadder implements FaceLandmarkerLike {
 		return this.answerAt;
 	}
 
-	/** Whether a finder that ran answered the newest frame (false on rung Z, and before the first frame). */
+	/**
+	 * F11: the ladder-clock time of the first unverified "no face" of a "gone" a second finder has since verified (null: none). A
+	 * display sets its deadline clock back to this moment (PulseDisplay.noteFaceGoneFrom): the span was a wall, not a face.
+	 */
+	faceGoneFromMs(): number | null {
+		return this.goneFrom;
+	}
+
+	/** Whether a finder that ran answered the newest frame (false on rung Z, on an unverified none, and before the first frame). */
 	faceKnown(): boolean {
 		return this.known;
 	}
@@ -423,6 +486,8 @@ export class FinderLadder implements FaceLandmarkerLike {
 				dropped: r.dropped,
 				medianAnswerMs: median(r.tooks),
 			})),
+			unverifiedMs: this.unverifiedFrom == null || f0 == null ? null : Math.round(this.unverifiedFrom - f0),
+			goneFromMs: this.goneFrom == null || f0 == null ? null : Math.round(this.goneFrom - f0),
 		};
 	}
 

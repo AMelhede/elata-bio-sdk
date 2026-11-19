@@ -142,6 +142,8 @@ export const READING_RETURN_RESTART_MS = 10000;
 export const READING_RETURN_ON_VISIBLE = true;
 /** At a return, the age label shows only on a number this old or older (product rule 2026-11-18: a held number under 60 s has no age label). A stored reading at a session start (setLast) keeps its label from the first second. */
 export const READING_AGE_LABEL_MS = 60000;
+/** S1d F11: how far back the display keeps its deadline clock for noteFaceGoneFrom (two forced gaps). */
+const FACE_GONE_KEEP_MS = 120000;
 /** Page returns from hidden counted once per module (one listener, never one per display): each display compares its own count. */
 let visibleReturns = 0;
 let visibleListening = false;
@@ -253,6 +255,9 @@ export class PulseDisplay {
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
+        /** S1d F11: the deadline clock at recent calls ({call time, faceMs}), so a verified "gone" can set it back (noteFaceGoneFrom). */
+        this.clockAt = [];
+        this.goneNoted = null;
         /** F2: the camera's word for the step that ends at atMs (noteCamera), the last camera a view stated, and the stall so far. */
         this.camNote = null;
         this.lastCamera = "alive";
@@ -486,6 +491,12 @@ export class PulseDisplay {
         const counts = camOk && face !== false && this.tickFace && inClock && step != null;
         if (counts && step != null)
             this.faceMs += counted;
+        const lastAt = this.clockAt[this.clockAt.length - 1];
+        if (!lastAt || lastAt.atMs < atMs) {
+            this.clockAt.push({ atMs, faceMs: this.faceMs });
+            while (this.clockAt.length > 2 && this.clockAt[1].atMs < atMs - FACE_GONE_KEEP_MS)
+                this.clockAt.shift();
+        }
         // The margin learns from the steps the clock spans (a gap with no camera or no face is not a call's length).
         if (counts && step != null && step > 0) {
             this.steps.push({ atMs, step });
@@ -524,6 +535,29 @@ export class PulseDisplay {
      */
     noteCamera(atMs, camera, vouched = false) {
         this.camNote = { atMs, camera, vouched };
+    }
+    /**
+     * S1d F11: a finder ladder verified "gone" from `fromMs` (Metrics.faceGoneFromMs, the same clock as the views): the span from
+     * its first unverified "no face" to now was a wall, not a face, so the deadline clock goes back to its value at that moment
+     * and an estimate made inside the span is dropped (as at any NO FACE). Once per value; a number set inside the span stays.
+     */
+    noteFaceGoneFrom(fromMs) {
+        if (!Number.isFinite(fromMs) || this.goneNoted === fromMs)
+            return;
+        this.goneNoted = fromMs;
+        let at = null;
+        for (const c of this.clockAt)
+            if (c.atMs <= fromMs)
+                at = c;
+        if (at && at.faceMs < this.faceMs) {
+            this.faceMs = at.faceMs;
+            this.faceAtStartMs = Math.min(this.faceAtStartMs, this.faceMs);
+            this.faceAtNewMs = Math.min(this.faceAtNewMs, this.faceMs);
+        }
+        if (this.best && this.best.atMs >= fromMs)
+            this.best = null;
+        this.steadyRun = [];
+        this.steadyFromMs = null;
     }
     /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
     markReturn() {
@@ -675,6 +709,8 @@ export class PulseDisplay {
     }
     reset() {
         this.faceMs = 0;
+        this.clockAt = [];
+        this.goneNoted = null;
         this.steps = [];
         this.tickMs = null;
         this.tickFace = true;

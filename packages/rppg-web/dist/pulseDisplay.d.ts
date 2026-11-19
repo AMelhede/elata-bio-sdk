@@ -275,6 +275,9 @@ export declare class PulseDisplay {
     private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
+    /** S1d F11: the deadline clock at recent calls ({call time, faceMs}), so a verified "gone" can set it back (noteFaceGoneFrom). */
+    private clockAt;
+    private goneNoted;
     /** F2: the camera's word for the step that ends at atMs (noteCamera), the last camera a view stated, and the stall so far. */
     private camNote;
     private lastCamera;
@@ -375,6 +378,12 @@ export declare class PulseDisplay {
      * the same moment then acts on this camera, not on the last view's.
      */
     noteCamera(atMs: number, camera: CameraState, vouched?: boolean): void;
+    /**
+     * S1d F11: a finder ladder verified "gone" from `fromMs` (Metrics.faceGoneFromMs, the same clock as the views): the span from
+     * its first unverified "no face" to now was a wall, not a face, so the deadline clock goes back to its value at that moment
+     * and an estimate made inside the span is dropped (as at any NO FACE). Once per value; a number set inside the span stays.
+     */
+    noteFaceGoneFrom(fromMs: number): void;
     /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
     markReturn(): void;
     private onReturn;

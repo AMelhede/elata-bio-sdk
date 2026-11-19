@@ -26,6 +26,11 @@ export type Frame = {
 	 * without a finder call). Left out by a source that does not say: the frame's box stands for the answer (a box, a face).
 	 */
 	faceAnswer?: boolean | null;
+	/**
+	 * S1d F11: with a no-face answer, the time (this frame clock) a finder ladder's verified "gone" began: the first unverified
+	 * none a second finder has since agreed with (FinderLadder.faceGoneFromMs). The runner counts the face gone from then.
+	 */
+	faceGoneFromMs?: number | null;
 };
 
 export interface FrameSource {
