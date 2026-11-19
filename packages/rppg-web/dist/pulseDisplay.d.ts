@@ -80,9 +80,11 @@ export declare function levelOf(tier: number, cuts?: Readonly<LevelCuts>): Readi
  * The display's state machine (copy of live heart-rate apps on watches and rings), on when
  * the caller passes the best current estimate with each push: MEASURING until the first number, LIVE while numbers are
  * fresh, HELD with the last number shown as current until a new one (forced at READING_FORCE_GAP_MS), NO FACE with
- * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
- * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
- * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
+ * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): a number of this session
+ * only from READING_AGE_LABEL_MS on the screen, in every state (NO FACE and PAUSED included; F22, GOALS.md 28,
+ * 2026-11-19), counted from the moment it went on screen (`onScreenMs`); a reading stored by an earlier session (setLast)
+ * from the first second while measuring or with no face; never while a face is in view (LIVE, HELD: the forced number
+ * keeps every number under READING_FORCE_GAP_MS). The stored
  * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
  * PAUSED (READING_PAUSE_ON_GAP): the camera is stalled or off (CameraState), or no frame for over READING_FACE_STEP_MAX_MS with
  * the old "noFrames" reason: both clocks are paused and the last number stays with its age; the app says "Paused".
@@ -230,6 +232,7 @@ export type PulseDisplayView = {
 } & Levelled);
 export declare class PulseDisplay {
     private numbers;
+    /** F22 (S3-SPEC 2026-11-19): `onScreenMs`, stamped by the first view that returns the number; every age the person sees counts from it. `atMs` stays the estimate's time (fresh, the API, the page's new-number list). */
     private shown;
     private readonly recentMs;
     private readonly showEveryMs;

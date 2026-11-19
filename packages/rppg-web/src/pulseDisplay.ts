@@ -95,9 +95,11 @@ export function levelOf(tier: number, cuts: Readonly<LevelCuts> = UNCALIBRATED_L
  * The display's state machine (copy of live heart-rate apps on watches and rings), on when
  * the caller passes the best current estimate with each push: MEASURING until the first number, LIVE while numbers are
  * fresh, HELD with the last number shown as current until a new one (forced at READING_FORCE_GAP_MS), NO FACE with
- * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
- * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
- * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
+ * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): a number of this session
+ * only from READING_AGE_LABEL_MS on the screen, in every state (NO FACE and PAUSED included; F22, GOALS.md 28,
+ * 2026-11-19), counted from the moment it went on screen (`onScreenMs`); a reading stored by an earlier session (setLast)
+ * from the first second while measuring or with no face; never while a face is in view (LIVE, HELD: the forced number
+ * keeps every number under READING_FORCE_GAP_MS). The stored
  * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.
  * PAUSED (READING_PAUSE_ON_GAP): the camera is stalled or off (CameraState), or no frame for over READING_FACE_STEP_MAX_MS with
  * the old "noFrames" reason: both clocks are paused and the last number stays with its age; the app says "Paused".
@@ -253,7 +255,8 @@ export type PulseDisplayView =
 
 export class PulseDisplay {
 	private numbers: { atMs: number; bpm: number }[] = [];
-	private shown: { atMs: number; bpm: number } | null = null;
+	/** F22 (S3-SPEC 2026-11-19): `onScreenMs`, stamped by the first view that returns the number; every age the person sees counts from it. `atMs` stays the estimate's time (fresh, the API, the page's new-number list). */
+	private shown: { atMs: number; bpm: number; onScreenMs?: number } | null = null;
 	private readonly recentMs: number;
 	private readonly showEveryMs: number;
 	private lastRefreshMs = Number.NEGATIVE_INFINITY;
@@ -262,7 +265,7 @@ export class PulseDisplay {
 	private readonly hystBpm: number;
 	/** With `hystBpm`: since when, and in which direction, the new number has differed by less than hystBpm, or null. */
 	private hystPending: { dir: number; sinceMs: number } | null = null;
-	private last: { bpm: number; atMs: number } | null = null;
+	private last: { bpm: number; atMs: number; onScreenMs?: number } | null = null;
 	private readonly smoothS: number;
 	private readonly bandBpm: number;
 	/** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
@@ -519,6 +522,9 @@ export class PulseDisplay {
 			: !inView
 				? ({ kind: "measuring", reason: reason === "noFrames" ? "noFrames" : "noFace" } as PulseDisplayView)
 				: this.plainView(nowMs);
+		// F22 rule 1: the number went on screen at the first view that returns it as a number (a held view of a number no view
+		// returned yet counts from the estimate's time, atMs).
+		if (this.shown && v.kind !== "measuring") this.shown.onScreenMs ??= nowMs;
 		return face === "unknown" && inView ? { ...v, faceKnown: false } : v;
 	}
 
@@ -633,7 +639,7 @@ export class PulseDisplay {
 
 	private onReturn(atMs: number, awayMs: number, pageBack = false): void {
 		if (!this.machine || !this.shown || (!pageBack && atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS)) return;
-		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
+		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs, ...(this.shown.onScreenMs != null ? { onScreenMs: this.shown.onScreenMs } : {}) };
 		this.lastFromReturn = true;
 		this.restart();
 		this.shownTier = null;
@@ -666,18 +672,23 @@ export class PulseDisplay {
 	/** The state machine's view: the two forced rules first, then the state of the number on screen. */
 	private machineView(nowMs: number, faceInView: boolean, reason?: "noFrames", stalled = false): PulseDisplayView {
 		this.startMs ??= nowMs;
-		// NO FACE labels the age from the first second (STATEMACHINE.md line 26: the person has left). PAUSED follows the held rule
-		// (GOALS.md 2: a held number under READING_AGE_LABEL_MS has no age label; from it, one): the person may still be there.
-		const heldOf = (h: { bpm: number; atMs: number }, paused = false) =>
-			!paused || nowMs - h.atMs >= READING_AGE_LABEL_MS
-				? { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) }
-				: { bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: false };
+		// F22 rule 2 (S3-SPEC 2026-11-19; GOALS.md 28, 2026-11-19: "Age label never before 60 s ... in any setting"): in NO FACE
+		// and PAUSED alike a number of this session is labelled only from READING_AGE_LABEL_MS on the screen (onScreenMs, rule 1);
+		// "No face in view" says the rest in words. A reading stored by an earlier session (setLast, not a return) keeps its label
+		// from the first second: a number not measured in this session must not read as current.
+		const heldOf = (h: { bpm: number; atMs: number; onScreenMs?: number }) => {
+			const a = nowMs - (h.onScreenMs ?? h.atMs);
+			const stored = h === this.last && !this.lastFromReturn;
+			return stored || a >= READING_AGE_LABEL_MS
+				? { bpm: h.bpm, atMs: h.atMs, agoS: Math.round(a / 1000), showAge: true, ageText: formatAge(a) }
+				: { bpm: h.bpm, atMs: h.atMs, agoS: Math.round(a / 1000), showAge: false };
+		};
 		if (!faceInView) {
 			const h = this.shown ?? this.last;
 			const why = reason === "noFrames" ? "noFrames" : "noFace";
 			// No frames for over READING_FACE_STEP_MAX_MS after a frame with a face: paused, the last number kept with its age (a face lost with frames still coming is NO FACE).
 			if (READING_PAUSE_ON_GAP && why === "noFrames" && (stalled || (this.frameAtMs != null && nowMs - this.frameAtMs > READING_FACE_STEP_MAX_MS)))
-				return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h, true) } : { kind: "measuring", reason: why, state: "paused" };
+				return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h) } : { kind: "measuring", reason: why, state: "paused" };
 			return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
 		}
 		const b = this.best;
@@ -718,7 +729,10 @@ export class PulseDisplay {
 		const v = this.plainView(nowMs);
 		if (v.kind === "measuring") return { kind: "measuring", state: "measuring" };
 		// No number of this session yet: the last stored reading (setLast) while measuring, with its age once over the floor.
-		if (!this.shown) return { ...v, state: "measuring", ...(this.last && (!this.lastFromReturn || nowMs - this.last.atMs >= READING_AGE_LABEL_MS) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
+		if (!this.shown) {
+			const la = this.last ? nowMs - (this.last.onScreenMs ?? this.last.atMs) : 0;
+			return { ...v, state: "measuring", ...(this.last && (!this.lastFromReturn || la >= READING_AGE_LABEL_MS) ? { showAge: true, ageText: formatAge(la) } : { showAge: false }) };
+		}
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
@@ -745,7 +759,8 @@ export class PulseDisplay {
 					: {};
 		if (age <= PULSE_DISPLAY_LIVE_MS)
 			return { kind: "live", bpm: this.shown.bpm, ...lv };
-		const agoS = Math.round(age / 1000);
+		// F22 rule 1: with the state machine the age the person sees counts from the screen (onScreenMs), the kind from the estimate.
+		const agoS = Math.round((this.machine && this.shown.onScreenMs != null ? nowMs - this.shown.onScreenMs : age) / 1000);
 		return {
 			kind: age <= this.recentMs ? "recent" : "last",
 			bpm: this.shown.bpm,

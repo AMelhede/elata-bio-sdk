@@ -473,7 +473,8 @@ export class MediaPipeFaceFrameSource {
             // F4: a frame the governor plans without a finder call (finder every Nth frame, rung Z) keeps the last box: the last
             // found landmarks, else the ladder's kept box; no answer (faceAnswer null: "unknown", never "gone").
             // F14: on a worker rung before its worker is ready, and on rung Z, no finder call on this thread either.
-            const noCall = this.plan != null && (!this.plan.finder || (this.plan.where != null && this.plan.where !== "page"));
+            // S3 F21: a plan where "ladder" calls the ladder (faceLandmarker) on every taken frame: its off-thread rung costs one copy.
+            const noCall = this.plan != null && (!this.plan.finder || (this.plan.where != null && this.plan.where !== "page" && this.plan.where !== "ladder"));
             const kept = noCall ? (this.lastFound?.landmarks ?? this.faceLandmarker.keptBox?.() ?? null) : null;
             if (noCall) {
                 landmarks = kept;

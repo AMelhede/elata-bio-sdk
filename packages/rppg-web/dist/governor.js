@@ -12,7 +12,10 @@
  *    (setView) before its own work, so a forced number is set on time when timers starve.
  * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
  * 5. One piece: one finder call over GOV_UNIT_MS bans the page-thread finder at once (the finder goes to its worker rung, else
- *    rung Z; S2-SPEC F17, was a median of 5). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
+ *    rung Z; S2-SPEC F17, was a median of 5). S3-SPEC F21: while the finder ladder owns the worker (ladderOwnsWorker) and a rung
+ *    of it is alive, every rung (Z included) asks it on every taken frame (plan where "ladder"); the rung sets the width only.
+ *    One ask over GOV_UNIT_MS stops the asks (ladderAskBanned). Long-term mechanism: where the finder runs and how many pixels
+ *    the pulse reads are separate axes; no rung can silence a finder that is alive. Any other job over the unit is logged `over_unit` (a failed cell in the bench).
  * 6. Proportional shed: the frame job measures the finder's part W_f and the rest W_px apart. After GOVERNOR_WINDOW taken
  *    frames with the median work over GOVERNOR_SHED_MS the governor takes, in one step, the first rung whose predicted work is
  *    GOVERNOR_SHED_MS or less: full; worker (W_px); width 320; width 160; and where no worker can be made: the finder every
@@ -86,6 +89,14 @@ export class AnalysisGovernor {
         this.skipped = 0;
         this.pageFinderBanned = false;
         this.workerAsked = false;
+        /** S3 F21: the finder ladder owns the worker (ladderOwnsWorker); the face question then goes to it on every rung while it is alive. */
+        this.ladderFinder = false;
+        /** S3 F21 rule 5 as built: one ladder ask over GOV_UNIT_MS on the page thread stops the asks (the plan goes back to assumed). */
+        this.ladderAskBanned = false;
+        this.ladderAsks = 0;
+        this.lastPlanWhere = undefined;
+        /** S3 F21: whether a ladder rung can still answer (threadLoads.ts sets it to the ladder's anyAlive). */
+        this.ladderAlive = () => false;
         this.jobs = new Map();
         this.overUnit = new Set();
         this.oneOffList = [];
@@ -136,12 +147,33 @@ export class AnalysisGovernor {
     /** The taken frame's plan: whether a finder call is made on it, where, the analysis width cap, and rung Z. */
     plan() {
         const r = GOVERNOR_RUNGS[this.level];
+        // S3 F21: where the finder runs and how many pixels the pulse reads are separate axes. While the ladder owns the worker and a
+        // rung of it is alive, every rung (Z included) asks it; the rung sets only the width (red before: rung Z planned no call, so a
+        // ready off-thread finder was asked 2 times in 728 taken frames in u-noface-t12).
+        if (this.ladderMode()) {
+            this.sinceFinder = 0;
+            this.ladderAsks += 1;
+            this.lastPlanWhere = "ladder";
+            return { finder: true, width: r.width, assumed: false, where: "ladder" };
+        }
         const finder = !r.assumed && this.sinceFinder + 1 >= r.finderEvery;
         if (finder)
             this.sinceFinder = 0;
         else
             this.sinceFinder += 1;
+        this.lastPlanWhere = r.where;
         return { finder, width: r.width, assumed: r.assumed, where: r.where };
+    }
+    /** S3 F21: the face question goes to the ladder (it owns the worker, a rung is alive, no ask has run over the unit). */
+    ladderMode() {
+        if (!this.ladderFinder || this.ladderAskBanned)
+            return false;
+        try {
+            return this.ladderAlive();
+        }
+        catch {
+            return false;
+        }
     }
     /**
      * The taken frame's work ran from `startMs` to `endMs`; `part.finderMs` the page-thread finder call inside it (0 or absent:
@@ -164,8 +196,13 @@ export class AnalysisGovernor {
                 this.finderParts.shift();
             this.finderCalls += 1;
             // F17 rule 5: one finder call over the unit bans the page-thread finder at once (red before: a median of 5 calls, 107 s in u-t20-wslow).
-            if (f > GOV_UNIT_MS)
-                this.pageFinderBanned = true;
+            // S3 F21: an ask of the ladder over the unit stops the asks instead (the plan goes back to the rung's own, assumed on Z).
+            if (f > GOV_UNIT_MS) {
+                if (this.lastPlanWhere === "ladder")
+                    this.ladderAskBanned = true;
+                else
+                    this.pageFinderBanned = true;
+            }
         }
         const width = part.width ?? null;
         if (width != null && width > 0) {
@@ -283,10 +320,14 @@ export class AnalysisGovernor {
         const r = GOVERNOR_RUNGS[i];
         const wf = median(this.finderParts) ?? 0;
         // The finder's share of frames on the current rung: W_f stands for the frames that called it.
-        const share = this.framesOnRung > 0 && GOVERNOR_RUNGS[this.level].where === "page" ? Math.min(1, this.finderCalls / this.framesOnRung) : 1;
+        const lad = this.ladderMode();
+        const share = this.framesOnRung > 0 && (lad || GOVERNOR_RUNGS[this.level].where === "page") ? Math.min(1, this.finderCalls / this.framesOnRung) : 1;
         const ppw = median(this.pixelPerWidth);
         const base = this.baseWidth ?? 640;
         const px = (width) => (ppw == null ? Math.max(0, (median(this.works) ?? 0) - wf * share) : ppw * Math.min(base, width ?? base));
+        // S3 F21: an off-thread ask is charged its measured page-thread part (the finder job) and nothing more, on every rung.
+        if (lad)
+            return px(r.width) + wf;
         if (r.where !== "page")
             return px(r.width);
         return px(r.width) + wf / r.finderEvery;
@@ -367,6 +408,8 @@ export class AnalysisGovernor {
      */
     ladderOwnsWorker() {
         this.onWorker = null;
+        // S3 F21: no second model, and the face question goes to the ladder on every rung while it is alive (ladderAlive).
+        this.ladderFinder = true;
         if (!this.workerOk)
             return;
         this.workerOk = false;
@@ -395,6 +438,7 @@ export class AnalysisGovernor {
             finderMs: median(this.finderParts),
             pixelMs: ppw == null ? null : ppw * (this.baseWidth ?? 640),
             worker: this.workerOk,
+            ...(this.ladderFinder ? { ladderFinder: true, ladderAsks: this.ladderAsks, ladderAskBanned: this.ladderAskBanned } : {}),
             work,
             overUnit: [...this.overUnit],
             oneOffs: [...this.oneOffList],

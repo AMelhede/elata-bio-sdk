@@ -26,10 +26,13 @@ describe("F10: the paused view follows the held rule", () => {
 		const at71 = d.view(71 * S, false, "noFrames") as V;
 		expect(at71).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, showAge: true, ageText: "1 min ago" } });
 	});
-	it("K27: NO FACE at 25 s (frames still coming) for a number at 10 s: the age label from the first second, '15 s ago'", () => {
+	// K27 amended by S3-SPEC F22 (GOALS.md 28, owner 2026-11-19: "Age label never before 60 s ... in any setting"): NO FACE follows
+	// the same 60 s rule as PAUSED for a number of this session (the label from the first second was STATEMACHINE.md line 26, superseded).
+	it("K27 (F22): NO FACE at 25 s (frames still coming) for a number at 10 s: no age label under 60 s; '1 min ago' at 70 s", () => {
 		const d = numberAt10();
 		for (let t = 11; t <= 24; t++) { d.push(t * S, 80, 2, 80); d.view(t * S, true); }
 		const v = d.view(25 * S, false) as V;
-		expect(v).toMatchObject({ kind: "measuring", state: "noFace", held: { bpm: 72, showAge: true, ageText: "15 s ago" } });
+		expect(v).toMatchObject({ kind: "measuring", state: "noFace", held: { bpm: 72, showAge: false } });
+		expect(d.view(70 * S, false)).toMatchObject({ kind: "measuring", state: "noFace", held: { bpm: 72, showAge: true, ageText: "1 min ago" } });
 	});
 });

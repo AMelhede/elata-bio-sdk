@@ -20,6 +20,10 @@ export function wireThreadLoads(w) {
         if (w.ladder?.offThreadMode) {
             // F15b: the ladder runs the finder in its own worker rung; a second worker (a second model) never starts.
             w.governor?.ladderOwnsWorker();
+            // S3 F21: the governor asks the ladder on every rung while a rung of it can still answer.
+            const lad = w.ladder;
+            if (w.governor)
+                w.governor.ladderAlive = () => lad.anyAlive();
         }
         else {
             if (w.governor)
