@@ -314,6 +314,8 @@ type SessionInternals = {
     passive?: PassiveReader | null;
     /** The video the session reads, for the guide's light meter and the camera's exposure. */
     video?: HTMLVideoElement;
+    /** S3-2: the frame source's last drawn picture (null before its first frame): the light meter reads it, not the video. */
+    meterPicture?: () => HTMLCanvasElement | null;
     /** Where the last proven rate is kept (rememberRate), and the reading kept when the session started. */
     rateStore?: LastRateStore | null;
     lastReading?: LastReading | null;
@@ -495,6 +497,8 @@ export declare class RppgSession {
     private ladderUnknown;
     /** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
     oneOff(name: string, startMs: number, endMs: number): void;
+    /** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+    held(name: string, startMs: number, endMs: number): void;
     private governorOf;
     /**
      * S1d F14: run a recurring page job through the session's governor (the share over every job, the view first, its period at

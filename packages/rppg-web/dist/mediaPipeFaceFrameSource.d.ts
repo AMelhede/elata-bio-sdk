@@ -114,6 +114,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private onVisibility;
     /** Frames analysed from the background feed (diagnostics). */
     backgroundFramesRead: number;
+    /** S3-2: whether the canvas holds a picture yet (lastPicture). */
+    private pictureDrawn;
     /**
      * Session option backgroundEveryMs (BackgroundDuty in backgroundFrames.ts): while hidden, frames are analysed in
      * bursts and dropped in the worker between them. Set before start(), with `backgroundReadingMark` (the session's).
@@ -133,6 +135,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     start(): Promise<void>;
     /** F4: a visible frame through the governor: taken by the share rule, its work timed; without a governor, as before. */
     private governed;
+    /** S3-2: the picture this source last drew (its analysis canvas), null before the first; the session's light meter reads it. */
+    lastPicture(): HTMLCanvasElement | null;
     /** F4: the governor's state and log for the self-check; null without one. */
     getGovernor(): GovernorCheck | null;
     private hidden;

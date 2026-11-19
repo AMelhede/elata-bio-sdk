@@ -407,6 +407,8 @@ type SessionInternals = {
 	passive?: PassiveReader | null;
 	/** The video the session reads, for the guide's light meter and the camera's exposure. */
 	video?: HTMLVideoElement;
+	/** S3-2: the frame source's last drawn picture (null before its first frame): the light meter reads it, not the video. */
+	meterPicture?: () => HTMLCanvasElement | null;
 	/** Where the last proven rate is kept (rememberRate), and the reading kept when the session started. */
 	rateStore?: LastRateStore | null;
 	lastReading?: LastReading | null;
@@ -741,7 +743,10 @@ export class RppgSession {
 				this.meterCtx = c.getContext("2d", { willReadFrequently: true });
 			}
 			if (!this.meterCtx) return this.meterValue;
-			this.meterCtx.drawImage(video, 0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE);
+			// S3-2 (S3-SPEC section 5 row 1): the analysed picture when there is one. Drawing the video here was a second read of
+			// the camera frame on the page thread (a GPU readback on Chromium), 8 to 12% of a one-core cell's run inside the frame job.
+			const pic = this.internals.meterPicture?.() ?? null;
+			this.meterCtx.drawImage(pic && pic.width > 0 && pic.height > 0 ? pic : video, 0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE);
 			this.meterValue = meter(
 				this.meterCtx.getImageData(0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE)
 					.data,
@@ -886,6 +891,11 @@ export class RppgSession {
 	/** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
 	oneOff(name: string, startMs: number, endMs: number): void {
 		this.governorOf()?.oneOff(name, startMs, endMs);
+	}
+
+	/** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+	held(name: string, startMs: number, endMs: number): void {
+		this.governorOf()?.held(name, startMs, endMs);
 	}
 
 	private governorOf(): AnalysisGovernor | null {
@@ -1486,6 +1496,8 @@ export async function createRppgSession(
 			pulseCheck,
 			passive,
 			video: options.video,
+			// S3-2: the light meter reads the picture the frame source already drew (no second read of the camera frame).
+			...(source instanceof MediaPipeFaceFrameSource ? { meterPicture: () => source.lastPicture() } : {}),
 			rateStore,
 			lastReading,
 			kindDefaults: kind,

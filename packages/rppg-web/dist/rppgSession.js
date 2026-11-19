@@ -250,7 +250,10 @@ export class RppgSession {
             }
             if (!this.meterCtx)
                 return this.meterValue;
-            this.meterCtx.drawImage(video, 0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE);
+            // S3-2 (S3-SPEC section 5 row 1): the analysed picture when there is one. Drawing the video here was a second read of
+            // the camera frame on the page thread (a GPU readback on Chromium), 8 to 12% of a one-core cell's run inside the frame job.
+            const pic = this.internals.meterPicture?.() ?? null;
+            this.meterCtx.drawImage(pic && pic.width > 0 && pic.height > 0 ? pic : video, 0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE);
             this.meterValue = meter(this.meterCtx.getImageData(0, 0, GUIDE_METER_SIZE, GUIDE_METER_SIZE)
                 .data, GUIDE_METER_SIZE);
         }
@@ -375,6 +378,10 @@ export class RppgSession {
     /** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
     oneOff(name, startMs, endMs) {
         this.governorOf()?.oneOff(name, startMs, endMs);
+    }
+    /** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+    held(name, startMs, endMs) {
+        this.governorOf()?.held(name, startMs, endMs);
     }
     governorOf() {
         return this.source.governor ?? null;
@@ -906,6 +913,8 @@ export async function createRppgSession(options) {
         pulseCheck,
         passive,
         video: options.video,
+        // S3-2: the light meter reads the picture the frame source already drew (no second read of the camera frame).
+        ...(source instanceof MediaPipeFaceFrameSource ? { meterPicture: () => source.lastPicture() } : {}),
         rateStore,
         lastReading,
         kindDefaults: kind,

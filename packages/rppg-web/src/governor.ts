@@ -409,6 +409,18 @@ export class AnalysisGovernor {
 		this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
 	}
 
+	/**
+	 * S3-2 (S3-SPEC section 5 row 1, u-t20-1core): a one-off that held the page thread from startMs to endMs (synchronous work no
+	 * governed job timed, such as the session's own build and start). Rule 2 holds over it too: no governed job starts for its
+	 * length, at most GOV_UNIT_MS (one free window as long as the longest planned piece, so the view and a reader get the thread
+	 * once before the next frame). Recorded as a one-off. Not for an asynchronous load, whose span is wall time, not a hold.
+	 */
+	held(name: string, startMs: number, endMs: number): void {
+		this.oneOff(name, startMs, endMs);
+		if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
+		this.nextAtMs = Math.max(this.nextAtMs, endMs + Math.min(endMs - startMs, GOV_UNIT_MS));
+	}
+
 	/** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
 	private measure(atMs: number): void {
 		const wz5 = median(this.firstWorks);

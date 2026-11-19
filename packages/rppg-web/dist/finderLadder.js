@@ -62,6 +62,12 @@ export const LADDER_RECHECK_MS = 10000;
 export const LADDER_SECOND_OPINION = 5000;
 /** F6: no-face answers in a row before the rung is asked on its kept copy. */
 const COPY_CHECK_AT = 2;
+/**
+ * S3-2 K62: the same for an asynchronous rung: its first none. Each of its answers is one ask (D ms) late, and while the copy
+ * check is open no frame is sent, so a second none first would make the verified "No face" 3 D after the face left; asked at the
+ * first, it is 2 D: one ask to see the none, one on the known picture (the least a verified none can take).
+ */
+const COPY_CHECK_AT_ASYNC = 1;
 /** F11: the second finder's no-face answers, and their span, that verify "gone" (as demoRunner FACE_GONE_ANSWERS, FACE_GONE_RESET_MS). */
 export const LADDER_GONE_ANSWERS = 2;
 export const LADDER_GONE_SPAN_MS = 1000;
@@ -129,7 +135,7 @@ export class FinderLadder {
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.copier = opts.copyFrame ?? copyFrame;
         this.held = opts.holdLoads === true;
-        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false, prevAskMs: null, askMs: null, checkAskMs: null }));
+        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false, prevAskMs: null, askMs: null, checkAskMs: null, sent: [], copyAnswerAtMs: null }));
         for (const r of this.rungs)
             if (!r.def.lazy)
                 this.load(r);
@@ -251,9 +257,30 @@ export class FinderLadder {
         return lm;
     }
     /** One rung asked for this frame: its result, or undefined when it has no answer to give (the next rung answers). */
+    /**
+     * S3-2 K62: a picture an asynchronous rung was just sent: copied (LADDER_COPY_W wide) when the kept copy is due, so a face
+     * its answer finds is kept on the picture it was found in. The copy check's own send is not copied.
+     */
+    sentCopy(r, image, atMs) {
+        if (image === this.copy || r.status !== "ready")
+            return;
+        if (this.copyBy === r.def.name && this.copyAtMs != null && this.now() - this.copyAtMs < LADDER_COPY_EVERY_MS)
+            return;
+        const reuse = r.sent.length >= 2 ? r.sent.shift().copy : null;
+        try {
+            const c = this.copier(image, reuse);
+            if (c)
+                r.sent.push({ atMs, copy: c });
+        }
+        catch {
+            // a picture that cannot be copied keeps no copy
+        }
+    }
     ask(r, image, ts, t) {
         const f = r.finder;
         r.waitFromMs ?? (r.waitFromMs = t);
+        if (typeof f.latestAnswer === "function" && f.onSend === undefined)
+            f.onSend = (img, at) => this.sentCopy(r, img, at);
         // F6: the browser's word first: a lost WebGL context answers nothing true.
         if (this.lost(f)) {
             this.drop(r, "context lost");
@@ -301,6 +328,9 @@ export class FinderLadder {
         }
         if (!a || (t - a.atMs > this.keepMs(r) && !(r.prevAskMs != null && a.atMs >= r.prevAskMs)))
             return undefined;
+        // S3-2 K62: the copy check's answer is about the kept picture, not this frame: the none stands until a frame's answer.
+        if (a.atMs === r.copyAnswerAtMs)
+            return { faceLandmarks: [] };
         this.answerAt = a.atMs;
         const lm = this.found(a.landmarks);
         return { faceLandmarks: lm ? [lm] : [] };
@@ -321,8 +351,23 @@ export class FinderLadder {
         r.everFound = true;
         this.unverifiedFrom = null;
         this.soNone = null;
+        // S3-2 K62: the face is in view: a "gone" from before is over.
+        this.goneFrom = null;
         if (this.copyBy === r.def.name && this.copyAtMs != null && t - this.copyAtMs < LADDER_COPY_EVERY_MS)
             return;
+        // S3-2 K62: an asynchronous rung's answer is for the picture sent at its atMs, not the frame on screen now (on a slow thread
+        // the face can have left in between): its kept copy is the copy made as that picture was sent, or none.
+        if (typeof r.finder?.latestAnswer === "function") {
+            const i = r.sent.findIndex((x) => x.atMs === r.answerAtMs);
+            if (i < 0)
+                return;
+            const s = r.sent[i];
+            r.sent.splice(i, 1);
+            this.copy = s.copy;
+            this.copyAtMs = t;
+            this.copyBy = r.def.name;
+            return;
+        }
         try {
             const c = this.copier(image, this.copy);
             if (c) {
@@ -348,7 +393,7 @@ export class FinderLadder {
             return "dropped";
         }
         const sync = typeof f.latestAnswer !== "function";
-        const copyDue = r.checkedAtMs == null ? r.noFace >= COPY_CHECK_AT : t - r.checkedAtMs >= LADDER_RECHECK_MS;
+        const copyDue = r.checkedAtMs == null ? r.noFace >= (sync ? COPY_CHECK_AT : COPY_CHECK_AT_ASYNC) : t - r.checkedAtMs >= LADDER_RECHECK_MS;
         if (sync && copyDue && this.copy && this.copyBy === r.def.name) {
             r.checkedAtMs = t;
             let seen = true;
@@ -363,6 +408,9 @@ export class FinderLadder {
                 this.drop(r, "failed its own picture");
                 return "dropped";
             }
+            // S3-2 K62: as for an asynchronous rung: the nones are true, "gone" from the first of them.
+            if (r.noFaceFromMs != null)
+                this.goneFrom = r.noFaceFromMs;
             return "stands";
         }
         // S2 F15b rule 6: an asynchronous rung is asked on its kept copy too: the copy is sent as an ask; until its answer the state
@@ -445,8 +493,9 @@ export class FinderLadder {
         catch {
             a = null;
         }
-        // An answer to a picture sent at or before the check ask is a frame's, not the copy's.
-        if (!a || a.atMs <= r.checkAskMs) {
+        // An answer to a picture sent before the check ask is a frame's, not the copy's (S3-2: sends wait for the end of the turn, so
+        // the copy can be sent at the check's own time).
+        if (!a || a.atMs < r.checkAskMs) {
             if (this.now() - r.checkAskMs > LADDER_SILENT_MS) {
                 r.checkAskMs = null;
                 this.drop(r, `no answer for ${LADDER_SILENT_MS} ms`);
@@ -456,11 +505,17 @@ export class FinderLadder {
         }
         r.checkAskMs = null;
         r.answerAtMs = a.atMs;
+        r.copyAnswerAtMs = a.atMs;
         if (!a.landmarks || !a.landmarks.length) {
             this.drop(r, "failed its own picture");
             return "dropped";
         }
         r.checkedAtMs = t;
+        // S3-2 K62: the rung sees the face on its known picture, so its nones are true: "gone" from the first of them, and this
+        // frame carries that as a new (no-face) answer.
+        if (r.noFaceFromMs != null)
+            this.goneFrom = r.noFaceFromMs;
+        this.answerAt = a.atMs;
         return "stands";
     }
     /** F11: the second finder agreed (or could not load): "gone" is verified from the first unverified none; both rungs proven for none. */
@@ -693,6 +748,18 @@ export function asyncLadderFinder(f, opts = {}) {
     let queued = null;
     let sending = false;
     let closed = false;
+    // S3-2 K62: the send waits for the end of the caller's turn, so a picture asked later in the same turn (the ladder's copy
+    // check, after it read a none) replaces the frame before anything is sent: a copy check costs one ask, not two.
+    let scheduled = false;
+    const schedule = () => {
+        if (scheduled)
+            return;
+        scheduled = true;
+        Promise.resolve().then(() => {
+            scheduled = false;
+            pump();
+        });
+    };
     const drain = () => {
         for (const r of f.take())
             last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks: r.landmarks && r.landmarks.length ? r.landmarks : null };
@@ -704,6 +771,12 @@ export function asyncLadderFinder(f, opts = {}) {
         queued = null;
         sending = true;
         const at = now();
+        try {
+            self.onSend?.(img, at);
+        }
+        catch {
+            // the ladder's copy is optional
+        }
         bitmap(img).then((b) => {
             sending = false;
             if (closed || f.busy)
@@ -714,18 +787,18 @@ export function asyncLadderFinder(f, opts = {}) {
             sending = false;
         });
     };
-    return {
+    const self = {
         detectForVideo(image) {
             if (f.error)
                 throw new Error(f.error);
             drain();
             queued = image;
-            pump();
+            schedule();
             return { faceLandmarks: last?.landmarks ? [last.landmarks] : [] };
         },
         latestAnswer() {
             drain();
-            pump();
+            schedule();
             return last;
         },
         close() {
@@ -733,4 +806,5 @@ export function asyncLadderFinder(f, opts = {}) {
             f.close();
         },
     };
+    return self;
 }

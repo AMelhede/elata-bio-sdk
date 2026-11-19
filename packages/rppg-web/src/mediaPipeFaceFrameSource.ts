@@ -151,6 +151,8 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	private onVisibility: (() => void) | null = null;
 	/** Frames analysed from the background feed (diagnostics). */
 	public backgroundFramesRead = 0;
+	/** S3-2: whether the canvas holds a picture yet (lastPicture). */
+	private pictureDrawn = false;
 	/**
 	 * Session option backgroundEveryMs (BackgroundDuty in backgroundFrames.ts): while hidden, frames are analysed in
 	 * bursts and dropped in the worker between them. Set before start(), with `backgroundReadingMark` (the session's).
@@ -230,6 +232,11 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 			// F14: the finder's part (a page-thread finder call) and the analysis width, so the governor sheds in proportion.
 			g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null });
 		}
+	}
+
+	/** S3-2: the picture this source last drew (its analysis canvas), null before the first; the session's light meter reads it. */
+	lastPicture(): HTMLCanvasElement | null {
+		return this.pictureDrawn ? this.canvas : null;
 	}
 
 	/** F4: the governor's state and log for the self-check; null without one. */
@@ -448,6 +455,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 					this.canvas.width,
 					this.canvas.height,
 				);
+			this.pictureDrawn = true;
 		} catch (error) {
 			this.health.readFailed();
 			this.reportError("capture_failed", "capture", error);

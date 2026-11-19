@@ -125,6 +125,8 @@ export class MediaPipeFaceFrameSource {
         this.onVisibility = null;
         /** Frames analysed from the background feed (diagnostics). */
         this.backgroundFramesRead = 0;
+        /** S3-2: whether the canvas holds a picture yet (lastPicture). */
+        this.pictureDrawn = false;
         /**
          * Session option backgroundEveryMs (BackgroundDuty in backgroundFrames.ts): while hidden, frames are analysed in
          * bursts and dropped in the worker between them. Set before start(), with `backgroundReadingMark` (the session's).
@@ -202,6 +204,10 @@ export class MediaPipeFaceFrameSource {
             // F14: the finder's part (a page-thread finder call) and the analysis width, so the governor sheds in proportion.
             g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null });
         }
+    }
+    /** S3-2: the picture this source last drew (its analysis canvas), null before the first; the session's light meter reads it. */
+    lastPicture() {
+        return this.pictureDrawn ? this.canvas : null;
     }
     /** F4: the governor's state and log for the self-check; null without one. */
     getGovernor() {
@@ -414,6 +420,7 @@ export class MediaPipeFaceFrameSource {
             }
             else
                 this.ctx.drawImage((trackFrame ?? this.video), 0, 0, this.canvas.width, this.canvas.height);
+            this.pictureDrawn = true;
         }
         catch (error) {
             this.health.readFailed();

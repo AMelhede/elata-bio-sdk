@@ -70,6 +70,8 @@ export type LadderFinder = FaceLandmarkerLike & {
     latestAnswer?: () => FinderAnswer | null;
     /** F6: true once the finder's WebGL context is lost (webglcontextlost, or isContextLost()). */
     contextLost?: () => boolean;
+    /** S3-2 K62: an asynchronous finder calls this with each picture as it is sent, and its send time (the answer's atMs). */
+    onSend?: ((image: HTMLVideoElement | HTMLCanvasElement, atMs: number) => void) | null;
 };
 /** F6: makes the kept copy of a frame (default: a canvas LADDER_COPY_W wide at most); null when the frame cannot be copied. */
 export type FrameCopier = (image: HTMLVideoElement | HTMLCanvasElement, reuse: HTMLCanvasElement | null) => HTMLCanvasElement | null;
@@ -183,6 +185,11 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private keepMs;
     private found;
     /** One rung asked for this frame: its result, or undefined when it has no answer to give (the next rung answers). */
+    /**
+     * S3-2 K62: a picture an asynchronous rung was just sent: copied (LADDER_COPY_W wide) when the kept copy is due, so a face
+     * its answer finds is kept on the picture it was found in. The copy check's own send is not copied.
+     */
+    private sentCopy;
     private ask;
     private lost;
     /** F6: a found face on rung r: the run of no-face answers ends, and the kept copy is refreshed when due. */

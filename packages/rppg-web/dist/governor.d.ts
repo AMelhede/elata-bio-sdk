@@ -198,6 +198,13 @@ export declare class AnalysisGovernor {
      * for the self-check and the saved file, so a long task can be named by the span it falls in; never governed (it is not recurring).
      */
     oneOff(name: string, startMs: number, endMs: number): void;
+    /**
+     * S3-2 (S3-SPEC section 5 row 1, u-t20-1core): a one-off that held the page thread from startMs to endMs (synchronous work no
+     * governed job timed, such as the session's own build and start). Rule 2 holds over it too: no governed job starts for its
+     * length, at most GOV_UNIT_MS (one free window as long as the longest planned piece, so the view and a reader get the thread
+     * once before the next frame). Recorded as a one-off. Not for an asynchronous load, whose span is wall time, not a hold.
+     */
+    held(name: string, startMs: number, endMs: number): void;
     /** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
     private measure;
     /** S2 F18: the thread's measure, null before it. */
