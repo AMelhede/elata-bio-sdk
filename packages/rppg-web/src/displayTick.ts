@@ -179,7 +179,16 @@ function listenPageEvents(on: () => void): (() => void) | null {
 	};
 }
 
+/** F4 (G6 of SPEC-UNIVERSAL): a tick period over this is a broken "unread" bar (the screen not asked for that long). */
+export const DEADLINE_UNREAD_MS = 2_000;
+/** F4: a bar broken at run time: "unread" (the tick's own period, ms) or "owed" (a forced number due and not set, ms owed so far). */
+export type DeadlineMiss = { atMs: number; bar: "unread" | "owed"; ms: number };
+/** F4: the tick's own period: the last, the longest and how many periods were measured. */
+export type TickTimer = { lastMs: number | null; maxMs: number | null; n: number };
+
 export type DisplayTickOptions = {
+	/** F4: called whenever a bar is broken at run time (deadline_miss rows). */
+	onMiss?: (row: DeadlineMiss) => void;
 	display: PulseDisplay;
 	/** The camera now (a CameraAliveMeter's state, or the page's own). */
 	camera: (nowMs: number) => CameraState;
@@ -201,7 +210,7 @@ export type DisplayTickOptions = {
  * plus one extra view at the moment the forced rules fall due when that comes before the next interval (PulseDisplay.dueInMs),
  * so a forced number never waits for the timer's phase. stop() ends both.
  */
-export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tickNow: () => void } {
+export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tickNow: () => void; timerMs: () => TickTimer } {
 	const now = o.now ?? (() => performance.now());
 	const every = o.intervalMs ?? DISPLAY_TICK_MS;
 	const set = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
@@ -210,9 +219,20 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	let early: unknown = null;
 	let regular: unknown = null;
 	let prevT: number | null = null;
+	const timer: TickTimer = { lastMs: null, maxMs: null, n: 0 };
+	let owedFrom: number | null = null;
+	let owedSaid = false;
 	const tickNow = () => {
 		if (stopped) return;
 		const t = now();
+		// F4: the tick measures its own period; one over DEADLINE_UNREAD_MS is a broken "unread" bar.
+		if (prevT != null) {
+			const p = t - prevT;
+			timer.lastMs = Math.round(p);
+			timer.maxMs = Math.max(timer.maxMs ?? 0, timer.lastMs);
+			timer.n += 1;
+			if (p > DEADLINE_UNREAD_MS) o.onMiss?.({ atMs: Math.round(t), bar: "unread", ms: Math.round(p) });
+		}
 		// F2: the camera's word for the step since the last tick, noted before the pushes and the view at this moment.
 		const cam = o.camera(t);
 		const vouched = prevT != null && (o.vouch?.(prevT, t) ?? false);
@@ -223,6 +243,17 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 		if (early != null) clear(early);
 		early = null;
 		const due = o.display.dueInMs();
+		// F4: a forced number due at two views in a row was owed and not set: one "owed" row per stretch.
+		if (due === 0) {
+			if (owedFrom == null) owedFrom = t;
+			else if (!owedSaid && t > owedFrom) {
+				owedSaid = true;
+				o.onMiss?.({ atMs: Math.round(t), bar: "owed", ms: Math.round(t - owedFrom) });
+			}
+		} else {
+			owedFrom = null;
+			owedSaid = false;
+		}
 		// Due now: this view was the forced one (or nothing exists to force); never a zero-delay loop.
 		if (due != null && due > 0 && due < every) early = set(() => { early = null; tickNow(); }, due);
 	};
@@ -234,6 +265,7 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	loop();
 	return {
 		tickNow,
+		timerMs: () => ({ ...timer }),
 		stop: () => {
 			stopped = true;
 			if (early != null) clear(early);

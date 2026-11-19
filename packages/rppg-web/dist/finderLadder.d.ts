@@ -129,6 +129,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private noFaceOn;
     detectForVideo(image: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): FaceLandmarkerResult;
     private whyOf;
+    /** F4: the box rung Z would answer now (the last found face's region box, else the assumed box), for a frame with no finder call. */
+    keptBox(): FaceLandmarkerPoint[];
     /** The rung that answered the newest frame ("Z": the assumed box). */
     rung(): string;
     /** F5: when the answer behind the newest frame was asked (on this ladder's clock), null on rung Z: a new value is a new answer. */

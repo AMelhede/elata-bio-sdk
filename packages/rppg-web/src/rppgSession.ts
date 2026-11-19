@@ -19,6 +19,7 @@ import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
 import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
+import { AnalysisGovernor, type GovernorCheck } from "./governor";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
 import { SLOW_SWITCH_RULES, SlowSwitch, type SlowSwitchRecord } from "./slowSwitch";
 import { type DeviceKindInput, type KindDefaults, kindDefaults, MESH_RULE_DEFAULTS } from "./kindDefaults";
@@ -252,6 +253,12 @@ export type CreateRppgSessionOptions = Omit<
 	 */
 	backgroundFrames?: boolean;
 	/**
+	 * S1c-SPEC F4: the analysis governor (governor.ts): a visible frame is taken no sooner than its predecessor's work W after
+	 * that work ended, and the finder share, then the analysis width, then the finder itself are shed while the median W is
+	 * over 125 ms (one rung back after 30 s under 40 ms). Off by default (every frame as before); the self-check logs it.
+	 */
+	governor?: boolean;
+	/**
 	 * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
 	 * the page's thread (Chromium; checked byte for byte against the page's own read on the first frames, and off for
 	 * good at one difference; backgroundFrames.ts). On unless false.
@@ -428,6 +435,8 @@ export type RppgSelfCheck = {
 	finder: LadderSelfCheck | null;
 	frame: FrameHealthCheck | null;
 	faceKnown: boolean | null;
+	/** S1c-SPEC F4: the analysis governor (rung, median work, every step); null without the `governor` option. */
+	governor?: GovernorCheck | null;
 };
 
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
@@ -821,6 +830,7 @@ export class RppgSession {
 			finder: ladder ? ladder.selfCheck() : null,
 			frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
 			faceKnown: ladder ? ladder.faceKnown() : null,
+			governor: (this.source as unknown as { getGovernor?: () => GovernorCheck | null }).getGovernor?.() ?? null,
 		};
 	}
 
@@ -1211,6 +1221,7 @@ export async function createRppgSession(
 	// session, so a restart never leaves a second model running.
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
+	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor();
 	if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
 		source.backgroundFrames = true;
 		source.backgroundWorkerRead = options.backgroundWorkerRead !== false;

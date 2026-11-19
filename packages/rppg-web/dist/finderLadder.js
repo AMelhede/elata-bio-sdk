@@ -348,6 +348,10 @@ export class FinderLadder {
         const r = this.rungs.find((x) => x.def.name === this.current);
         return r?.dropped ?? (r ? "no fresh answer" : "no rung ready");
     }
+    /** F4: the box rung Z would answer now (the last found face's region box, else the assumed box), for a frame with no finder call. */
+    keptBox() {
+        return this.lastBox ?? boxCorners(0.5 - ASSUMED_BOX_W / 2, 0.5 - ASSUMED_BOX_H / 2, 0.5 + ASSUMED_BOX_W / 2, 0.5 + ASSUMED_BOX_H / 2);
+    }
     /** The rung that answered the newest frame ("Z": the assumed box). */
     rung() {
         return this.current;

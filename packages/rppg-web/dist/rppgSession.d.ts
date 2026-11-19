@@ -4,6 +4,7 @@ import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder.js";
 import type { FrameHealthCheck } from "./frameHealth.js";
+import { type GovernorCheck } from "./governor.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
 import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
 import { PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
@@ -161,6 +162,12 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * MediaStreamTrackProcessor) nothing changes. A visible page reads frames as without it.
      */
     backgroundFrames?: boolean;
+    /**
+     * S1c-SPEC F4: the analysis governor (governor.ts): a visible frame is taken no sooner than its predecessor's work W after
+     * that work ended, and the finder share, then the analysis width, then the finder itself are shed while the median W is
+     * over 125 ms (one rung back after 30 s under 40 ms). Off by default (every frame as before); the self-check logs it.
+     */
+    governor?: boolean;
     /**
      * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
      * the page's thread (Chromium; checked byte for byte against the page's own read on the first frames, and off for
@@ -335,6 +342,8 @@ export type RppgSelfCheck = {
     finder: LadderSelfCheck | null;
     frame: FrameHealthCheck | null;
     faceKnown: boolean | null;
+    /** S1c-SPEC F4: the analysis governor (rung, median work, every step); null without the `governor` option. */
+    governor?: GovernorCheck | null;
 };
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
 export type ExperimentalVitals = {

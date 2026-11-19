@@ -5,6 +5,7 @@ import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalP
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { FinderLadder } from "./finderLadder.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
+import { AnalysisGovernor } from "./governor.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
 import { SLOW_SWITCH_RULES, SlowSwitch } from "./slowSwitch.js";
 import { kindDefaults, MESH_RULE_DEFAULTS } from "./kindDefaults.js";
@@ -328,6 +329,7 @@ export class RppgSession {
             finder: ladder ? ladder.selfCheck() : null,
             frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
             faceKnown: ladder ? ladder.faceKnown() : null,
+            governor: this.source.getGovernor?.() ?? null,
         };
     }
     getSlowSwitch() {
@@ -663,6 +665,8 @@ export async function createRppgSession(options) {
     // session, so a restart never leaves a second model running.
     let workerClosed = false;
     let closeWorker;
+    if (options.governor === true && source instanceof MediaPipeFaceFrameSource)
+        source.governor = new AnalysisGovernor();
     if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
         source.backgroundFrames = true;
         source.backgroundWorkerRead = options.backgroundWorkerRead !== false;

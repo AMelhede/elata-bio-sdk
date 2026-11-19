@@ -76,6 +76,9 @@ export class MediaPipeFaceFrameSource {
         this.onFrame = null;
         this.onError = null;
         this.running = false;
+        /** S1c-SPEC F4: the analysis governor (governor.ts), set by the session's `governor` option; null runs every frame as before. */
+        this.governor = null;
+        this.plan = null;
         this.vfcHandle = null;
         this.smoothedFaceRoi = null;
         this.lastError = null;
@@ -157,7 +160,7 @@ export class MediaPipeFaceFrameSource {
                     return;
                 // A late callback while the background feed has the frames: skip it, never analyse a frame twice.
                 if (!this.backgroundActive())
-                    this.detectAndEmit(now, metadata);
+                    this.governed(() => this.detectAndEmit(now, metadata));
                 this.vfcHandle = this.video.requestVideoFrameCallback(cb);
             };
             this.vfcHandle = this.video.requestVideoFrameCallback(cb);
@@ -171,13 +174,34 @@ export class MediaPipeFaceFrameSource {
                 // performance.now(), the clock requestVideoFrameCallback gives: every frame time in the library is on it.
                 // Date.now() here froze the page where the callback is missing (Safari before 15.4, Firefox before 132).
                 if (advanced())
-                    this.detectAndEmit(performance.now(), null);
+                    this.governed(() => this.detectAndEmit(performance.now(), null));
                 setTimeout(tick, interval);
             };
             tick();
         }
         if (this.backgroundFrames)
             this.startBackground();
+    }
+    /** F4: a visible frame through the governor: taken by the share rule, its work timed; without a governor, as before. */
+    governed(work) {
+        const g = this.governor;
+        if (!g)
+            return work();
+        const t0 = performance.now();
+        if (!g.take(t0))
+            return;
+        this.plan = g.plan();
+        try {
+            work();
+        }
+        finally {
+            this.plan = null;
+            g.done(t0, performance.now());
+        }
+    }
+    /** F4: the governor's state and log for the self-check; null without one. */
+    getGovernor() {
+        return this.governor?.check() ?? null;
     }
     hidden() {
         return typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -349,9 +373,12 @@ export class MediaPipeFaceFrameSource {
     }
     /** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH with analysisWidth on, else full size as published. */
     frameSize(w, h) {
-        return this.fixes.analysisWidth
-            ? analysisSize(w, h)
-            : { width: w, height: h };
+        const size = this.fixes.analysisWidth ? analysisSize(w, h) : { width: w, height: h };
+        // F4: the governor's width rungs cap the analysis width (the height in proportion).
+        const cap = this.plan?.width ?? null;
+        if (cap != null && size.width > cap)
+            return { width: cap, height: Math.max(1, Math.round((size.height * cap) / size.width)) };
+        return size;
     }
     detectAndEmit(now, metadata, trackFrame) {
         // A frame the feed's worker already drew at the analysis size and read: its bytes go on the canvas (for the face
@@ -409,7 +436,8 @@ export class MediaPipeFaceFrameSource {
                 if (r.blendshapes && r.blendshapes.length)
                     this.pendingBlendshapes = r.blendshapes.map((c) => ({ categoryName: c.categoryName, score: c.score }));
             }
-            if (!finder.busy && !this.finderSending && typeof createImageBitmap === "function") {
+            // F4: a frame the governor plans without a finder call sends none.
+            if (!finder.busy && !this.finderSending && this.plan?.finder !== false && typeof createImageBitmap === "function") {
                 this.finderSending = true;
                 const at = now;
                 createImageBitmap(this.canvas)
@@ -438,7 +466,13 @@ export class MediaPipeFaceFrameSource {
                 this.lastFound != null &&
                 this.reuseRun < maxFrames &&
                 now - this.lastFound.atMs <= maxMs;
-            if (reuse && this.lastFound) {
+            // F4: a frame the governor plans without a finder call (finder every Nth frame, rung Z) keeps the last box: the last
+            // found landmarks, else the ladder's kept box; no answer (faceAnswer null: "unknown", never "gone").
+            const kept = this.plan && !this.plan.finder ? (this.lastFound?.landmarks ?? this.faceLandmarker.keptBox?.() ?? null) : null;
+            if (this.plan && !this.plan.finder) {
+                landmarks = kept;
+            }
+            else if (reuse && this.lastFound) {
                 landmarks = this.lastFound.landmarks;
                 this.reuseRun += 1;
             }

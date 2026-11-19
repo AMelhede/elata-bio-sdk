@@ -67,7 +67,23 @@ export declare class CameraAliveMeter {
     private stopFrames;
     stop(): void;
 }
+/** F4 (G6 of SPEC-UNIVERSAL): a tick period over this is a broken "unread" bar (the screen not asked for that long). */
+export declare const DEADLINE_UNREAD_MS = 2000;
+/** F4: a bar broken at run time: "unread" (the tick's own period, ms) or "owed" (a forced number due and not set, ms owed so far). */
+export type DeadlineMiss = {
+    atMs: number;
+    bar: "unread" | "owed";
+    ms: number;
+};
+/** F4: the tick's own period: the last, the longest and how many periods were measured. */
+export type TickTimer = {
+    lastMs: number | null;
+    maxMs: number | null;
+    n: number;
+};
 export type DisplayTickOptions = {
+    /** F4: called whenever a bar is broken at run time (deadline_miss rows). */
+    onMiss?: (row: DeadlineMiss) => void;
     display: PulseDisplay;
     /** The camera now (a CameraAliveMeter's state, or the page's own). */
     camera: (nowMs: number) => CameraState;
@@ -91,5 +107,6 @@ export type DisplayTickOptions = {
 export declare function startDisplayTick(o: DisplayTickOptions): {
     stop: () => void;
     tickNow: () => void;
+    timerMs: () => TickTimer;
 };
 //# sourceMappingURL=displayTick.d.ts.map

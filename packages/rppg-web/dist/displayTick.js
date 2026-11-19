@@ -157,6 +157,8 @@ function listenPageEvents(on) {
         w?.removeEventListener("pagehide", on);
     };
 }
+/** F4 (G6 of SPEC-UNIVERSAL): a tick period over this is a broken "unread" bar (the screen not asked for that long). */
+export const DEADLINE_UNREAD_MS = 2000;
 /**
  * Starts the tick: one view at once (the early first tick, so the clock starts when the camera opens), then every intervalMs,
  * plus one extra view at the moment the forced rules fall due when that comes before the next interval (PulseDisplay.dueInMs),
@@ -171,10 +173,22 @@ export function startDisplayTick(o) {
     let early = null;
     let regular = null;
     let prevT = null;
+    const timer = { lastMs: null, maxMs: null, n: 0 };
+    let owedFrom = null;
+    let owedSaid = false;
     const tickNow = () => {
         if (stopped)
             return;
         const t = now();
+        // F4: the tick measures its own period; one over DEADLINE_UNREAD_MS is a broken "unread" bar.
+        if (prevT != null) {
+            const p = t - prevT;
+            timer.lastMs = Math.round(p);
+            timer.maxMs = Math.max(timer.maxMs ?? 0, timer.lastMs);
+            timer.n += 1;
+            if (p > DEADLINE_UNREAD_MS)
+                o.onMiss?.({ atMs: Math.round(t), bar: "unread", ms: Math.round(p) });
+        }
         // F2: the camera's word for the step since the last tick, noted before the pushes and the view at this moment.
         const cam = o.camera(t);
         const vouched = prevT != null && (o.vouch?.(prevT, t) ?? false);
@@ -187,6 +201,19 @@ export function startDisplayTick(o) {
             clear(early);
         early = null;
         const due = o.display.dueInMs();
+        // F4: a forced number due at two views in a row was owed and not set: one "owed" row per stretch.
+        if (due === 0) {
+            if (owedFrom == null)
+                owedFrom = t;
+            else if (!owedSaid && t > owedFrom) {
+                owedSaid = true;
+                o.onMiss?.({ atMs: Math.round(t), bar: "owed", ms: Math.round(t - owedFrom) });
+            }
+        }
+        else {
+            owedFrom = null;
+            owedSaid = false;
+        }
         // Due now: this view was the forced one (or nothing exists to force); never a zero-delay loop.
         if (due != null && due > 0 && due < every)
             early = set(() => { early = null; tickNow(); }, due);
@@ -200,6 +227,7 @@ export function startDisplayTick(o) {
     loop();
     return {
         tickNow,
+        timerMs: () => ({ ...timer }),
         stop: () => {
             stopped = true;
             if (early != null)

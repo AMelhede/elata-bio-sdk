@@ -1,3 +1,4 @@
+import { AnalysisGovernor, type GovernorCheck } from "./governor.js";
 import { type FrameHealthCheck } from "./frameHealth.js";
 import { type ResolvedRppgFixSwitches, type RppgFixesOption } from "./fixSwitches.js";
 import { Frame, FrameSource, type FrameSourceError } from "./frameSource.js";
@@ -60,6 +61,9 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     onFrame: ((frame: Frame) => void) | null;
     onError: ((error: FrameSourceError) => void) | null;
     private running;
+    /** S1c-SPEC F4: the analysis governor (governor.ts), set by the session's `governor` option; null runs every frame as before. */
+    governor: AnalysisGovernor | null;
+    private plan;
     private canvas;
     private ctx;
     private vfcHandle;
@@ -125,6 +129,10 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private lastTsWall;
     constructor(video: HTMLVideoElement, faceLandmarker: FaceLandmarkerLike, fps?: number, roiGeometryProfile?: RoiGeometryProfile, fixes?: RppgFixesOption);
     start(): Promise<void>;
+    /** F4: a visible frame through the governor: taken by the share rule, its work timed; without a governor, as before. */
+    private governed;
+    /** F4: the governor's state and log for the self-check; null without one. */
+    getGovernor(): GovernorCheck | null;
     private hidden;
     private backgroundActive;
     private startBackground;
