@@ -79,6 +79,8 @@ export class MediaPipeFaceFrameSource {
         /** S1c-SPEC F4: the analysis governor (governor.ts), set by the session's `governor` option; null runs every frame as before. */
         this.governor = null;
         this.plan = null;
+        /** F14: the page-thread finder call's length inside the governed frame (ms). */
+        this.finderMs = 0;
         this.vfcHandle = null;
         this.smoothedFaceRoi = null;
         this.lastError = null;
@@ -191,12 +193,14 @@ export class MediaPipeFaceFrameSource {
         if (!g.take(t0))
             return;
         this.plan = g.plan();
+        this.finderMs = 0;
         try {
             work();
         }
         finally {
             this.plan = null;
-            g.done(t0, performance.now());
+            // F14: the finder's part (a page-thread finder call) and the analysis width, so the governor sheds in proportion.
+            g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null });
         }
     }
     /** F4: the governor's state and log for the self-check; null without one. */
@@ -468,8 +472,10 @@ export class MediaPipeFaceFrameSource {
                 now - this.lastFound.atMs <= maxMs;
             // F4: a frame the governor plans without a finder call (finder every Nth frame, rung Z) keeps the last box: the last
             // found landmarks, else the ladder's kept box; no answer (faceAnswer null: "unknown", never "gone").
-            const kept = this.plan && !this.plan.finder ? (this.lastFound?.landmarks ?? this.faceLandmarker.keptBox?.() ?? null) : null;
-            if (this.plan && !this.plan.finder) {
+            // F14: on a worker rung before its worker is ready, and on rung Z, no finder call on this thread either.
+            const noCall = this.plan != null && (!this.plan.finder || (this.plan.where != null && this.plan.where !== "page"));
+            const kept = noCall ? (this.lastFound?.landmarks ?? this.faceLandmarker.keptBox?.() ?? null) : null;
+            if (noCall) {
                 landmarks = kept;
             }
             else if (reuse && this.lastFound) {
@@ -479,7 +485,9 @@ export class MediaPipeFaceFrameSource {
             else
                 try {
                     this.reuseRun = 0;
+                    const f0 = performance.now();
                     const result = this.faceLandmarker.detectForVideo(this.fixes.analysisWidth || trackFrame ? this.canvas : this.video, now);
+                    this.finderMs += performance.now() - f0;
                     landmarks = result?.faceLandmarks?.[0] ?? null;
                     // A finder ladder on its assumed box (rung Z) answered nothing: the face is not known.
                     // An answer the ladder keeps for several frames counts once (answerAtMs unchanged: no new answer).

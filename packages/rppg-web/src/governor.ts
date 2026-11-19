@@ -1,44 +1,77 @@
 /**
- * S1c-SPEC F4, the analysis governor (SPEC-UNIVERSAL G5): one thread paints the screen, runs the display's tick and runs the
- * analysis. When one frame's work W is longer than the frame period, frames queue back to back and the screen's turn does
- * not come (431 ms a finder answer against a 67 ms frame period in u-t20; reads 4.5 to 64.7 s apart in the slow cells).
- * Every browser has this one thread, so the rule holds on every device; it reads only the measured work, no device constant.
+ * The page-thread governor (S1c-SPEC F4, SPEC-UNIVERSAL G5; rebuilt by S1d-SPEC F14). One thread paints the screen, runs the
+ * display's tick, the analysis and the page's own recurring jobs. A task cannot be interrupted by the page, only by the
+ * operating system, so the rules are: space what recurs, move what cannot be split. Holds on every browser: it reads only
+ * measured times, no device constant.
  *
- * Share: after a frame's work of W ms the next frame is taken no sooner than W ms after that work ended (the analysis takes
- * at most half of the thread). Length: when the median W of the last GOVERNOR_WINDOW taken frames is over GOVERNOR_SHED_MS,
- * shed one rung, in order: the finder every 2nd, 4th, 8th, 16th, 32nd taken frame (the frames between keep the last box),
- * analysis width 320, then 160, then rung Z (no finder call: the kept box). One rung back up after GOVERNOR_UP_AFTER_MS with
- * the median W under GOVERNOR_UP_MS. Every step is logged (time, rung, W) for the self-check.
+ * 1. Jobs. Every recurring piece runs through the governor by name: `frame` (take, plan, done: the source's visible frames)
+ *    and any other through run(name, fn) (the page's read loop `sync`, `meter`, `selfcheck`). The display's view is not a
+ *    job; it is what the rules protect.
+ * 2. Share, over all jobs: after a job that took d ms no governed job starts for d ms.
+ * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
+ *    (setView) before its own work, so a forced number is set on time when timers starve.
+ * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
+ * 5. One piece: a finder call whose median is over GOV_UNIT_MS is not run on the page thread again (the finder goes to its
+ *    worker rung, else rung Z). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
+ * 6. Proportional shed: the frame job measures the finder's part W_f and the rest W_px apart. After GOVERNOR_WINDOW taken
+ *    frames with the median work over GOVERNOR_SHED_MS the governor takes, in one step, the first rung whose predicted work is
+ *    GOVERNOR_SHED_MS or less: full; worker (W_px); width 320; width 160; and where no worker can be made: the finder every
+ *    4th, every 16th frame; then Z. One rung up after GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ * 7. Work record: per job name the count, the total, the median and the longest (`work`, in the self-check and the file).
  *
- * Long-term mechanism: the analysis takes at most half of the thread (built) and no single piece of work is longer than
- * half a tick (not built: one finder call is still one piece of work). Named debt: slowSwitch.ts and the page's HD-too-heavy watch are older
- * triggers on the same mechanism, not yet folded in (S1c-SPEC M4; expiry 2026-12-10, when the page's own HD watch is
- * replaced by this governor's width rungs or the gate shows it does nothing). Tested in governor.test.ts.
+ * Derived numbers (S1d-SPEC Q1, from the 2.0 s readable bar, none from a device): GOV_UNIT_MS 500 = bar / 4.
+ * Long-term mechanism: the page thread runs only pieces it can afford (built for recurring pieces; one-off loads off the page
+ * thread are F15, not built). Named debt: slowSwitch.ts and the page's HD-too-heavy watch are older triggers on the same
+ * mechanism, not yet folded in (expiry 2026-12-10; the worker rung calls the same startWorker). Tested in governor.test.ts.
  */
 
 export const GOVERNOR_SHED_MS = 125;
 export const GOVERNOR_UP_MS = 40;
 export const GOVERNOR_UP_AFTER_MS = 30_000;
 export const GOVERNOR_WINDOW = 5;
+/** F14 rule 5: the longest single recurring piece planned on the page thread (the 2.0 s readable bar / 4). */
+export const GOV_UNIT_MS = 500;
+/** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
+export const GOV_JOB_PERIOD_FACTOR = 10;
+/** F14 rule 3: a view this many tick periods old or older is run before a job's own work. */
+export const GOV_VIEW_LATE_TICKS = 2;
+const TICK_PERIOD_MS = 250;
+/** Samples kept per job for its median. */
+const KEEP = 31;
 
-export type GovernorRung = { name: string; finderEvery: number; width: number | null; assumed: boolean };
+/** `where` the finder runs on the rung: the page thread, its worker, or nowhere (the kept box). `needs`: the rung exists only with (or only without) a worker. */
+export type GovernorRung = { name: string; where: "page" | "worker" | "none"; finderEvery: number; width: number | null; assumed: boolean; needs: "worker" | "noWorker" | null };
 
-/** Rung 0 is the session as configured; each rung after it is one shed. The ceiling test holds the sheds at 8. */
+/** Rung 0 is the session as configured; each rung after it is one shed. 6 sheds; the ceiling test holds them at 8 or fewer. */
 export const GOVERNOR_RUNGS: readonly GovernorRung[] = [
-	{ name: "full", finderEvery: 1, width: null, assumed: false },
-	{ name: "finder/2", finderEvery: 2, width: null, assumed: false },
-	{ name: "finder/4", finderEvery: 4, width: null, assumed: false },
-	{ name: "finder/8", finderEvery: 8, width: null, assumed: false },
-	{ name: "finder/16", finderEvery: 16, width: null, assumed: false },
-	{ name: "finder/32", finderEvery: 32, width: null, assumed: false },
-	{ name: "width 320", finderEvery: 32, width: 320, assumed: false },
-	{ name: "width 160", finderEvery: 32, width: 160, assumed: false },
-	{ name: "Z", finderEvery: Infinity, width: 160, assumed: true },
+	{ name: "full", where: "page", finderEvery: 1, width: null, assumed: false, needs: null },
+	{ name: "worker", where: "worker", finderEvery: 1, width: null, assumed: false, needs: "worker" },
+	{ name: "width 320", where: "worker", finderEvery: 1, width: 320, assumed: false, needs: "worker" },
+	{ name: "width 160", where: "worker", finderEvery: 1, width: 160, assumed: false, needs: "worker" },
+	{ name: "finder/4", where: "page", finderEvery: 4, width: null, assumed: false, needs: "noWorker" },
+	{ name: "finder/16", where: "page", finderEvery: 16, width: null, assumed: false, needs: "noWorker" },
+	{ name: "Z", where: "none", finderEvery: Infinity, width: 160, assumed: true, needs: null },
 ];
 
-export type GovernorPlan = { finder: boolean; width: number | null; assumed: boolean };
-export type GovernorStep = { atMs: number; rung: string; wMs: number };
-export type GovernorCheck = { rung: string; level: number; medianWorkMs: number | null; taken: number; skipped: number; log: GovernorStep[] };
+export type GovernorPlan = { finder: boolean; width: number | null; assumed: boolean; where?: "page" | "worker" | "none" };
+export type GovernorStep = { atMs: number; rung: string; wMs: number; why?: string };
+export type JobWork = { count: number; total: number; median: number | null; longest: number };
+export type GovernorCheck = {
+	rung: string;
+	level: number;
+	medianWorkMs: number | null;
+	taken: number;
+	skipped: number;
+	log: GovernorStep[];
+	/** F14: the finder's part of a frame's work and the rest at full width (medians, ms); whether a worker can take the finder. */
+	finderMs?: number | null;
+	pixelMs?: number | null;
+	worker?: boolean;
+	/** F14 rule 7: per job name (`frame`, `finder`, and the page's jobs). */
+	work?: Record<string, JobWork>;
+	/** F14 rule 5: jobs whose median is over GOV_UNIT_MS (a failed cell in the bench). */
+	overUnit?: string[];
+};
 
 const median = (xs: number[]): number | null => {
 	if (!xs.length) return null;
@@ -47,70 +80,267 @@ const median = (xs: number[]): number | null => {
 	return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+type Job = { count: number; total: number; longest: number; recent: number[]; lastStartMs: number | null; skipped: number };
+
+const workerPossible = (): boolean => typeof Worker === "function" && typeof OffscreenCanvas === "function" && typeof createImageBitmap === "function";
+
 export class AnalysisGovernor {
 	private level = 0;
 	private works: number[] = [];
+	private finderParts: number[] = [];
+	private pixelPerWidth: number[] = [];
+	private finderCalls = 0;
+	private framesOnRung = 0;
+	private baseWidth: number | null = null;
 	private nextAtMs = -Infinity;
 	private sinceFinder = Infinity;
 	private lowSinceMs: number | null = null;
 	private taken = 0;
 	private skipped = 0;
+	private pageFinderBanned = false;
+	private workerOk: boolean;
+	private workerAsked = false;
+	private jobs = new Map<string, Job>();
+	private overUnit = new Set<string>();
+	private view: { run: () => void; lastAtMs: () => number | null; periodMs: number } | null = null;
+	private readonly now: () => number;
 	readonly log: GovernorStep[] = [];
+	/** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
+	onWorker: (() => void) | null = null;
 
-	/** Whether a frame offered at `nowMs` is taken (the share rule); a taken frame's plan comes from plan(). */
+	constructor(opts: { worker?: boolean; now?: () => number } = {}) {
+		this.workerOk = opts.worker ?? workerPossible();
+		this.now = opts.now ?? (() => performance.now());
+	}
+
+	/** Rule 3: the display's view and the time of its last run; `periodMs` the tick's period. */
+	setView(run: () => void, lastAtMs: () => number | null, periodMs = TICK_PERIOD_MS): void {
+		this.view = { run, lastAtMs, periodMs };
+	}
+
+	/** Rule 3: run the view first when the last one is GOV_VIEW_LATE_TICKS periods old or older (or none ran yet). */
+	viewFirst(nowMs: number): void {
+		const v = this.view;
+		if (!v) return;
+		const last = v.lastAtMs();
+		if (last != null && nowMs - last < GOV_VIEW_LATE_TICKS * v.periodMs) return;
+		try {
+			v.run();
+		} catch {
+			// the view's own fault is the tick's to report
+		}
+	}
+
+	/** Whether a frame offered at `nowMs` is taken (the share rule over every job); a taken frame runs a late view first. */
 	take(nowMs: number): boolean {
 		if (nowMs < this.nextAtMs) {
 			this.skipped += 1;
 			return false;
 		}
 		this.taken += 1;
+		this.viewFirst(nowMs);
 		return true;
 	}
 
-	/** The taken frame's plan: whether the finder runs on it, the analysis width cap, and rung Z. */
+	/** The taken frame's plan: whether a finder call is made on it, where, the analysis width cap, and rung Z. */
 	plan(): GovernorPlan {
 		const r = GOVERNOR_RUNGS[this.level];
 		const finder = !r.assumed && this.sinceFinder + 1 >= r.finderEvery;
 		if (finder) this.sinceFinder = 0;
 		else this.sinceFinder += 1;
-		return { finder, width: r.width, assumed: r.assumed };
+		return { finder, width: r.width, assumed: r.assumed, where: r.where };
 	}
 
-	/** The taken frame's work ran from `startMs` to `endMs`: the share rule and the rung follow. */
-	done(startMs: number, endMs: number): void {
+	/**
+	 * The taken frame's work ran from `startMs` to `endMs`; `part.finderMs` the page-thread finder call inside it (0 or absent:
+	 * none), `part.width` the analysis width. The share rule, the work record and the rung follow.
+	 */
+	done(startMs: number, endMs: number, part: { finderMs?: number | null; width?: number | null } = {}): void {
 		const w = Math.max(0, endMs - startMs);
 		this.nextAtMs = endMs + w;
+		this.record("frame", w);
+		const f = Math.max(0, Math.min(w, part.finderMs ?? 0));
+		if (f > 0) {
+			this.record("finder", f);
+			this.finderParts.push(f);
+			if (this.finderParts.length > GOVERNOR_WINDOW) this.finderParts.shift();
+			this.finderCalls += 1;
+			if ((median(this.finderParts) ?? 0) > GOV_UNIT_MS) this.pageFinderBanned = true;
+		}
+		const width = part.width ?? null;
+		if (width != null && width > 0) {
+			if (GOVERNOR_RUNGS[this.level].width == null) this.baseWidth = Math.max(this.baseWidth ?? 0, width);
+			this.pixelPerWidth.push((w - f) / width);
+			if (this.pixelPerWidth.length > GOVERNOR_WINDOW) this.pixelPerWidth.shift();
+		}
+		this.framesOnRung += 1;
 		this.works.push(w);
 		if (this.works.length > GOVERNOR_WINDOW) this.works.shift();
 		if (this.works.length < GOVERNOR_WINDOW) return;
 		const m = median(this.works) as number;
+		// Rule 5: a finder call over the unit is not run on the page thread again, whatever the frame's median.
+		if (this.pageFinderBanned && GOVERNOR_RUNGS[this.level].where === "page") {
+			this.lowSinceMs = null;
+			this.shed(endMs, m, "finder over the unit");
+			return;
+		}
 		if (m > GOVERNOR_SHED_MS) {
 			this.lowSinceMs = null;
-			if (this.level < GOVERNOR_RUNGS.length - 1) this.move(this.level + 1, endMs, m);
+			this.shed(endMs, m);
 			return;
 		}
 		if (m < GOVERNOR_UP_MS && this.level > 0) {
 			this.lowSinceMs ??= endMs;
 			if (endMs - this.lowSinceMs >= GOVERNOR_UP_AFTER_MS) {
-				this.move(this.level - 1, endMs, m);
+				const up = this.prevEligible(this.level);
+				if (up != null) this.move(up, endMs, m);
 				this.lowSinceMs = endMs;
 			}
 		} else this.lowSinceMs = null;
 	}
 
-	private move(level: number, atMs: number, w: number): void {
+	/** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
+	workerFailed(): void {
+		if (!this.workerOk) return;
+		this.workerOk = false;
+		if (GOVERNOR_RUNGS[this.level].needs === "worker") this.shed(this.now(), median(this.works) ?? 0, "worker failed", true);
+	}
+
+	/**
+	 * Rules 2 to 5 for a recurring job other than `frame`: run `fn` now (true) or skip it (false) while the share rule or the
+	 * job's own period holds it back. A late view runs first.
+	 */
+	run(name: string, fn: () => void): boolean {
+		const t0 = this.now();
+		const job = this.job(name);
+		const m = median(job.recent);
+		if (t0 < this.nextAtMs || (job.lastStartMs != null && m != null && t0 - job.lastStartMs < GOV_JOB_PERIOD_FACTOR * m)) {
+			job.skipped += 1;
+			return false;
+		}
+		this.viewFirst(t0);
+		const start = this.now();
+		job.lastStartMs = start;
+		try {
+			fn();
+		} finally {
+			const end = this.now();
+			const d = Math.max(0, end - start);
+			this.nextAtMs = Math.max(this.nextAtMs, end + d);
+			this.record(name, d);
+			if ((median(job.recent) ?? 0) > GOV_UNIT_MS && !this.overUnit.has(name)) {
+				this.overUnit.add(name);
+				if (this.log.length < 100) this.log.push({ atMs: Math.round(end), rung: GOVERNOR_RUNGS[this.level].name, wMs: Math.round(d), why: `over_unit ${name}` });
+			}
+		}
+		return true;
+	}
+
+	private job(name: string): Job {
+		let j = this.jobs.get(name);
+		if (!j) {
+			j = { count: 0, total: 0, longest: 0, recent: [], lastStartMs: null, skipped: 0 };
+			this.jobs.set(name, j);
+		}
+		return j;
+	}
+
+	private record(name: string, d: number): void {
+		const j = this.job(name);
+		j.count += 1;
+		j.total += d;
+		if (d > j.longest) j.longest = d;
+		j.recent.push(d);
+		if (j.recent.length > KEEP) j.recent.shift();
+	}
+
+	private eligible(i: number): boolean {
+		const r = GOVERNOR_RUNGS[i];
+		if (r.needs === "worker" && !this.workerOk) return false;
+		if (r.needs === "noWorker" && this.workerOk) return false;
+		if (r.where === "page" && this.pageFinderBanned) return false;
+		return true;
+	}
+
+	/** Rule 6: the predicted work of a frame on rung i from the measured finder part and pixel work. */
+	predict(i: number): number {
+		const r = GOVERNOR_RUNGS[i];
+		const wf = median(this.finderParts) ?? 0;
+		// The finder's share of frames on the current rung: W_f stands for the frames that called it.
+		const share = this.framesOnRung > 0 && GOVERNOR_RUNGS[this.level].where === "page" ? Math.min(1, this.finderCalls / this.framesOnRung) : 1;
+		const ppw = median(this.pixelPerWidth);
+		const base = this.baseWidth ?? 640;
+		const px = (width: number | null) => (ppw == null ? Math.max(0, (median(this.works) ?? 0) - wf * share) : ppw * Math.min(base, width ?? base));
+		if (r.where !== "page") return px(r.width);
+		return px(r.width) + wf / r.finderEvery;
+	}
+
+	/** Rule 6: in one step, the first eligible rung after this one (or from the top) whose predicted work is GOVERNOR_SHED_MS or less, else Z. */
+	private shed(atMs: number, w: number, why?: string, fromStart = false): void {
+		let pick = GOVERNOR_RUNGS.length - 1;
+		for (let i = fromStart ? 0 : this.level + 1; i < GOVERNOR_RUNGS.length; i++) {
+			if (!this.eligible(i)) continue;
+			if (this.predict(i) <= GOVERNOR_SHED_MS) {
+				pick = i;
+				break;
+			}
+		}
+		if (pick !== this.level) this.move(pick, atMs, w, why);
+		else {
+			this.works = [];
+			this.framesOnRung = 0;
+			this.finderCalls = 0;
+		}
+	}
+
+	private prevEligible(from: number): number | null {
+		for (let i = from - 1; i >= 0; i--) if (this.eligible(i)) return i;
+		return null;
+	}
+
+	private move(level: number, atMs: number, w: number, why?: string): void {
 		this.level = level;
 		// A new rung is judged on its own frames.
 		this.works = [];
+		this.framesOnRung = 0;
+		this.finderCalls = 0;
 		this.sinceFinder = Infinity;
-		if (this.log.length < 100) this.log.push({ atMs: Math.round(atMs), rung: GOVERNOR_RUNGS[level].name, wMs: Math.round(w) });
+		if (this.log.length < 100) this.log.push({ atMs: Math.round(atMs), rung: GOVERNOR_RUNGS[level].name, wMs: Math.round(w), ...(why ? { why } : {}) });
+		if (GOVERNOR_RUNGS[level].where === "worker" && !this.workerAsked) {
+			this.workerAsked = true;
+			try {
+				this.onWorker?.();
+			} catch {
+				this.workerFailed();
+			}
+		}
 	}
 
 	rung(): number {
 		return this.level;
 	}
 
+	/** Where the current rung runs the finder: "page", "worker" or "none" (rung Z). */
+	where(): "page" | "worker" | "none" {
+		return GOVERNOR_RUNGS[this.level].where;
+	}
+
 	check(): GovernorCheck {
-		return { rung: GOVERNOR_RUNGS[this.level].name, level: this.level, medianWorkMs: median(this.works), taken: this.taken, skipped: this.skipped, log: [...this.log] };
+		const work: Record<string, JobWork> = {};
+		for (const [k, j] of this.jobs) work[k] = { count: j.count, total: Math.round(j.total), median: median(j.recent), longest: Math.round(j.longest) };
+		const ppw = median(this.pixelPerWidth);
+		return {
+			rung: GOVERNOR_RUNGS[this.level].name,
+			level: this.level,
+			medianWorkMs: median(this.works),
+			taken: this.taken,
+			skipped: this.skipped,
+			log: [...this.log],
+			finderMs: median(this.finderParts),
+			pixelMs: ppw == null ? null : ppw * (this.baseWidth ?? 640),
+			worker: this.workerOk,
+			work,
+			overUnit: [...this.overUnit],
+		};
 	}
 }

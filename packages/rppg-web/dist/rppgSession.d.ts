@@ -4,7 +4,7 @@ import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder.js";
 import type { FrameHealthCheck } from "./frameHealth.js";
-import { type GovernorCheck } from "./governor.js";
+import { type GovernorCheck, type JobWork } from "./governor.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
 import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
 import { PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
@@ -350,6 +350,10 @@ export type RppgSelfCheck = {
     governor?: GovernorCheck | null;
     /** S1d F12: the WASM engine with `governor` (loaded beside the frames): "loading", "ready" or "failed"; absent without it. */
     engine?: "loading" | "ready" | "failed";
+    /** S1d F14 rule 7: per governed job (`frame`, `finder`, the page's `sync`, `meter`, `selfcheck`): count, total, median, longest (ms). */
+    work?: Record<string, JobWork>;
+    /** S1d F14 rule 5: governed jobs whose median is over GOV_UNIT_MS. */
+    overUnit?: string[];
 };
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
 export type ExperimentalVitals = {
@@ -481,6 +485,20 @@ export declare class RppgSession {
     private webglProbe;
     /** The session's self-check (RppgSelfCheck): what it runs on now, for a saved file. */
     getSelfCheck(): RppgSelfCheck;
+    /**
+     * Whether the ladder says the face is not known. S1d F14: once the governor's worker rung has the worker answering, the
+     * worker is the finder (the ladder is not asked on that path), so its answers decide. Named debt: the worker is not a
+     * ladder rung and its "none" is not checked on a kept copy (F15 rules 3 and 6, not built; expiry 2026-12-10).
+     */
+    private ladderUnknown;
+    private governorOf;
+    /**
+     * S1d F14: run a recurring page job through the session's governor (the share over every job, the view first, its period at
+     * 10 times its median, `over_unit` over 500 ms). Returns whether it ran; without the `governor` option it always runs.
+     */
+    governed(name: string, fn: () => void): boolean;
+    /** S1d F14 rule 3: the display's view (the tick's tickNow) and the time of its last run, run first by any job when late. */
+    governView(run: () => void, lastViewMs: () => number | null, periodMs?: number): void;
     getSlowSwitch(): SlowSwitchRecord | null;
     /** State of the real-pulse check; null when `pulseCheck` is off. */
     getPulseCheck(): PulseCheckState | null;

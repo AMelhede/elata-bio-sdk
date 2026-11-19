@@ -11,6 +11,7 @@ const TICK_MS = 250;
  */
 function run(g: AnalysisGovernor, ms: number, work: (p: ReturnType<AnalysisGovernor["plan"]>, t: number) => number, from = 0, busy = { until: from }) {
 	const taken: { at: number; w: number; level: number }[] = [];
+	let last: ReturnType<AnalysisGovernor["plan"]> | null = null;
 	let tickLate = 0;
 	let nextTick = Math.ceil(from / TICK_MS) * TICK_MS;
 	for (let k = Math.ceil((from * FPS) / 1000); (k * 1000) / FPS < from + ms; k++) {
@@ -23,10 +24,13 @@ function run(g: AnalysisGovernor, ms: number, work: (p: ReturnType<AnalysisGover
 		if (t < busy.until) continue;
 		if (!g.take(t)) continue;
 		const level = g.rung();
-		const w = work(g.plan(), t);
+		last = g.plan();
+		const w = work(last, t);
 		busy.until = t + w;
 		taken.push({ at: t, w, level });
-		g.done(t, t + w);
+		// S1d F14: the finder's part and the width go with the work, as the source hands them over.
+		const p = last;
+		g.done(t, t + w, { finderMs: p && p.finder ? 450 * ((p.width ?? 640) / 640) : 0, width: p ? (p.width ?? 640) : null });
 	}
 	return { taken, tickLate, busy };
 }
@@ -35,8 +39,8 @@ function run(g: AnalysisGovernor, ms: number, work: (p: ReturnType<AnalysisGover
 const heavy = (p: { finder: boolean; width: number | null; assumed: boolean }) => (p.finder ? 450 * ((p.width ?? 640) / 640) : 0) + 50 * ((p.width ?? 640) / 640);
 
 describe("F4: the analysis governor", () => {
-	it("K14: work of 500 ms a frame at 15 frames a second: at most 1 frame a second before the first shed, the tick never later than 500 ms, W under 125 ms within 3 sheds", () => {
-		const g = new AnalysisGovernor();
+	it("K14: work of 500 ms a frame at 15 frames a second: at most 1 frame a second before the first shed, the tick never later than 500 ms, W under 125 ms in one shed (S1d F14)", () => {
+		const g = new AnalysisGovernor({ worker: false });
 		const r = run(g, 60_000, heavy);
 		const firstShed = g.log[0]?.atMs ?? Infinity;
 		const before = r.taken.filter((f) => f.at < firstShed);
@@ -45,15 +49,16 @@ describe("F4: the analysis governor", () => {
 		const settled = g.check();
 		expect(settled.medianWorkMs).not.toBeNull();
 		expect(settled.medianWorkMs!).toBeLessThan(GOVERNOR_SHED_MS);
-		expect(g.log.length).toBeLessThanOrEqual(3);
-		expect(g.rung()).toBeLessThanOrEqual(3);
+		// S1d F14 rule 6: W_f 450, W_px 50, no worker: the finder every 16th frame (50 + 450/16 = 78 ms) in one step.
+		expect(g.log.length).toBe(1);
+		expect(g.check().rung).toBe("finder/16");
 		// Frames taken without a finder call raise the analysed rate above the 1 a second of rung 0.
 		const last10 = r.taken.filter((f) => f.at >= 50_000).length / 10;
 		expect(last10).toBeGreaterThan(1);
 	});
 
 	it("K15: one rung up after 30 s with W under 40 ms, none before", () => {
-		const g = new AnalysisGovernor();
+		const g = new AnalysisGovernor({ worker: false });
 		const a = run(g, 20_000, heavy);
 		const level = g.rung();
 		expect(level).toBeGreaterThanOrEqual(1);
@@ -79,12 +84,12 @@ describe("F4: the analysis governor", () => {
 		expect(g.take(400)).toBe(true);
 	});
 
-	it("ceiling: the governor has 8 rungs to shed, ending on rung Z (no finder call)", () => {
-		expect(GOVERNOR_RUNGS.length - 1).toBe(8);
+	it("ceiling: the governor has 8 rungs or fewer to shed, ending on rung Z (no finder call)", () => {
+		expect(GOVERNOR_RUNGS.length - 1).toBeLessThanOrEqual(8);
 		expect(GOVERNOR_RUNGS[GOVERNOR_RUNGS.length - 1].assumed).toBe(true);
-		const g = new AnalysisGovernor();
+		const g = new AnalysisGovernor({ worker: false });
 		run(g, 300_000, () => 1_000);
-		expect(g.rung()).toBe(8);
+		expect(g.rung()).toBe(GOVERNOR_RUNGS.length - 1);
 		expect(g.plan().finder).toBe(false);
 	});
 });
@@ -107,8 +112,8 @@ describe("F4 in the source and the tick", () => {
 			src.onFrame = (f) => frames.push(f);
 			await src.start();
 			// Drive the governor to rung Z with heavy work, then check frames there call no finder.
-			for (let k = 0; k < 9; k++) (g as unknown as { move: (l: number, a: number, w: number) => void }).move(k, 0, 999);
-			expect(g.rung()).toBe(8);
+			(g as unknown as { move: (l: number, a: number, w: number) => void }).move(GOVERNOR_RUNGS.length - 1, 0, 999);
+			expect(g.rung()).toBe(GOVERNOR_RUNGS.length - 1);
 			for (let k = 0; k < 30; k++) cb!(k * 67, { mediaTime: k / 15, presentedFrames: k + 1 });
 			expect(calls).toBe(0);
 			expect(frames.length).toBeGreaterThan(0);

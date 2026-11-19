@@ -66,4 +66,4 @@ export { ADVICE_HOLD_MS, ADVICE_TEXT, adviceFor, BLINK_ASK_S, cameraStarved, nee
 export * from "./camera.js";
 export { BACKGROUND_HOLD_MS, BACKGROUND_MAX_BURST_MS, BackgroundDuty, createBackgroundFrameFeed, } from "./backgroundFrames.js";
 export { ASSUMED_BOX_H, ASSUMED_BOX_W, boxCorners, FinderLadder, LADDER_KEEP_FACTOR, LADDER_KEEP_MAX_MS, LADDER_KEEP_MIN_MS, LADDER_READY_MS, LADDER_SILENT_MS, LADDER_THROWS, LADDER_COPY_EVERY_MS, LADDER_COPY_W, LADDER_RECHECK_MS, LADDER_SECOND_OPINION, copyFrame, finderCanvas, mediaPipeRung, READING_ASSUME_FACE, } from "./finderLadder.js";
-export { AnalysisGovernor, GOVERNOR_RUNGS, GOVERNOR_SHED_MS, GOVERNOR_UP_AFTER_MS, GOVERNOR_UP_MS, GOVERNOR_WINDOW, } from "./governor.js";
+export { AnalysisGovernor, GOVERNOR_RUNGS, GOVERNOR_SHED_MS, GOVERNOR_UP_AFTER_MS, GOVERNOR_UP_MS, GOVERNOR_WINDOW, GOV_JOB_PERIOD_FACTOR, GOV_UNIT_MS, GOV_VIEW_LATE_TICKS, } from "./governor.js";

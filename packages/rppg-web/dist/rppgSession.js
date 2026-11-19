@@ -140,14 +140,15 @@ export class RppgSession {
         // F8: from the first no-face finder answer on, no reading: a number is new only if it holds a frame with a face newer than the last.
         const noFaceNow = typeof this.runner.noFaceAnswered === "function" && this.runner.noFaceAnswered();
         const r = noFaceNow ? null : typeof check.readingWith === "function" ? check.readingWith(metrics.bpm ?? null) : (state.reading ?? null);
-        const known = word === "in" && !(this.internals.ladder && !this.internals.ladder.faceKnown());
+        const unknownToLadder = this.ladderUnknown();
+        const known = word === "in" && !unknownToLadder;
         return this.noteRead({
             ...metrics,
             bpm: shownPulseBpm(state),
             reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
             faceInView: true,
             faceState: known ? "in" : "unknown",
-            ...(this.internals.ladder && !this.internals.ladder.faceKnown() ? { faceKnown: false } : {}),
+            ...(unknownToLadder ? { faceKnown: false } : {}),
             hrv_rmssd: null,
             respiration_rate: null,
             respiration_confidence: null,
@@ -335,6 +336,7 @@ export class RppgSession {
             }
         }
         const webgl = this.webglProbe;
+        const gov = this.source.getGovernor?.() ?? null;
         const ladder = this.internals.ladder ?? null;
         return {
             wasm: typeof g.WebAssembly === "object" && g.WebAssembly != null,
@@ -348,9 +350,41 @@ export class RppgSession {
             finder: ladder ? ladder.selfCheck() : null,
             frame: typeof src.getFrameHealth === "function" ? src.getFrameHealth() : null,
             faceKnown: ladder ? ladder.faceKnown() : null,
-            governor: this.source.getGovernor?.() ?? null,
+            governor: gov,
             ...(this.internals.engine ? { engine: this.internals.engine } : {}),
+            ...(gov?.work ? { work: gov.work, overUnit: gov.overUnit ?? [] } : {}),
         };
+    }
+    /**
+     * Whether the ladder says the face is not known. S1d F14: once the governor's worker rung has the worker answering, the
+     * worker is the finder (the ladder is not asked on that path), so its answers decide. Named debt: the worker is not a
+     * ladder rung and its "none" is not checked on a kept copy (F15 rules 3 and 6, not built; expiry 2026-12-10).
+     */
+    ladderUnknown() {
+        const ladder = this.internals.ladder;
+        if (!ladder || ladder.faceKnown())
+            return false;
+        const src = this.source;
+        return !(src.asyncFinder && src.governor && src.governor.where() === "worker");
+    }
+    governorOf() {
+        return this.source.governor ?? null;
+    }
+    /**
+     * S1d F14: run a recurring page job through the session's governor (the share over every job, the view first, its period at
+     * 10 times its median, `over_unit` over 500 ms). Returns whether it ran; without the `governor` option it always runs.
+     */
+    governed(name, fn) {
+        const g = this.governorOf();
+        if (!g) {
+            fn();
+            return true;
+        }
+        return g.run(name, fn);
+    }
+    /** S1d F14 rule 3: the display's view (the tick's tickNow) and the time of its last run, run first by any job when late. */
+    governView(run, lastViewMs, periodMs) {
+        this.governorOf()?.setView(run, lastViewMs, periodMs);
     }
     getSlowSwitch() {
         return this.internals.slowSwitch?.record() ?? null;
@@ -719,8 +753,11 @@ export async function createRppgSession(options) {
             source.asyncFinder = null;
         };
         void createWorkerFaceFinder().then((finder) => {
-            if (!finder)
+            if (!finder) {
+                // S1d F14: no worker after all: the governor's worker rungs go.
+                source.governor?.workerFailed();
                 return;
+            }
             if (workerClosed)
                 finder.close();
             else
@@ -732,6 +769,9 @@ export async function createRppgSession(options) {
         : null;
     if (options.faceFinderWorker === true || slowRemembered)
         startWorker();
+    // S1d F14 rule 5 and 6: the governor's worker rung starts the same worker the slow switch does.
+    if (source instanceof MediaPipeFaceFrameSource && source.governor)
+        source.governor.onWorker = startWorker;
     if (slowSwitch && !slowRemembered)
         slowSwitch.onSwitch = (record) => {
             startWorker();

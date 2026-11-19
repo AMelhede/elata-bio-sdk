@@ -108,5 +108,6 @@ export declare function startDisplayTick(o: DisplayTickOptions): {
     stop: () => void;
     tickNow: () => void;
     timerMs: () => TickTimer;
+    lastViewMs: () => number | null;
 };
 //# sourceMappingURL=displayTick.d.ts.map

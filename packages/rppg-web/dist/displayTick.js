@@ -228,6 +228,8 @@ export function startDisplayTick(o) {
     return {
         tickNow,
         timerMs: () => ({ ...timer }),
+        /** S1d F14 rule 3: the time of the last view (null before the first), for the governor's view first. */
+        lastViewMs: () => prevT,
         stop: () => {
             stopped = true;
             if (early != null)

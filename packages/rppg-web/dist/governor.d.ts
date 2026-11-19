@@ -1,41 +1,67 @@
 /**
- * S1c-SPEC F4, the analysis governor (SPEC-UNIVERSAL G5): one thread paints the screen, runs the display's tick and runs the
- * analysis. When one frame's work W is longer than the frame period, frames queue back to back and the screen's turn does
- * not come (431 ms a finder answer against a 67 ms frame period in u-t20; reads 4.5 to 64.7 s apart in the slow cells).
- * Every browser has this one thread, so the rule holds on every device; it reads only the measured work, no device constant.
+ * The page-thread governor (S1c-SPEC F4, SPEC-UNIVERSAL G5; rebuilt by S1d-SPEC F14). One thread paints the screen, runs the
+ * display's tick, the analysis and the page's own recurring jobs. A task cannot be interrupted by the page, only by the
+ * operating system, so the rules are: space what recurs, move what cannot be split. Holds on every browser: it reads only
+ * measured times, no device constant.
  *
- * Share: after a frame's work of W ms the next frame is taken no sooner than W ms after that work ended (the analysis takes
- * at most half of the thread). Length: when the median W of the last GOVERNOR_WINDOW taken frames is over GOVERNOR_SHED_MS,
- * shed one rung, in order: the finder every 2nd, 4th, 8th, 16th, 32nd taken frame (the frames between keep the last box),
- * analysis width 320, then 160, then rung Z (no finder call: the kept box). One rung back up after GOVERNOR_UP_AFTER_MS with
- * the median W under GOVERNOR_UP_MS. Every step is logged (time, rung, W) for the self-check.
+ * 1. Jobs. Every recurring piece runs through the governor by name: `frame` (take, plan, done: the source's visible frames)
+ *    and any other through run(name, fn) (the page's read loop `sync`, `meter`, `selfcheck`). The display's view is not a
+ *    job; it is what the rules protect.
+ * 2. Share, over all jobs: after a job that took d ms no governed job starts for d ms.
+ * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
+ *    (setView) before its own work, so a forced number is set on time when timers starve.
+ * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
+ * 5. One piece: a finder call whose median is over GOV_UNIT_MS is not run on the page thread again (the finder goes to its
+ *    worker rung, else rung Z). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
+ * 6. Proportional shed: the frame job measures the finder's part W_f and the rest W_px apart. After GOVERNOR_WINDOW taken
+ *    frames with the median work over GOVERNOR_SHED_MS the governor takes, in one step, the first rung whose predicted work is
+ *    GOVERNOR_SHED_MS or less: full; worker (W_px); width 320; width 160; and where no worker can be made: the finder every
+ *    4th, every 16th frame; then Z. One rung up after GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ * 7. Work record: per job name the count, the total, the median and the longest (`work`, in the self-check and the file).
  *
- * Long-term mechanism: the analysis takes at most half of the thread (built) and no single piece of work is longer than
- * half a tick (not built: one finder call is still one piece of work). Named debt: slowSwitch.ts and the page's HD-too-heavy watch are older
- * triggers on the same mechanism, not yet folded in (S1c-SPEC M4; expiry 2026-12-10, when the page's own HD watch is
- * replaced by this governor's width rungs or the gate shows it does nothing). Tested in governor.test.ts.
+ * Derived numbers (S1d-SPEC Q1, from the 2.0 s readable bar, none from a device): GOV_UNIT_MS 500 = bar / 4.
+ * Long-term mechanism: the page thread runs only pieces it can afford (built for recurring pieces; one-off loads off the page
+ * thread are F15, not built). Named debt: slowSwitch.ts and the page's HD-too-heavy watch are older triggers on the same
+ * mechanism, not yet folded in (expiry 2026-12-10; the worker rung calls the same startWorker). Tested in governor.test.ts.
  */
 export declare const GOVERNOR_SHED_MS = 125;
 export declare const GOVERNOR_UP_MS = 40;
 export declare const GOVERNOR_UP_AFTER_MS = 30000;
 export declare const GOVERNOR_WINDOW = 5;
+/** F14 rule 5: the longest single recurring piece planned on the page thread (the 2.0 s readable bar / 4). */
+export declare const GOV_UNIT_MS = 500;
+/** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
+export declare const GOV_JOB_PERIOD_FACTOR = 10;
+/** F14 rule 3: a view this many tick periods old or older is run before a job's own work. */
+export declare const GOV_VIEW_LATE_TICKS = 2;
+/** `where` the finder runs on the rung: the page thread, its worker, or nowhere (the kept box). `needs`: the rung exists only with (or only without) a worker. */
 export type GovernorRung = {
     name: string;
+    where: "page" | "worker" | "none";
     finderEvery: number;
     width: number | null;
     assumed: boolean;
+    needs: "worker" | "noWorker" | null;
 };
-/** Rung 0 is the session as configured; each rung after it is one shed. The ceiling test holds the sheds at 8. */
+/** Rung 0 is the session as configured; each rung after it is one shed. 6 sheds; the ceiling test holds them at 8 or fewer. */
 export declare const GOVERNOR_RUNGS: readonly GovernorRung[];
 export type GovernorPlan = {
     finder: boolean;
     width: number | null;
     assumed: boolean;
+    where?: "page" | "worker" | "none";
 };
 export type GovernorStep = {
     atMs: number;
     rung: string;
     wMs: number;
+    why?: string;
+};
+export type JobWork = {
+    count: number;
+    total: number;
+    median: number | null;
+    longest: number;
 };
 export type GovernorCheck = {
     rung: string;
@@ -44,24 +70,77 @@ export type GovernorCheck = {
     taken: number;
     skipped: number;
     log: GovernorStep[];
+    /** F14: the finder's part of a frame's work and the rest at full width (medians, ms); whether a worker can take the finder. */
+    finderMs?: number | null;
+    pixelMs?: number | null;
+    worker?: boolean;
+    /** F14 rule 7: per job name (`frame`, `finder`, and the page's jobs). */
+    work?: Record<string, JobWork>;
+    /** F14 rule 5: jobs whose median is over GOV_UNIT_MS (a failed cell in the bench). */
+    overUnit?: string[];
 };
 export declare class AnalysisGovernor {
     private level;
     private works;
+    private finderParts;
+    private pixelPerWidth;
+    private finderCalls;
+    private framesOnRung;
+    private baseWidth;
     private nextAtMs;
     private sinceFinder;
     private lowSinceMs;
     private taken;
     private skipped;
+    private pageFinderBanned;
+    private workerOk;
+    private workerAsked;
+    private jobs;
+    private overUnit;
+    private view;
+    private readonly now;
     readonly log: GovernorStep[];
-    /** Whether a frame offered at `nowMs` is taken (the share rule); a taken frame's plan comes from plan(). */
+    /** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
+    onWorker: (() => void) | null;
+    constructor(opts?: {
+        worker?: boolean;
+        now?: () => number;
+    });
+    /** Rule 3: the display's view and the time of its last run; `periodMs` the tick's period. */
+    setView(run: () => void, lastAtMs: () => number | null, periodMs?: number): void;
+    /** Rule 3: run the view first when the last one is GOV_VIEW_LATE_TICKS periods old or older (or none ran yet). */
+    viewFirst(nowMs: number): void;
+    /** Whether a frame offered at `nowMs` is taken (the share rule over every job); a taken frame runs a late view first. */
     take(nowMs: number): boolean;
-    /** The taken frame's plan: whether the finder runs on it, the analysis width cap, and rung Z. */
+    /** The taken frame's plan: whether a finder call is made on it, where, the analysis width cap, and rung Z. */
     plan(): GovernorPlan;
-    /** The taken frame's work ran from `startMs` to `endMs`: the share rule and the rung follow. */
-    done(startMs: number, endMs: number): void;
+    /**
+     * The taken frame's work ran from `startMs` to `endMs`; `part.finderMs` the page-thread finder call inside it (0 or absent:
+     * none), `part.width` the analysis width. The share rule, the work record and the rung follow.
+     */
+    done(startMs: number, endMs: number, part?: {
+        finderMs?: number | null;
+        width?: number | null;
+    }): void;
+    /** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
+    workerFailed(): void;
+    /**
+     * Rules 2 to 5 for a recurring job other than `frame`: run `fn` now (true) or skip it (false) while the share rule or the
+     * job's own period holds it back. A late view runs first.
+     */
+    run(name: string, fn: () => void): boolean;
+    private job;
+    private record;
+    private eligible;
+    /** Rule 6: the predicted work of a frame on rung i from the measured finder part and pixel work. */
+    predict(i: number): number;
+    /** Rule 6: in one step, the first eligible rung after this one (or from the top) whose predicted work is GOVERNOR_SHED_MS or less, else Z. */
+    private shed;
+    private prevEligible;
     private move;
     rung(): number;
+    /** Where the current rung runs the finder: "page", "worker" or "none" (rung Z). */
+    where(): "page" | "worker" | "none";
     check(): GovernorCheck;
 }
 //# sourceMappingURL=governor.d.ts.map

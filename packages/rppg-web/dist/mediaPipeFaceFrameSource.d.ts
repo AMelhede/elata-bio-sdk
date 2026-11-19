@@ -64,6 +64,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     /** S1c-SPEC F4: the analysis governor (governor.ts), set by the session's `governor` option; null runs every frame as before. */
     governor: AnalysisGovernor | null;
     private plan;
+    /** F14: the page-thread finder call's length inside the governed frame (ms). */
+    private finderMs;
     private canvas;
     private ctx;
     private vfcHandle;

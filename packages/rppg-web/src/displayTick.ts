@@ -210,7 +210,7 @@ export type DisplayTickOptions = {
  * plus one extra view at the moment the forced rules fall due when that comes before the next interval (PulseDisplay.dueInMs),
  * so a forced number never waits for the timer's phase. stop() ends both.
  */
-export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tickNow: () => void; timerMs: () => TickTimer } {
+export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tickNow: () => void; timerMs: () => TickTimer; lastViewMs: () => number | null } {
 	const now = o.now ?? (() => performance.now());
 	const every = o.intervalMs ?? DISPLAY_TICK_MS;
 	const set = o.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
@@ -266,6 +266,8 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	return {
 		tickNow,
 		timerMs: () => ({ ...timer }),
+		/** S1d F14 rule 3: the time of the last view (null before the first), for the governor's view first. */
+		lastViewMs: () => prevT,
 		stop: () => {
 			stopped = true;
 			if (early != null) clear(early);
