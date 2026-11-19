@@ -1,4 +1,5 @@
 import { frameAdvanceGate } from "./frameAdvance.js";
+import { frameLoopFor } from "./videoFrameLoop.js";
 export class MediaPipeFrameSource {
     constructor(video, opts = {}) {
         this.video = video;
@@ -7,7 +8,7 @@ export class MediaPipeFrameSource {
         this.onError = null;
         this.running = false;
         this.timer = null;
-        this.vfcHandle = null;
+        this.loopTaken = false;
         this.lastError = null;
         // create an offscreen canvas
         this.canvas = document.createElement("canvas");
@@ -26,15 +27,20 @@ export class MediaPipeFrameSource {
         this.running = true;
         const fps = this.opts.fps || 30;
         const interval = 1000 / fps;
-        const vfc = this.video.requestVideoFrameCallback;
-        if (typeof vfc === "function") {
-            const cb = (now, metadata) => {
-                if (!this.running)
-                    return;
-                this.captureFrame(now, metadata);
-                this.vfcHandle = this.video.requestVideoFrameCallback(cb);
-            };
-            this.vfcHandle = this.video.requestVideoFrameCallback(cb);
+        const loop = frameLoopFor(this.video);
+        if (loop.supported) {
+            // S4-SPEC L3: the library's one frame loop; this source has no governor, so its taker takes every frame.
+            this.loopTaken = true;
+            loop.setTaker({
+                nextAtMs: () => -Infinity,
+                frame: (now, meta) => {
+                    if (!this.running)
+                        return false;
+                    this.captureFrame(now, meta);
+                    return true;
+                },
+                settle: () => { },
+            });
         }
         else {
             // A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
@@ -53,11 +59,9 @@ export class MediaPipeFrameSource {
             clearInterval(this.timer);
             this.timer = null;
         }
-        const cancel = this.video.cancelVideoFrameCallback;
-        if (this.vfcHandle !== null && typeof cancel === "function") {
-            cancel.call(this.video, this.vfcHandle);
-            this.vfcHandle = null;
-        }
+        if (this.loopTaken)
+            frameLoopFor(this.video).setTaker(null);
+        this.loopTaken = false;
     }
     getLastError() {
         return this.lastError;

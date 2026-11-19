@@ -708,3 +708,5 @@ export {
 	type GovernorStep,
 } from "./governor";
 export type { RppgSelfCheck } from "./rppgSession";
+// S4-SPEC L1: the one video frame loop per video element (the only caller of requestVideoFrameCallback).
+export { frameLoopFor, VideoFrameLoop, type LoopFrame, type FrameTaker, type FrameLoopCheck, type FrameLoopDeps, type VideoFrameMeta } from "./videoFrameLoop";

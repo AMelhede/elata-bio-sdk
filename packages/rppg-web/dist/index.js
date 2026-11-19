@@ -68,3 +68,5 @@ export { BACKGROUND_HOLD_MS, BACKGROUND_MAX_BURST_MS, BackgroundDuty, createBack
 export { ASSUMED_BOX_H, ASSUMED_BOX_W, boxCorners, FinderLadder, LADDER_KEEP_FACTOR, LADDER_KEEP_MAX_MS, LADDER_KEEP_MIN_MS, LADDER_READY_MS, LADDER_SILENT_MS, LADDER_THROWS, LADDER_COPY_EVERY_MS, LADDER_COPY_W, LADDER_RECHECK_MS, LADDER_SECOND_OPINION, copyFrame, finderCanvas, mediaPipeRung, asyncLadderFinder, READING_ASSUME_FACE, } from "./finderLadder.js";
 export { wireThreadLoads, THREAD_LOADS_POLL_MS } from "./threadLoads.js";
 export { AnalysisGovernor, GOV_FAST_MS, GOV_LOAD_BAR_MS, GOV_LOAD_STRETCH_RATIO, GOV_MEASURE_MS, GOVERNOR_RUNGS, GOVERNOR_SHED_MS, GOVERNOR_UP_AFTER_MS, GOVERNOR_UP_MS, GOVERNOR_WINDOW, GOV_JOB_PERIOD_FACTOR, GOV_UNIT_MS, GOV_VIEW_LATE_TICKS, } from "./governor.js";
+// S4-SPEC L1: the one video frame loop per video element (the only caller of requestVideoFrameCallback).
+export { frameLoopFor, VideoFrameLoop } from "./videoFrameLoop.js";

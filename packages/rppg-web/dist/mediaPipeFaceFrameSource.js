@@ -1,4 +1,5 @@
 import { frameAdvanceGate } from "./frameAdvance.js";
+import { frameLoopFor } from "./videoFrameLoop.js";
 import { FrameHealth } from "./frameHealth.js";
 import { resolveFixSwitches, } from "./fixSwitches.js";
 import { FACE_WORKER_MAX_AGE_MS } from "./faceFinderWorker.js";
@@ -81,7 +82,9 @@ export class MediaPipeFaceFrameSource {
         this.plan = null;
         /** F14: the page-thread finder call's length inside the governed frame (ms). */
         this.finderMs = 0;
-        this.vfcHandle = null;
+        /** S4: this source is the taker of its video's frame loop (cleared on stop), or runs the timer path (tickTimer). */
+        this.loopTaken = false;
+        this.tickTimer = null;
         this.smoothedFaceRoi = null;
         this.lastError = null;
         /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
@@ -157,20 +160,20 @@ export class MediaPipeFaceFrameSource {
             return;
         this.running = true;
         const interval = 1000 / this.fps;
-        const vfc = this.video.requestVideoFrameCallback;
-        if (typeof vfc === "function") {
-            const cb = (now, metadata) => {
-                if (!this.running)
-                    return;
-                // A late callback while the background feed has the frames: skip it, never analyse a frame twice.
-                if (!this.backgroundActive())
-                    this.governed(() => this.detectAndEmit(now, metadata));
-                this.vfcHandle = this.video.requestVideoFrameCallback(cb);
-            };
-            this.vfcHandle = this.video.requestVideoFrameCallback(cb);
+        const loop = frameLoopFor(this.video);
+        if (loop.supported) {
+            // S4-SPEC L3: the library's one frame loop asks for a frame only when the governor will take one (nextAt), and tells it when
+            // the frame's rendering update ended (settle). A late callback while the background feed has the frames: not taken.
+            this.loopTaken = true;
+            loop.setTaker({
+                nextAtMs: () => (this.governor ? this.governor.nextAt() : -Infinity),
+                frame: (now, meta) => (!this.running || this.backgroundActive() ? false : this.governed(() => this.detectAndEmit(now, meta))),
+                settle: (a, b) => this.governor?.settle(a, b),
+            });
         }
         else {
             // A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
+            // S4-SPEC L3: the same rule as the loop: the next tick is at the governor's nextAt when that is later than the interval.
             const advanced = frameAdvanceGate(this.video);
             const tick = () => {
                 if (!this.running)
@@ -179,7 +182,8 @@ export class MediaPipeFaceFrameSource {
                 // Date.now() here froze the page where the callback is missing (Safari before 15.4, Firefox before 132).
                 if (advanced())
                     this.governed(() => this.detectAndEmit(performance.now(), null));
-                setTimeout(tick, interval);
+                const next = this.governor ? this.governor.nextAt() - performance.now() : 0;
+                this.tickTimer = setTimeout(tick, Math.max(interval, next));
             };
             tick();
         }
@@ -189,11 +193,13 @@ export class MediaPipeFaceFrameSource {
     /** F4: a visible frame through the governor: taken by the share rule, its work timed; without a governor, as before. */
     governed(work) {
         const g = this.governor;
-        if (!g)
-            return work();
+        if (!g) {
+            work();
+            return true;
+        }
         const t0 = performance.now();
         if (!g.take(t0))
-            return;
+            return false;
         this.plan = g.plan();
         this.finderMs = 0;
         try {
@@ -204,6 +210,7 @@ export class MediaPipeFaceFrameSource {
             // F14: the finder's part (a page-thread finder call) and the analysis width, so the governor sheds in proportion.
             g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null });
         }
+        return true;
     }
     /** S3-2: the picture this source last drew (its analysis canvas), null before the first; the session's light meter reads it. */
     lastPicture() {
@@ -342,11 +349,12 @@ export class MediaPipeFaceFrameSource {
         this.trackHealth = new FrameHealth();
         this.clockOffset = 0;
         this.lastTs = null;
-        const cancel = this.video.cancelVideoFrameCallback;
-        if (this.vfcHandle !== null && typeof cancel === "function") {
-            cancel.call(this.video, this.vfcHandle);
-            this.vfcHandle = null;
-        }
+        if (this.loopTaken)
+            frameLoopFor(this.video).setTaker(null);
+        this.loopTaken = false;
+        if (this.tickTimer != null)
+            clearTimeout(this.tickTimer);
+        this.tickTimer = null;
     }
     getLastError() {
         return this.lastError;

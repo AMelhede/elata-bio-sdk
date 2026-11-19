@@ -5,6 +5,7 @@
  * of a delivering camera on any device, however slow.
  */
 import type { CameraState, FaceState, PulseDisplay, PulseDisplayView } from "./pulseDisplay";
+import { frameLoopFor } from "./videoFrameLoop";
 
 /** The tick's period: four views a second, so a deadline is met within a quarter second of its moment. */
 export const DISPLAY_TICK_MS = 250;
@@ -42,8 +43,9 @@ type MeterSample = { ms: number; frames: number | null; quality: number | null; 
 
 export class CameraAliveMeter {
 	private presented: number | null = null;
-	private vfcHandle: number | null = null;
+	private unsub: (() => void) | null = null;
 	private lastCount: number | null = null;
+	private lastQuality: number | null = null;
 	private movedAtMs: number | null = null;
 	private restart = false;
 	private lastCallMs: number | null = null;
@@ -74,18 +76,23 @@ export class CameraAliveMeter {
 		if (track) this.track = track;
 		this.presented = null;
 		this.lastCount = null;
+		this.lastQuality = null;
 		this.samples = [];
 		this.watch(video);
 	}
 
+	/**
+	 * S4-SPEC L3: the meter owns no frame callback. It subscribes to the video's one frame loop with a keep-alive (a frame at least
+	 * every CAMERA_STALL_MS / 2, however far the governor's next frame is) and reads the loop's presentedFrames.
+	 */
 	private watch(video: MeterVideo | null): void {
 		const v = video;
 		if (v && typeof v.requestVideoFrameCallback === "function") {
-			const cb = (_now: number, meta: { presentedFrames?: number }) => {
-				this.presented = typeof meta?.presentedFrames === "number" ? meta.presentedFrames : (this.presented ?? 0) + 1;
-				this.vfcHandle = v.requestVideoFrameCallback!(cb);
-			};
-			this.vfcHandle = v.requestVideoFrameCallback(cb);
+			const loop = frameLoopFor(v);
+			this.unsub = loop.subscribe((f) => {
+				const p = f.meta?.presentedFrames;
+				this.presented = typeof p === "number" ? p : (this.presented ?? 0) + 1;
+			}, { maxGapMs: CAMERA_STALL_MS / 2 });
 		}
 	}
 
@@ -135,6 +142,12 @@ export class CameraAliveMeter {
 		return typeof v.currentTime === "number" ? v.currentTime : null;
 	}
 
+	private quality(): number | null {
+		const v = this.video;
+		const q = v && typeof v.getVideoPlaybackQuality === "function" ? v.getVideoPlaybackQuality()?.totalVideoFrames : undefined;
+		return typeof q === "number" && q > 0 ? q : null;
+	}
+
 	restarting(on: boolean): void {
 		this.restart = on;
 	}
@@ -146,10 +159,17 @@ export class CameraAliveMeter {
 			if (gap > METER_LATE_MS) this.movedAtMs = Math.min(nowMs, this.movedAtMs + gap - METER_LATE_MS);
 		}
 		this.lastCallMs = nowMs;
+		// S4-SPEC L3: the camera moved when the loop's presentedFrames or the video's totalVideoFrames changed (both kept: the loop's
+		// frames are sparse by design on a slow thread, the quality counter moves with every decoded frame).
 		const c = this.count();
 		if (c != null && c !== this.lastCount) {
 			this.lastCount = c;
 			this.movedAtMs = nowMs;
+		}
+		const q = this.quality();
+		if (q != null && q !== this.lastQuality) {
+			if (this.lastQuality != null) this.movedAtMs = nowMs;
+			this.lastQuality = q;
 		}
 		this.movedAtMs ??= nowMs;
 		if (this.restart) {
@@ -167,8 +187,8 @@ export class CameraAliveMeter {
 	}
 
 	private stopFrames(): void {
-		if (this.vfcHandle != null && typeof this.video?.cancelVideoFrameCallback === "function") this.video.cancelVideoFrameCallback(this.vfcHandle);
-		this.vfcHandle = null;
+		this.unsub?.();
+		this.unsub = null;
 	}
 
 	stop(): void {

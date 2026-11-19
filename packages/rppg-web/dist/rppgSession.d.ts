@@ -1,4 +1,5 @@
 import { type LightLevel } from "./lightLevel.js";
+import { type FrameLoopCheck } from "./videoFrameLoop.js";
 import type { FrameSource } from "./frameSource.js";
 import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
@@ -342,6 +343,8 @@ export type RppgSelfCheck = {
     worker: boolean;
     offscreen: boolean;
     rvfc: boolean;
+    /** S4-SPEC L3: the video's one frame loop (videoFrameLoop.ts check()); null where the engine has no frame callback. */
+    loop?: FrameLoopCheck | null;
     imageBitmap: boolean;
     backendMode: RppgSessionBackendMode;
     faceTrackingMode: RppgSessionFaceTrackingMode;

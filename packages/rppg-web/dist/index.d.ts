@@ -104,4 +104,5 @@ export { ASSUMED_BOX_H, ASSUMED_BOX_W, boxCorners, type FinderAnswer, FinderLadd
 export { wireThreadLoads, THREAD_LOADS_POLL_MS } from "./threadLoads.js";
 export { AnalysisGovernor, GOV_FAST_MS, GOV_LOAD_BAR_MS, GOV_LOAD_STRETCH_RATIO, GOV_MEASURE_MS, type ThreadMeasure, GOVERNOR_RUNGS, GOVERNOR_SHED_MS, GOVERNOR_UP_AFTER_MS, GOVERNOR_UP_MS, GOVERNOR_WINDOW, GOV_JOB_PERIOD_FACTOR, GOV_UNIT_MS, GOV_VIEW_LATE_TICKS, type GovernorCheck, type JobWork, type GovernorPlan, type GovernorRung, type GovernorStep, } from "./governor.js";
 export type { RppgSelfCheck } from "./rppgSession.js";
+export { frameLoopFor, VideoFrameLoop, type LoopFrame, type FrameTaker, type FrameLoopCheck, type FrameLoopDeps, type VideoFrameMeta } from "./videoFrameLoop.js";
 //# sourceMappingURL=index.d.ts.map

@@ -44,8 +44,9 @@ export declare class CameraAliveMeter {
     private readonly hidden;
     private readonly pictureStalled;
     private presented;
-    private vfcHandle;
+    private unsub;
     private lastCount;
+    private lastQuality;
     private movedAtMs;
     private restart;
     private lastCallMs;
@@ -58,6 +59,10 @@ export declare class CameraAliveMeter {
     constructor(video: MeterVideo | null, track?: () => MeterTrack | null, hidden?: () => boolean, pictureStalled?: () => boolean);
     /** F3: a camera restart the page made points the meter at the new video and track (one meter per page load). */
     retarget(video: MeterVideo | null, track?: () => MeterTrack | null): void;
+    /**
+     * S4-SPEC L3: the meter owns no frame callback. It subscribes to the video's one frame loop with a keep-alive (a frame at least
+     * every CAMERA_STALL_MS / 2, however far the governor's next frame is) and reads the loop's presentedFrames.
+     */
     private watch;
     /**
      * F2: whether the camera vouches for the step from `fromMs` to `toMs` (two state() calls): the page visible at both ends with
@@ -69,6 +74,7 @@ export declare class CameraAliveMeter {
     private sample;
     /** The frame count the browser reports now, or null when the engine gives none. */
     private count;
+    private quality;
     restarting(on: boolean): void;
     state(nowMs: number): CameraState;
     private stopFrames;

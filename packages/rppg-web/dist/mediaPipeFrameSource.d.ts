@@ -9,7 +9,7 @@ export declare class MediaPipeFrameSource implements FrameSource {
     onError: ((error: FrameSourceError) => void) | null;
     private running;
     private timer;
-    private vfcHandle;
+    private loopTaken;
     private canvas;
     private ctx;
     private lastError;

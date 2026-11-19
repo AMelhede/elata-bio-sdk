@@ -68,7 +68,9 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private finderMs;
     private canvas;
     private ctx;
-    private vfcHandle;
+    /** S4: this source is the taker of its video's frame loop (cleared on stop), or runs the timer path (tickTimer). */
+    private loopTaken;
+    private tickTimer;
     private smoothedFaceRoi;
     private lastError;
     /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */

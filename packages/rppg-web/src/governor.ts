@@ -123,6 +123,8 @@ export class AnalysisGovernor {
 	private framesOnRung = 0;
 	private baseWidth: number | null = null;
 	private nextAtMs = -Infinity;
+	/** S4 L2: the last taken frame, for settle (its end and work). */
+	private lastFrame: { startMs: number; endMs: number; w: number } | null = null;
 	private sinceFinder = Infinity;
 	private lowSinceMs: number | null = null;
 	private taken = 0;
@@ -224,6 +226,7 @@ export class AnalysisGovernor {
 	done(startMs: number, endMs: number, part: { finderMs?: number | null; width?: number | null } = {}): void {
 		const w = Math.max(0, endMs - startMs);
 		this.nextAtMs = endMs + w;
+		this.lastFrame = { startMs, endMs, w };
 		this.record("frame", w);
 		if (!this.measured) {
 			this.firstWorks.push(w);
@@ -278,6 +281,32 @@ export class AnalysisGovernor {
 				this.lowSinceMs = endMs;
 			}
 		} else this.lowSinceMs = null;
+	}
+
+	/** S4-SPEC L2: the earliest moment the share rule takes a frame (the frame loop arms its request for it). */
+	nextAt(): number {
+		return this.nextAtMs;
+	}
+
+	/**
+	 * S4-SPEC L2: the frame loop's first task after the rendering update of the frame whose callback started at `startMs` ran at
+	 * `afterMs`. Job `render` = afterMs minus that frame's end (the update the callback's own timing never saw), and no frame is
+	 * taken before afterMs + w (w: that frame's work, 0 for a skipped frame): after every frame the thread is left with nothing armed
+	 * for as long as the frame's own work took. The free share is w / (2w + update). Rungs and shed stay on w.
+	 */
+	settle(startMs: number, afterMs: number): void {
+		const f = this.lastFrame && this.lastFrame.startMs >= startMs ? this.lastFrame : null;
+		this.lastFrame = null;
+		const endMs = f ? f.endMs : startMs;
+		const w = f ? f.w : 0;
+		const r = Math.max(0, afterMs - endMs);
+		this.record("render", r);
+		this.nextAtMs = Math.max(this.nextAtMs, afterMs + w);
+		const j = this.job("render");
+		if ((median(j.recent) ?? 0) > GOV_UNIT_MS && !this.overUnit.has("render")) {
+			this.overUnit.add("render");
+			if (this.log.length < 100) this.log.push({ atMs: Math.round(afterMs), rung: GOVERNOR_RUNGS[this.level].name, wMs: Math.round(r), why: "over_unit render" });
+		}
 	}
 
 	/** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */

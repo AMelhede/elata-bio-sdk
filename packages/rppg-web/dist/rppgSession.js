@@ -1,4 +1,5 @@
 import { LIGHT_CLIP_MAX } from "./lightLevel.js";
+import { frameLoopFor } from "./videoFrameLoop.js";
 import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource.js";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource.js";
 import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalPrior, writeLastReading, } from "./lastRate.js";
@@ -352,6 +353,7 @@ export class RppgSession {
             worker: typeof g.Worker === "function",
             offscreen: typeof g.OffscreenCanvas === "function",
             rvfc: typeof video?.requestVideoFrameCallback === "function",
+            loop: video && typeof video.requestVideoFrameCallback === "function" ? frameLoopFor(video).check() : null,
             imageBitmap: typeof g.createImageBitmap === "function",
             backendMode: this.backendMode,
             faceTrackingMode: this.faceTrackingMode,

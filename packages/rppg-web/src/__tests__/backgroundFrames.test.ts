@@ -125,7 +125,9 @@ describe('backgroundFrames', () => {
     await src.start();
     expect(feed.active).toEqual([false]);
     // A video frame callback's time is on performance.now()'s clock in a browser, as the track path's wall time is.
-    cbs.shift()!(performance.now(), { mediaTime: 1.0 });
+    // S4: the video's one frame loop has one callback; it arms again only after the rendering update, so the late call reuses it.
+    const vcb = cbs.shift()!;
+    vcb(performance.now(), { mediaTime: 1.0 });
     expect(frames.length).toBe(1);
     const dropped = feed.send(1_033_000);
     expect(frames.length).toBe(1);
@@ -142,7 +144,7 @@ describe('backgroundFrames', () => {
     expect(frames[2].timestampMs! - frames[1].timestampMs!).toBeCloseTo(33, 5);
     expect(frames[1].timestampMs!).toBeGreaterThan(frames[0].timestampMs!);
     // A late video callback while hidden is not analysed a second time.
-    cbs.shift()!(1100, { mediaTime: 1.1 });
+    vcb(1100, { mediaTime: 1.1 });
     expect(frames.length).toBe(3);
     await src.stop();
     expect(feed.closed).toBe(true);

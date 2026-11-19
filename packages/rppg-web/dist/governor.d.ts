@@ -127,6 +127,8 @@ export declare class AnalysisGovernor {
     private framesOnRung;
     private baseWidth;
     private nextAtMs;
+    /** S4 L2: the last taken frame, for settle (its end and work). */
+    private lastFrame;
     private sinceFinder;
     private lowSinceMs;
     private taken;
@@ -177,6 +179,15 @@ export declare class AnalysisGovernor {
         finderMs?: number | null;
         width?: number | null;
     }): void;
+    /** S4-SPEC L2: the earliest moment the share rule takes a frame (the frame loop arms its request for it). */
+    nextAt(): number;
+    /**
+     * S4-SPEC L2: the frame loop's first task after the rendering update of the frame whose callback started at `startMs` ran at
+     * `afterMs`. Job `render` = afterMs minus that frame's end (the update the callback's own timing never saw), and no frame is
+     * taken before afterMs + w (w: that frame's work, 0 for a skipped frame): after every frame the thread is left with nothing armed
+     * for as long as the frame's own work took. The free share is w / (2w + update). Rungs and shed stay on w.
+     */
+    settle(startMs: number, afterMs: number): void;
     /** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
     workerFailed(): void;
     /**

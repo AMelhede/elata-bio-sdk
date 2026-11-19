@@ -1,4 +1,5 @@
 import { LIGHT_CLIP_MAX, type LightLevel } from "./lightLevel";
+import { frameLoopFor, type FrameLoopCheck } from "./videoFrameLoop";
 import type {
 	FrameSource,
 	FrameSourceError,
@@ -436,6 +437,8 @@ export type RppgSelfCheck = {
 	worker: boolean;
 	offscreen: boolean;
 	rvfc: boolean;
+	/** S4-SPEC L3: the video's one frame loop (videoFrameLoop.ts check()); null where the engine has no frame callback. */
+	loop?: FrameLoopCheck | null;
 	imageBitmap: boolean;
 	backendMode: RppgSessionBackendMode;
 	faceTrackingMode: RppgSessionFaceTrackingMode;
@@ -864,6 +867,7 @@ export class RppgSession {
 			worker: typeof g.Worker === "function",
 			offscreen: typeof g.OffscreenCanvas === "function",
 			rvfc: typeof video?.requestVideoFrameCallback === "function",
+			loop: video && typeof video.requestVideoFrameCallback === "function" ? frameLoopFor(video).check() : null,
 			imageBitmap: typeof g.createImageBitmap === "function",
 			backendMode: this.backendMode,
 			faceTrackingMode: this.faceTrackingMode,

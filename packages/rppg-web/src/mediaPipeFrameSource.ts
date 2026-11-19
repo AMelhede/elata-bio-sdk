@@ -1,4 +1,5 @@
 import { frameAdvanceGate } from "./frameAdvance";
+import { frameLoopFor } from "./videoFrameLoop";
 import {
 	FrameSource,
 	Frame,
@@ -12,7 +13,7 @@ export class MediaPipeFrameSource implements FrameSource {
 	public onError: ((error: FrameSourceError) => void) | null = null;
 	private running = false;
 	private timer: any = null;
-	private vfcHandle: number | null = null;
+	private loopTaken = false;
 	private canvas: HTMLCanvasElement;
 	private ctx: CanvasRenderingContext2D;
 	private lastError: FrameSourceError | null = null;
@@ -37,14 +38,19 @@ export class MediaPipeFrameSource implements FrameSource {
 		this.running = true;
 		const fps = this.opts.fps || 30;
 		const interval = 1000 / fps;
-		const vfc = (this.video as any).requestVideoFrameCallback;
-		if (typeof vfc === "function") {
-			const cb = (now: number, metadata: any) => {
-				if (!this.running) return;
-				this.captureFrame(now, metadata);
-				this.vfcHandle = (this.video as any).requestVideoFrameCallback(cb);
-			};
-			this.vfcHandle = (this.video as any).requestVideoFrameCallback(cb);
+		const loop = frameLoopFor(this.video);
+		if (loop.supported) {
+			// S4-SPEC L3: the library's one frame loop; this source has no governor, so its taker takes every frame.
+			this.loopTaken = true;
+			loop.setTaker({
+				nextAtMs: () => -Infinity,
+				frame: (now, meta) => {
+					if (!this.running) return false;
+					this.captureFrame(now, meta);
+					return true;
+				},
+				settle: () => {},
+			});
 		} else {
 			// A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
 			const advanced = frameAdvanceGate(this.video);
@@ -64,11 +70,8 @@ export class MediaPipeFrameSource implements FrameSource {
 			clearInterval(this.timer);
 			this.timer = null;
 		}
-		const cancel = (this.video as any).cancelVideoFrameCallback;
-		if (this.vfcHandle !== null && typeof cancel === "function") {
-			cancel.call(this.video, this.vfcHandle);
-			this.vfcHandle = null;
-		}
+		if (this.loopTaken) frameLoopFor(this.video).setTaker(null);
+		this.loopTaken = false;
 	}
 
 	getLastError(): FrameSourceError | null {
