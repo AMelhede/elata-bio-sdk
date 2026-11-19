@@ -11,12 +11,14 @@
  * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
  *    (setView) before its own work, so a forced number is set on time when timers starve.
  * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
- * 5. One piece: a finder call whose median is over GOV_UNIT_MS is not run on the page thread again (the finder goes to its
- *    worker rung, else rung Z). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
+ * 5. One piece: one finder call over GOV_UNIT_MS bans the page-thread finder at once (the finder goes to its worker rung, else
+ *    rung Z; S2-SPEC F17, was a median of 5). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
  * 6. Proportional shed: the frame job measures the finder's part W_f and the rest W_px apart. After GOVERNOR_WINDOW taken
  *    frames with the median work over GOVERNOR_SHED_MS the governor takes, in one step, the first rung whose predicted work is
  *    GOVERNOR_SHED_MS or less: full; worker (W_px); width 320; width 160; and where no worker can be made: the finder every
- *    4th, every 16th frame; then Z. One rung up after GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ *    4th, every 16th frame; then Z. One frame over GOV_UNIT_MS sheds at once, with no window (F17). One rung up after
+ *    GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ * Long-term mechanism (F17): no piece the page thread cannot split runs on it a second time (built for one piece).
  * 7. Work record: per job name the count, the total, the median and the longest (`work`, in the self-check and the file).
  *
  * Derived numbers (S1d-SPEC Q1, from the 2.0 s readable bar, none from a device): GOV_UNIT_MS 500 = bar / 4.
@@ -134,7 +136,8 @@ export class AnalysisGovernor {
             if (this.finderParts.length > GOVERNOR_WINDOW)
                 this.finderParts.shift();
             this.finderCalls += 1;
-            if ((median(this.finderParts) ?? 0) > GOV_UNIT_MS)
+            // F17 rule 5: one finder call over the unit bans the page-thread finder at once (red before: a median of 5 calls, 107 s in u-t20-wslow).
+            if (f > GOV_UNIT_MS)
                 this.pageFinderBanned = true;
         }
         const width = part.width ?? null;
@@ -149,15 +152,21 @@ export class AnalysisGovernor {
         this.works.push(w);
         if (this.works.length > GOVERNOR_WINDOW)
             this.works.shift();
+        // F17: one piece over the unit never runs twice. A banned page-thread finder, or one frame over GOV_UNIT_MS, sheds now in one
+        // step to the first rung whose predicted work is GOVERNOR_SHED_MS or less; no window is waited for (red before: 5 frames).
+        if (this.pageFinderBanned && GOVERNOR_RUNGS[this.level].where === "page") {
+            this.lowSinceMs = null;
+            this.shed(endMs, w, "finder over the unit");
+            return;
+        }
+        if (w > GOV_UNIT_MS) {
+            this.lowSinceMs = null;
+            this.shed(endMs, w, "frame over the unit");
+            return;
+        }
         if (this.works.length < GOVERNOR_WINDOW)
             return;
         const m = median(this.works);
-        // Rule 5: a finder call over the unit is not run on the page thread again, whatever the frame's median.
-        if (this.pageFinderBanned && GOVERNOR_RUNGS[this.level].where === "page") {
-            this.lowSinceMs = null;
-            this.shed(endMs, m, "finder over the unit");
-            return;
-        }
         if (m > GOVERNOR_SHED_MS) {
             this.lowSinceMs = null;
             this.shed(endMs, m);

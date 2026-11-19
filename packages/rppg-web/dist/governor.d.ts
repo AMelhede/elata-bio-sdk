@@ -11,12 +11,14 @@
  * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
  *    (setView) before its own work, so a forced number is set on time when timers starve.
  * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
- * 5. One piece: a finder call whose median is over GOV_UNIT_MS is not run on the page thread again (the finder goes to its
- *    worker rung, else rung Z). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
+ * 5. One piece: one finder call over GOV_UNIT_MS bans the page-thread finder at once (the finder goes to its worker rung, else
+ *    rung Z; S2-SPEC F17, was a median of 5). Any other job over the unit is logged `over_unit` (a failed cell in the bench).
  * 6. Proportional shed: the frame job measures the finder's part W_f and the rest W_px apart. After GOVERNOR_WINDOW taken
  *    frames with the median work over GOVERNOR_SHED_MS the governor takes, in one step, the first rung whose predicted work is
  *    GOVERNOR_SHED_MS or less: full; worker (W_px); width 320; width 160; and where no worker can be made: the finder every
- *    4th, every 16th frame; then Z. One rung up after GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ *    4th, every 16th frame; then Z. One frame over GOV_UNIT_MS sheds at once, with no window (F17). One rung up after
+ *    GOVERNOR_UP_AFTER_MS under GOVERNOR_UP_MS, as before.
+ * Long-term mechanism (F17): no piece the page thread cannot split runs on it a second time (built for one piece).
  * 7. Work record: per job name the count, the total, the median and the longest (`work`, in the self-check and the file).
  *
  * Derived numbers (S1d-SPEC Q1, from the 2.0 s readable bar, none from a device): GOV_UNIT_MS 500 = bar / 4.

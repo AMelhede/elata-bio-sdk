@@ -83,9 +83,11 @@ describe("S1d F14: one governor over every recurring job", () => {
 		};
 		for (let k = 0; k < gov.GOVERNOR_WINDOW; k++) {
 			while (!g.take(t)) t += 10;
-			const p = g.plan();
-			const w = (p.finder ? wf : 0) + wpx;
-			g.done(t, t + w, { finderMs: p.finder ? wf : 0, width: 640 });
+			const p = g.plan() as { finder: boolean; where?: string };
+			// S2 F17: a finder answered in the worker costs the page thread nothing (red with F17 before: the harness put W_f on the worker rung's page work)
+			const fp = p.finder && (p.where ?? "page") === "page" ? wf : 0;
+			const w = fp + wpx;
+			g.done(t, t + w, { finderMs: fp, width: 640 });
 			t += w;
 		}
 		return { g, asked };
