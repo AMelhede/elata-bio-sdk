@@ -28,18 +28,50 @@ export type MeterTrack = { readyState?: string; muted?: boolean };
  * the page itself makes: alive until restarting(false). pictureStalled (frameHealth.ts) turns a counter that moves over a
  * picture that does not change, or reads that fail, into "stalled" too.
  */
+/** F2: a vouched step needs the frame counter to move at least one frame per this long of the step. */
+export const VOUCH_FRAME_EVERY_MS = 2_000;
+/** F2: state() samples kept for vouch (one per tick: about 16 s at 4 a second, longer when the ticks are slow). */
+const VOUCH_SAMPLES = 64;
+type MeterSample = { ms: number; frames: number | null; quality: number | null; time: number | null; events: number; hidden: boolean; ok: boolean };
+
 export class CameraAliveMeter {
 	private presented: number | null = null;
 	private vfcHandle: number | null = null;
 	private lastCount: number | null = null;
 	private movedAtMs: number | null = null;
 	private restart = false;
+	/** F2: page events (visibilitychange, freeze, pagehide) seen, and the samples state() took. */
+	private events = 0;
+	private samples: MeterSample[] = [];
+	private unlisten: (() => void) | null = null;
+	private video: MeterVideo | null;
+	private track: () => MeterTrack | null;
 	constructor(
-		private readonly video: MeterVideo | null,
-		private readonly track: () => MeterTrack | null = () => null,
+		video: MeterVideo | null,
+		track: () => MeterTrack | null = () => null,
 		private readonly hidden: () => boolean = () => typeof document !== "undefined" && document.visibilityState === "hidden",
 		private readonly pictureStalled: () => boolean = () => false,
 	) {
+		this.video = video;
+		this.track = track;
+		this.unlisten = listenPageEvents(() => {
+			this.events += 1;
+		});
+		this.watch(video);
+	}
+
+	/** F3: a camera restart the page made points the meter at the new video and track (one meter per page load). */
+	retarget(video: MeterVideo | null, track?: () => MeterTrack | null): void {
+		this.stopFrames();
+		this.video = video;
+		if (track) this.track = track;
+		this.presented = null;
+		this.lastCount = null;
+		this.samples = [];
+		this.watch(video);
+	}
+
+	private watch(video: MeterVideo | null): void {
 		const v = video;
 		if (v && typeof v.requestVideoFrameCallback === "function") {
 			const cb = (_now: number, meta: { presentedFrames?: number }) => {
@@ -48,6 +80,42 @@ export class CameraAliveMeter {
 			};
 			this.vfcHandle = v.requestVideoFrameCallback(cb);
 		}
+	}
+
+	/**
+	 * F2: whether the camera vouches for the step from `fromMs` to `toMs` (two state() calls): the page visible at both ends with
+	 * no visibilitychange, freeze or pagehide between, the track live and unmuted, the picture not stalled, and the frame counter
+	 * (presentedFrames or totalVideoFrames, either) moved at least one frame per VOUCH_FRAME_EVERY_MS of the step; with only
+	 * currentTime, it moved at least half the step. Uses only the browser's own counters, a timer and the visibility state.
+	 */
+	vouch(fromMs: number, toMs: number): boolean {
+		if (!(toMs > fromMs)) return false;
+		const at = (ms: number) => {
+			for (let i = this.samples.length - 1; i >= 0; i--) if (this.samples[i].ms <= ms) return this.samples[i];
+			return null;
+		};
+		const a = at(fromMs), b = at(toMs);
+		if (!a || !b || b.ms <= a.ms || a.hidden || b.hidden || !b.ok || a.events !== b.events) return false;
+		const need = Math.max(1, Math.floor((b.ms - a.ms) / VOUCH_FRAME_EVERY_MS));
+		const moved = (x: number | null, y: number | null) => x != null && y != null && y - x >= need;
+		if (moved(a.frames, b.frames) || moved(a.quality, b.quality)) return true;
+		if (a.frames != null || a.quality != null) return false;
+		return a.time != null && b.time != null && (b.time - a.time) * 1000 >= (b.ms - a.ms) / 2;
+	}
+
+	private sample(nowMs: number, ok: boolean): void {
+		const v = this.video;
+		const q = v && typeof v.getVideoPlaybackQuality === "function" ? v.getVideoPlaybackQuality()?.totalVideoFrames : undefined;
+		this.samples.push({
+			ms: nowMs,
+			frames: this.presented,
+			quality: typeof q === "number" && q > 0 ? q : null,
+			time: v && typeof v.currentTime === "number" ? v.currentTime : null,
+			events: this.events,
+			hidden: this.hidden(),
+			ok,
+		});
+		if (this.samples.length > VOUCH_SAMPLES) this.samples.shift();
 	}
 
 	/** The frame count the browser reports now, or null when the engine gives none. */
@@ -73,18 +141,42 @@ export class CameraAliveMeter {
 		this.movedAtMs ??= nowMs;
 		if (this.restart) {
 			this.movedAtMs = nowMs;
+			this.sample(nowMs, false);
 			return "alive";
 		}
 		const t = this.track();
-		if (this.hidden() || (t != null && (t.readyState === "ended" || t.muted === true))) return "off";
-		if (this.pictureStalled()) return "stalled";
+		const off = t != null && (t.readyState === "ended" || t.muted === true);
+		const pic = !off && this.pictureStalled();
+		this.sample(nowMs, !off && !pic);
+		if (this.hidden() || off) return "off";
+		if (pic) return "stalled";
 		return nowMs - this.movedAtMs > CAMERA_STALL_MS ? "stalled" : "alive";
 	}
 
-	stop(): void {
+	private stopFrames(): void {
 		if (this.vfcHandle != null && typeof this.video?.cancelVideoFrameCallback === "function") this.video.cancelVideoFrameCallback(this.vfcHandle);
 		this.vfcHandle = null;
 	}
+
+	stop(): void {
+		this.stopFrames();
+		this.unlisten?.();
+		this.unlisten = null;
+	}
+}
+
+/** F2: visibilitychange, freeze and pagehide (the browser's word that the page did not run all through a step). */
+function listenPageEvents(on: () => void): (() => void) | null {
+	if (typeof document === "undefined" || typeof document.addEventListener !== "function") return null;
+	document.addEventListener("visibilitychange", on);
+	document.addEventListener("freeze", on);
+	const w = typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null;
+	w?.addEventListener("pagehide", on);
+	return () => {
+		document.removeEventListener("visibilitychange", on);
+		document.removeEventListener("freeze", on);
+		w?.removeEventListener("pagehide", on);
+	};
 }
 
 export type DisplayTickOptions = {
@@ -93,6 +185,8 @@ export type DisplayTickOptions = {
 	camera: (nowMs: number) => CameraState;
 	/** The face now: "unknown" until a finder answers. */
 	face: () => FaceState;
+	/** F2: whether the camera vouches for the step between two ticks (CameraAliveMeter.vouch); left out, no step is vouched. */
+	vouch?: (fromMs: number, toMs: number) => boolean;
 	/** Called before each view, for the page to push the session's reading on the same clock (optional). */
 	beforeView?: (nowMs: number) => void;
 	onView: (view: PulseDisplayView, nowMs: number) => void;
@@ -115,11 +209,17 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	let stopped = false;
 	let early: unknown = null;
 	let regular: unknown = null;
+	let prevT: number | null = null;
 	const tickNow = () => {
 		if (stopped) return;
 		const t = now();
+		// F2: the camera's word for the step since the last tick, noted before the pushes and the view at this moment.
+		const cam = o.camera(t);
+		const vouched = prevT != null && (o.vouch?.(prevT, t) ?? false);
+		prevT = t;
+		if (typeof o.display.noteCamera === "function") o.display.noteCamera(t, cam, vouched);
 		o.beforeView?.(t);
-		o.onView(o.display.view(t, o.face(), o.camera(t)), t);
+		o.onView(o.display.view(t, o.face(), cam), t);
 		if (early != null) clear(early);
 		early = null;
 		const due = o.display.dueInMs();

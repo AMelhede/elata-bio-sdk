@@ -102,6 +102,13 @@ export type FaceState = boolean | "unknown";
  * whole, however long our own analysis took; only a step over this is a hole (the return rule, READING_RETURN_RESTART_MS).
  */
 export declare const READING_CLOCK_HOLE_MS = 10000;
+/**
+ * F2 (S1c-SPEC M2, owner item 3): the first this long of a camera stall counts on the deadline clock, since the person sat in
+ * front of the camera all that time (u-stall3of10, 3 s of every 10 stalled: 74.3 s on the wall between numbers under the old
+ * rule). No number is set while the camera is stalled; one that fell due is set at the first view with the camera alive. A
+ * longer stall stops the clock from here on, as before.
+ */
+export declare const READING_STALL_COUNTS_MS = 10000;
 /** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
 export declare const READING_LIVE_MS = 2000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
@@ -268,6 +275,10 @@ export declare class PulseDisplay {
     private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
+    /** F2: the camera's word for the step that ends at atMs (noteCamera), the last camera a view stated, and the stall so far. */
+    private camNote;
+    private lastCamera;
+    private stalledMs;
     /**
      * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
      * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -356,6 +367,14 @@ export declare class PulseDisplay {
      * becomes the last reading with its age and the first-number clock restarts, as at a session start.
      */
     private tick;
+    /**
+     * F2: the camera's word for the step that ends at `atMs`, before the pushes and the view at that moment (startDisplayTick
+     * calls it with CameraAliveMeter.state and vouch). `vouched`: the browser says the camera delivered all through the step (page
+     * visible at both ends with no visibilitychange, freeze or pagehide between, track live and unmuted, the frame counter moved
+     * at least one frame per 2 s): such a step counts whole, whatever its length, and is neither a hole nor a return. A push at
+     * the same moment then acts on this camera, not on the last view's.
+     */
+    noteCamera(atMs: number, camera: CameraState, vouched?: boolean): void;
     /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
     markReturn(): void;
     private onReturn;

@@ -32,9 +32,9 @@ export type MeterTrack = {
  * the page itself makes: alive until restarting(false). pictureStalled (frameHealth.ts) turns a counter that moves over a
  * picture that does not change, or reads that fail, into "stalled" too.
  */
+/** F2: a vouched step needs the frame counter to move at least one frame per this long of the step. */
+export declare const VOUCH_FRAME_EVERY_MS = 2000;
 export declare class CameraAliveMeter {
-    private readonly video;
-    private readonly track;
     private readonly hidden;
     private readonly pictureStalled;
     private presented;
@@ -42,11 +42,29 @@ export declare class CameraAliveMeter {
     private lastCount;
     private movedAtMs;
     private restart;
+    /** F2: page events (visibilitychange, freeze, pagehide) seen, and the samples state() took. */
+    private events;
+    private samples;
+    private unlisten;
+    private video;
+    private track;
     constructor(video: MeterVideo | null, track?: () => MeterTrack | null, hidden?: () => boolean, pictureStalled?: () => boolean);
+    /** F3: a camera restart the page made points the meter at the new video and track (one meter per page load). */
+    retarget(video: MeterVideo | null, track?: () => MeterTrack | null): void;
+    private watch;
+    /**
+     * F2: whether the camera vouches for the step from `fromMs` to `toMs` (two state() calls): the page visible at both ends with
+     * no visibilitychange, freeze or pagehide between, the track live and unmuted, the picture not stalled, and the frame counter
+     * (presentedFrames or totalVideoFrames, either) moved at least one frame per VOUCH_FRAME_EVERY_MS of the step; with only
+     * currentTime, it moved at least half the step. Uses only the browser's own counters, a timer and the visibility state.
+     */
+    vouch(fromMs: number, toMs: number): boolean;
+    private sample;
     /** The frame count the browser reports now, or null when the engine gives none. */
     private count;
     restarting(on: boolean): void;
     state(nowMs: number): CameraState;
+    private stopFrames;
     stop(): void;
 }
 export type DisplayTickOptions = {
@@ -55,6 +73,8 @@ export type DisplayTickOptions = {
     camera: (nowMs: number) => CameraState;
     /** The face now: "unknown" until a finder answers. */
     face: () => FaceState;
+    /** F2: whether the camera vouches for the step between two ticks (CameraAliveMeter.vouch); left out, no step is vouched. */
+    vouch?: (fromMs: number, toMs: number) => boolean;
     /** Called before each view, for the page to push the session's reading on the same clock (optional). */
     beforeView?: (nowMs: number) => void;
     onView: (view: PulseDisplayView, nowMs: number) => void;

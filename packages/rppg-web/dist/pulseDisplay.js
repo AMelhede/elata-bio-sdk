@@ -78,6 +78,13 @@ export function levelOf(tier, cuts = UNCALIBRATED_LEVEL_CUTS) {
  * whole, however long our own analysis took; only a step over this is a hole (the return rule, READING_RETURN_RESTART_MS).
  */
 export const READING_CLOCK_HOLE_MS = 10000;
+/**
+ * F2 (S1c-SPEC M2, owner item 3): the first this long of a camera stall counts on the deadline clock, since the person sat in
+ * front of the camera all that time (u-stall3of10, 3 s of every 10 stalled: 74.3 s on the wall between numbers under the old
+ * rule). No number is set while the camera is stalled; one that fell due is set at the first view with the camera alive. A
+ * longer stall stops the clock from here on, as before.
+ */
+export const READING_STALL_COUNTS_MS = 10000;
 /** A number this fresh is LIVE: a new one every read, about every second (Apple's in-app rate), with a read's jitter. */
 export const READING_LIVE_MS = 2000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
@@ -246,6 +253,10 @@ export class PulseDisplay {
         this.frameAtMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
+        /** F2: the camera's word for the step that ends at atMs (noteCamera), the last camera a view stated, and the stall so far. */
+        this.camNote = null;
+        this.lastCamera = "alive";
+        this.stalledMs = 0;
         this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
         listenVisible();
         this.returnsSeen = visibleReturns;
@@ -305,6 +316,9 @@ export class PulseDisplay {
             }
         }
         if (bpm == null || !Number.isFinite(bpm))
+            return;
+        // F2: no number is set while the camera is stalled or off (the camera noted for this moment); the best is kept above.
+        if (this.machine && (this.camNote?.atMs === atMs ? this.camNote.camera : this.lastCamera) !== "alive")
             return;
         // READING_LOW_WAITS: a low number is the best estimate only (kept above), shown by the forced rules (or by rule S once steady).
         if (this.machine && READING_LOW_WAITS && tier != null && Number.isFinite(tier) && levelOf(tier, this.levelCuts) === "low" && !this.steadyNow())
@@ -412,10 +426,11 @@ export class PulseDisplay {
      * view is PAUSED with the last number. The old third argument "noFrames" (with face false) still reads as before.
      */
     view(nowMs, face = true, camera) {
-        const cam = camera === "stalled" || camera === "off" ? camera : "alive";
+        const said = camera === undefined && this.camNote?.atMs === nowMs ? this.camNote.camera : camera;
+        const cam = said === "stalled" || said === "off" ? said : "alive";
         const reason = camera === "noFrames" || cam !== "alive" ? "noFrames" : undefined;
         const inView = face !== false && cam === "alive";
-        this.tick(nowMs, inView, cam);
+        this.tick(nowMs, face !== false, cam);
         const v = this.machine
             ? this.machineView(nowMs, inView, reason, cam !== "alive")
             : !inView
@@ -441,15 +456,36 @@ export class PulseDisplay {
      * view with a face after one without, or after a hole, is a return: a number on screen over READING_FORCE_GAP_MS old
      * becomes the last reading with its age and the first-number clock restarts, as at a session start.
      */
-    tick(atMs, face, camera = "alive") {
+    tick(atMs, face, camera) {
+        const note = this.camNote?.atMs === atMs ? this.camNote : null;
+        // A push does not know the camera: the camera noted for this moment, else the last one a view stated.
+        const cam = camera ?? note?.camera ?? (face == null ? this.lastCamera : "alive");
+        if (face != null)
+            this.lastCamera = cam;
         const step = this.tickMs == null ? null : atMs - this.tickMs;
-        const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
+        // F2: a step the camera vouched for counts whole and is neither a hole nor a return, whatever its length.
+        const vouched = note?.vouched === true && step != null && step > 0;
+        const steady = vouched || (step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS);
         // G1: the whole step counts with the camera alive and a face not known gone, however long the analysis took; a step over
         // READING_CLOCK_HOLE_MS is a hole.
-        const inClock = step != null && step >= 0 && step <= READING_CLOCK_HOLE_MS;
-        const counts = camera === "alive" && face !== false && this.tickFace && inClock && step != null;
+        const inClock = vouched || (step != null && step >= 0 && step <= READING_CLOCK_HOLE_MS);
+        // F2: the first READING_STALL_COUNTS_MS of a stall count; past it (or with the camera off) the step does not, and the
+        // view reads as no face for the return rules, as before.
+        let camOk = cam === "alive";
+        let counted = step ?? 0;
+        if (cam === "alive")
+            this.stalledMs = 0;
+        else if (cam === "stalled") {
+            const left = Math.max(0, READING_STALL_COUNTS_MS - this.stalledMs);
+            if (step != null && step > 0)
+                this.stalledMs += step;
+            counted = Math.min(counted, left);
+            camOk = left > 0;
+        }
+        face = face == null ? null : camOk ? face : false;
+        const counts = camOk && face !== false && this.tickFace && inClock && step != null;
         if (counts && step != null)
-            this.faceMs += step;
+            this.faceMs += counted;
         // The margin learns from the steps the clock spans (a gap with no camera or no face is not a call's length).
         if (counts && step != null && step > 0) {
             this.steps.push({ atMs, step });
@@ -476,8 +512,18 @@ export class PulseDisplay {
         this.tickMs = atMs;
         if (face != null)
             this.tickFace = face;
-        if (face === true)
+        if (face === true && cam === "alive")
             this.frameAtMs = atMs;
+    }
+    /**
+     * F2: the camera's word for the step that ends at `atMs`, before the pushes and the view at that moment (startDisplayTick
+     * calls it with CameraAliveMeter.state and vouch). `vouched`: the browser says the camera delivered all through the step (page
+     * visible at both ends with no visibilitychange, freeze or pagehide between, track live and unmuted, the frame counter moved
+     * at least one frame per 2 s): such a step counts whole, whatever its length, and is neither a hole nor a return. A push at
+     * the same moment then acts on this camera, not on the last view's.
+     */
+    noteCamera(atMs, camera, vouched = false) {
+        this.camNote = { atMs, camera, vouched };
     }
     /** A page return from hidden (READING_RETURN_ON_VISIBLE) for an app or a replay that knows it; the browser's own is counted already. */
     markReturn() {
@@ -638,6 +684,9 @@ export class PulseDisplay {
         this.steadyFromMs = null;
         this.faceAtStartMs = 0;
         this.faceAtNewMs = 0;
+        this.camNote = null;
+        this.lastCamera = "alive";
+        this.stalledMs = 0;
         this.shownTier = null;
         this.forced = false;
         this.best = null;
