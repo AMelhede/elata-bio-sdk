@@ -78,6 +78,10 @@ export class RppgSession {
         this.keptSession = Date.now();
         this.webglProbe = undefined;
     }
+    /** S1d F12: the deferred engine's state ("loading", "ready", "failed"), or null when it was awaited before the session. */
+    engineState() {
+        return this.internals.engine ?? null;
+    }
     /** S1d F12: the deferred engine settled: "ready" hands the processor its pipeline; "failed" is today's no-WASM path. */
     useEngine(r) {
         if (this.internals.engine !== "loading")
@@ -900,6 +904,11 @@ export async function createRppgSession(options) {
     });
     if (engineLoad) {
         const s = session;
+        // S1d F13: the engine's load counts as a load running for a slow thread's one-at-a-time rule.
+        if (faceMeshResult.faceMesh instanceof FinderLadder) {
+            const lad = faceMeshResult.faceMesh;
+            lad.otherLoading ?? (lad.otherLoading = () => s.engineState() === "loading");
+        }
         void engineLoad.then((r) => s.useEngine(r), (cause) => s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } }));
     }
     attachSourceErrorForwarder(source, session);

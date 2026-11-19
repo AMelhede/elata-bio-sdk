@@ -100,6 +100,8 @@ export type LadderSelfCheck = {
     /** F11: ms from the first frame to the first unverified "no face" in progress (null: none), and to the start of a verified one. */
     unverifiedMs?: number | null;
     goneFromMs?: number | null;
+    /** F13: loads one at a time (a slow thread). */
+    slowThread?: boolean;
 };
 type RungStatus = "idle" | "loading" | "ready" | "dropped";
 /** A box (normalised, x0 < x1, y0 < y1) as the four corners the library places regions on. */
@@ -126,6 +128,16 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private unverifiedFrom;
     private goneFrom;
     private soNone;
+    /**
+     * S1d F13: on a slow thread (one measured fact per page load, set by the session: F15) loads run one at a time: a lazy rung
+     * asked because the rung above is not ready, or for a second opinion, does not start while another load runs (a rung's,
+     * or one outside the ladder: `otherLoading`, the engine's) unless a number is on screen (`numberOnScreen`). Off: as before.
+     * Long-term mechanism: one load at a time where two would starve the number (built for the ladder's lazy rungs; the order
+     * engine, then the first rung, needs the first rung's deferred load, F15, not built).
+     */
+    slowThread: boolean;
+    otherLoading: (() => boolean) | null;
+    numberOnScreen: (() => boolean) | null;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
@@ -133,6 +145,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     });
     private load;
     private drop;
+    /** F13: whether a lazy rung may start its load now (always, unless the thread is slow and another load runs with no number on screen). */
+    private mayLoad;
     /** Lazy rungs start once every rung above them is dropped or overdue. */
     private wakeLazy;
     private keepMs;

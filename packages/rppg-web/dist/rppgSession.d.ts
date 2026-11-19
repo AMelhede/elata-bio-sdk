@@ -408,6 +408,8 @@ export declare class RppgSession {
     constructor(source: FrameSource, processor: RppgProcessor, runner: DemoRunner, 
     /** "unavailable" while a deferred engine loads (S1d F12, `governor`); "wasm" once it is ready. */
     backendMode: RppgSessionBackendMode, faceTrackingMode: RppgSessionFaceTrackingMode, internals?: SessionInternals);
+    /** S1d F12: the deferred engine's state ("loading", "ready", "failed"), or null when it was awaited before the session. */
+    engineState(): "loading" | "ready" | "failed" | null;
     /** S1d F12: the deferred engine settled: "ready" hands the processor its pipeline; "failed" is today's no-WASM path. */
     useEngine(r: {
         backend: Backend;

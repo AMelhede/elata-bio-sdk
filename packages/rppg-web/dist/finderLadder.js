@@ -110,6 +110,16 @@ export class FinderLadder {
         this.unverifiedFrom = null;
         this.goneFrom = null;
         this.soNone = null;
+        /**
+         * S1d F13: on a slow thread (one measured fact per page load, set by the session: F15) loads run one at a time: a lazy rung
+         * asked because the rung above is not ready, or for a second opinion, does not start while another load runs (a rung's,
+         * or one outside the ladder: `otherLoading`, the engine's) unless a number is on screen (`numberOnScreen`). Off: as before.
+         * Long-term mechanism: one load at a time where two would starve the number (built for the ladder's lazy rungs; the order
+         * engine, then the first rung, needs the first rung's deferred load, F15, not built).
+         */
+        this.slowThread = false;
+        this.otherLoading = null;
+        this.numberOnScreen = null;
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.copier = opts.copyFrame ?? copyFrame;
@@ -157,12 +167,19 @@ export class FinderLadder {
         }
         r.finder = null;
     }
+    /** F13: whether a lazy rung may start its load now (always, unless the thread is slow and another load runs with no number on screen). */
+    mayLoad() {
+        if (!this.slowThread)
+            return true;
+        const busy = this.rungs.some((x) => x.status === "loading") || (this.otherLoading?.() ?? false);
+        return !busy || (this.numberOnScreen?.() ?? false);
+    }
     /** Lazy rungs start once every rung above them is dropped or overdue. */
     wakeLazy(t) {
         const overdue = this.firstFrameMs != null && t - this.firstFrameMs >= LADDER_READY_MS;
         let above = true;
         for (const r of this.rungs) {
-            if (r.def.lazy && r.status === "idle" && above)
+            if (r.def.lazy && r.status === "idle" && above && this.mayLoad())
                 this.load(r);
             if (r.status === "ready" || (r.status === "loading" && !overdue) || (r.status === "idle" && !r.def.lazy))
                 above = false;
@@ -310,7 +327,7 @@ export class FinderLadder {
             if (t - r.noFaceFromMs < LADDER_SECOND_OPINION)
                 return "unverified";
             this.secondOpinion = "pending";
-            if (next.status === "idle")
+            if (next.status === "idle" && this.mayLoad())
                 this.load(next);
             if (next.status === "dropped")
                 return this.verifiedGone();
@@ -450,6 +467,7 @@ export class FinderLadder {
             })),
             unverifiedMs: this.unverifiedFrom == null || f0 == null ? null : Math.round(this.unverifiedFrom - f0),
             goneFromMs: this.goneFrom == null || f0 == null ? null : Math.round(this.goneFrom - f0),
+            slowThread: this.slowThread,
         };
     }
     close() {

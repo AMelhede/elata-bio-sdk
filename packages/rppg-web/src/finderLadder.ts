@@ -92,6 +92,8 @@ export type LadderSelfCheck = {
 	/** F11: ms from the first frame to the first unverified "no face" in progress (null: none), and to the start of a verified one. */
 	unverifiedMs?: number | null;
 	goneFromMs?: number | null;
+	/** F13: loads one at a time (a slow thread). */
+	slowThread?: boolean;
 };
 type RungStatus = "idle" | "loading" | "ready" | "dropped";
 type Rung = {
@@ -165,6 +167,16 @@ export class FinderLadder implements FaceLandmarkerLike {
 	private unverifiedFrom: number | null = null;
 	private goneFrom: number | null = null;
 	private soNone: { n: number; fromMs: number; lastMs: number; seenAt: number | null } | null = null;
+	/**
+	 * S1d F13: on a slow thread (one measured fact per page load, set by the session: F15) loads run one at a time: a lazy rung
+	 * asked because the rung above is not ready, or for a second opinion, does not start while another load runs (a rung's,
+	 * or one outside the ladder: `otherLoading`, the engine's) unless a number is on screen (`numberOnScreen`). Off: as before.
+	 * Long-term mechanism: one load at a time where two would starve the number (built for the ladder's lazy rungs; the order
+	 * engine, then the first rung, needs the first rung's deferred load, F15, not built).
+	 */
+	slowThread = false;
+	otherLoading: (() => boolean) | null = null;
+	numberOnScreen: (() => boolean) | null = null;
 
 	constructor(rungs: LadderRung[], opts: { now?: () => number; assumeFace?: boolean; copyFrame?: FrameCopier } = {}) {
 		this.now = opts.now ?? (() => performance.now());
@@ -209,12 +221,19 @@ export class FinderLadder implements FaceLandmarkerLike {
 		r.finder = null;
 	}
 
+	/** F13: whether a lazy rung may start its load now (always, unless the thread is slow and another load runs with no number on screen). */
+	private mayLoad(): boolean {
+		if (!this.slowThread) return true;
+		const busy = this.rungs.some((x) => x.status === "loading") || (this.otherLoading?.() ?? false);
+		return !busy || (this.numberOnScreen?.() ?? false);
+	}
+
 	/** Lazy rungs start once every rung above them is dropped or overdue. */
 	private wakeLazy(t: number): void {
 		const overdue = this.firstFrameMs != null && t - this.firstFrameMs >= LADDER_READY_MS;
 		let above = true;
 		for (const r of this.rungs) {
-			if (r.def.lazy && r.status === "idle" && above) this.load(r);
+			if (r.def.lazy && r.status === "idle" && above && this.mayLoad()) this.load(r);
 			if (r.status === "ready" || (r.status === "loading" && !overdue) || (r.status === "idle" && !r.def.lazy)) above = false;
 		}
 	}
@@ -354,7 +373,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 			this.unverifiedFrom ??= r.noFaceFromMs;
 			if (t - r.noFaceFromMs < LADDER_SECOND_OPINION) return "unverified";
 			this.secondOpinion = "pending";
-			if (next.status === "idle") this.load(next);
+			if (next.status === "idle" && this.mayLoad()) this.load(next);
 			if ((next.status as RungStatus) === "dropped") return this.verifiedGone();
 			if (next.status !== "ready") return "unverified";
 			const res = this.ask(next, image, ts, t);
@@ -488,6 +507,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 			})),
 			unverifiedMs: this.unverifiedFrom == null || f0 == null ? null : Math.round(this.unverifiedFrom - f0),
 			goneFromMs: this.goneFrom == null || f0 == null ? null : Math.round(this.goneFrom - f0),
+			slowThread: this.slowThread,
 		};
 	}
 
