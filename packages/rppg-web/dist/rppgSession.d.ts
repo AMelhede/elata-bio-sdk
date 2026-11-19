@@ -493,6 +493,8 @@ export declare class RppgSession {
      * ladder rung and its "none" is not checked on a kept copy (F15 rules 3 and 6, not built; expiry 2026-12-10).
      */
     private ladderUnknown;
+    /** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
+    oneOff(name: string, startMs: number, endMs: number): void;
     private governorOf;
     /**
      * S1d F14: run a recurring page job through the session's governor (the share over every job, the view first, its period at

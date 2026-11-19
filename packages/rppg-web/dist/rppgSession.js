@@ -6,6 +6,7 @@ import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { FinderLadder } from "./finderLadder.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
 import { AnalysisGovernor } from "./governor.js";
+import { wireThreadLoads } from "./threadLoads.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
 import { SLOW_SWITCH_RULES, SlowSwitch } from "./slowSwitch.js";
 import { kindDefaults, MESH_RULE_DEFAULTS } from "./kindDefaults.js";
@@ -370,6 +371,10 @@ export class RppgSession {
             return false;
         const src = this.source;
         return !(src.asyncFinder && src.governor && src.governor.where() === "worker");
+    }
+    /** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
+    oneOff(name, startMs, endMs) {
+        this.governorOf()?.oneOff(name, startMs, endMs);
     }
     governorOf() {
         return this.source.governor ?? null;
@@ -760,6 +765,9 @@ export async function createRppgSession(options) {
     const startWorker = () => {
         if (closeWorker || !(source instanceof MediaPipeFaceFrameSource))
             return;
+        // S2 F15b: a ladder running its finders off the page thread already holds the worker finder.
+        if (faceMeshResult.faceMesh instanceof FinderLadder && faceMeshResult.faceMesh.offThreadMode)
+            return;
         closeWorker = () => {
             workerClosed = true;
             source.asyncFinder?.close();
@@ -782,11 +790,10 @@ export async function createRppgSession(options) {
     const slowSwitch = options.slowSwitch === true || typeof options.slowSwitch === "object"
         ? new SlowSwitch({ remembered: slowRemembered })
         : null;
-    if (options.faceFinderWorker === true || slowRemembered)
+    const governed = source instanceof MediaPipeFaceFrameSource && source.governor != null;
+    // S2 F18: with the governor the worker waits for the thread's measure (threadLoads.ts); without it, as before.
+    if (!governed && (options.faceFinderWorker === true || slowRemembered))
         startWorker();
-    // S1d F14 rule 5 and 6: the governor's worker rung starts the same worker the slow switch does.
-    if (source instanceof MediaPipeFaceFrameSource && source.governor)
-        source.governor.onWorker = startWorker;
     if (slowSwitch && !slowRemembered)
         slowSwitch.onSwitch = (record) => {
             startWorker();
@@ -799,9 +806,17 @@ export async function createRppgSession(options) {
     // mechanism: nothing a number needs waits on a load (built for the engine). Without `governor` nothing changes. backend
     // "wasm" (strict: a failed load throws) is still awaited.
     const deferEngine = options.governor === true && backendPreference !== "wasm";
-    const e0 = performance.now();
+    let e0 = performance.now();
+    // S2 F18: the deferred engine's load starts when threadLoads.ts says (after W_z5; on a slow thread after a number or a finder).
+    let kickEngine = null;
+    let engineKicked = false;
     const engineLoad = deferEngine
-        ? resolveBackend(backendPreference, { wasmJsUrl: options.wasmJsUrl, wasmBinaryUrl: options.wasmBinaryUrl, wasmImporter: options.wasmImporter })
+        ? new Promise((r) => {
+            kickEngine = r;
+        }).then(() => {
+            e0 = performance.now();
+            return resolveBackend(backendPreference, { wasmJsUrl: options.wasmJsUrl, wasmBinaryUrl: options.wasmBinaryUrl, wasmImporter: options.wasmImporter });
+        })
         : null;
     const backendResult = engineLoad
         ? { backend: createUnavailableBackend(), mode: "unavailable" }
@@ -822,6 +837,7 @@ export async function createRppgSession(options) {
     });
     applyTrackerConfiguration(processor, enableTracker);
     let session = null;
+    let disposeLoads = null;
     const waveformBuilder = options.experimental
         ? new WaveformFeatureWindowBuilder()
         : null;
@@ -902,7 +918,10 @@ export async function createRppgSession(options) {
         ...(engineLoad ? { engine: "loading" } : {}),
         faceTrackingDegraded: faceMeshResult.error != null,
         waveformController,
-        onDispose: () => closeWorker?.(),
+        onDispose: () => {
+            closeWorker?.();
+            disposeLoads?.();
+        },
         slowSwitch,
         ladder: faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null,
         beforeStart: async () => {
@@ -919,7 +938,7 @@ export async function createRppgSession(options) {
         // S1d F13: the engine's load counts as a load running for a slow thread's one-at-a-time rule.
         if (faceMeshResult.faceMesh instanceof FinderLadder) {
             const lad = faceMeshResult.faceMesh;
-            lad.otherLoading ?? (lad.otherLoading = () => s.engineState() === "loading");
+            lad.otherLoading ?? (lad.otherLoading = () => engineKicked && s.engineState() === "loading");
         }
         void engineLoad.then((r) => {
             govSpan("load:engine", e0, performance.now());
@@ -928,6 +947,24 @@ export async function createRppgSession(options) {
             govSpan("load:engine (failed)", e0, performance.now());
             s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } });
         });
+    }
+    {
+        const s = session;
+        const lad = faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null;
+        const stopLoads = wireThreadLoads({
+            governor: source instanceof MediaPipeFaceFrameSource ? source.governor : null,
+            ladder: lad,
+            startEngine: engineLoad
+                ? () => {
+                    engineKicked = true;
+                    kickEngine?.();
+                }
+                : null,
+            startWorker,
+            workerAtStart: governed && (options.faceFinderWorker === true || slowRemembered),
+            numberOnScreen: () => lad?.numberOnScreen?.() ?? (s.getPulseCheck()?.verdict === "measured" && s.getPulseCheck()?.bpm != null),
+        });
+        disposeLoads = stopLoads;
     }
     attachSourceErrorForwarder(source, session);
     for (const error of pendingErrors) {

@@ -78,6 +78,11 @@ export type LadderRung = {
     load: () => Promise<LadderFinder | null> | LadderFinder | null;
     /** Loaded only once every rung above it is dropped or not ready LADDER_READY_MS after the first frame. */
     lazy?: boolean;
+    /**
+     * S2 F15b: the same finder loaded and run off the page thread (a worker: an asynchronous finder with latestAnswer), used on a
+     * slow thread. A rung without one is not loaded on a slow thread (dropped "page-thread load on a slow thread").
+     */
+    offThread?: () => Promise<LadderFinder | null> | LadderFinder | null;
 };
 export type LadderChange = {
     atMs: number;
@@ -102,6 +107,8 @@ export type LadderSelfCheck = {
     goneFromMs?: number | null;
     /** F13: loads one at a time (a slow thread). */
     slowThread?: boolean;
+    /** S2 F18: loads held until the thread is measured (holdLoads), and whether they are still held. */
+    held?: boolean;
 };
 type RungStatus = "idle" | "loading" | "ready" | "dropped";
 /** A box (normalised, x0 < x1, y0 < y1) as the four corners the library places regions on. */
@@ -140,11 +147,33 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     numberOnScreen: (() => boolean) | null;
     /** S2 F20: each rung's load is reported as the one-off span `load:<rung>` (start to ready or drop), on the ladder's clock. */
     onSpan: ((name: string, startMs: number, endMs: number) => void) | null;
+    /**
+     * S2 F18: with holdLoads no rung loads until startLoads(slow) (the session calls it once the governor has measured the page
+     * thread on its first frames, W_z5); until then rung Z answers. Long-term mechanism: every one-off load runs where the
+     * operating system can interrupt it (not built: the page-thread finder stays on a thread measured fast, named debt expiring
+     * 2026-12-10 with the slowSwitch fold-in). Off: loads start in the constructor, as before.
+     */
+    private held;
+    /** S2 F15b: set by startLoads(true): the rungs run off the page thread, so no other worker finder is started beside them. */
+    offThreadMode: boolean;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
         copyFrame?: FrameCopier;
+        holdLoads?: boolean;
     });
+    /**
+     * S2 F18/F15b: the page thread is measured (once per page load: a later call does nothing). Slow: every rung loads with its
+     * off-thread loader, and a rung that has none is never loaded on this thread (dropped); with no rung left, rung Z answers for
+     * the session (faceKnown false, never "No face"). Fast: as before.
+     */
+    startLoads(slow: boolean): void;
+    /** Whether loads wait for startLoads. */
+    loadsHeld(): boolean;
+    /** Whether any rung is ready (the session starts a deferred engine on a slow thread once a finder is ready). */
+    anyReady(): boolean;
+    /** Whether a rung can still be ready (not every rung dropped). */
+    anyAlive(): boolean;
     private load;
     private drop;
     /** F13: whether a lazy rung may start its load now (always, unless the thread is slow and another load runs with no number on screen). */
@@ -163,6 +192,12 @@ export declare class FinderLadder implements FaceLandmarkerLike {
      * rung answers the frame; "stands": the answer is believed; a result: the second opinion found a face (r is dropped).
      */
     private noFaceOn;
+    /**
+     * S2 F15b rule 6: an open copy check on an asynchronous rung: "unverified" while its answer is awaited (no frame is sent to it
+     * meanwhile), "dropped" when the copy shows no face or no answer came for LADDER_SILENT_MS, "stands" when the copy shows the
+     * face (the person left: the none is believed), null with no check open.
+     */
+    private copyCheck;
     /** F11: the second finder agreed (or could not load): "gone" is verified from the first unverified none; both rungs proven for none. */
     private verifiedGone;
     detectForVideo(image: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): FaceLandmarkerResult;
@@ -195,5 +230,25 @@ export declare function finderCanvas(): {
 } | null;
 /** Rung A, the library's own finder: a face model preloadRppg started, else MediaPipe FaceLandmarker from its CDN (F6: on a canvas whose lost context the ladder hears). */
 export declare function mediaPipeRung(options?: LoadFaceLandmarkerOptions): LadderRung;
+/** S2 F15b: what asyncLadderFinder needs of a worker finder (faceFinderWorker.ts AsyncFaceFinder). */
+export type AsyncFinderLike = {
+    readonly busy: boolean;
+    request(image: ImageBitmap | HTMLCanvasElement, atMs: number): void;
+    take(): {
+        atMs: number;
+        landmarks: FaceLandmarkerPoint[] | null;
+    }[];
+    close(): void;
+    readonly error: string | null;
+};
+/**
+ * S2 F15b: a worker finder as a ladder rung that answers asynchronously (latestAnswer). Each ask hands the newest picture over
+ * (one in flight, the newest waiting one wins); an answer carries the ladder-clock time its picture was sent and how long it
+ * took. The page thread pays one bitmap a send. A worker error is thrown at the next ask (the ladder drops a rung that throws).
+ */
+export declare function asyncLadderFinder(f: AsyncFinderLike, opts?: {
+    now?: () => number;
+    bitmap?: (image: HTMLVideoElement | HTMLCanvasElement) => Promise<ImageBitmap | HTMLCanvasElement>;
+}): LadderFinder;
 export {};
 //# sourceMappingURL=finderLadder.d.ts.map

@@ -39,6 +39,7 @@
  * answers: holds for every finder on every device.
  */
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
+import { createWorkerFaceFinder } from "./faceFinderWorker.js";
 import { takePreloadedFaceModel } from "./rppgPreload.js";
 export const LADDER_READY_MS = 8000;
 export const LADDER_THROWS = 5;
@@ -122,16 +123,50 @@ export class FinderLadder {
         this.numberOnScreen = null;
         /** S2 F20: each rung's load is reported as the one-off span `load:<rung>` (start to ready or drop), on the ladder's clock. */
         this.onSpan = null;
+        /** S2 F15b: set by startLoads(true): the rungs run off the page thread, so no other worker finder is started beside them. */
+        this.offThreadMode = false;
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.copier = opts.copyFrame ?? copyFrame;
-        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false, prevAskMs: null, askMs: null }));
+        this.held = opts.holdLoads === true;
+        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false, prevAskMs: null, askMs: null, checkAskMs: null }));
         for (const r of this.rungs)
             if (!r.def.lazy)
                 this.load(r);
     }
+    /**
+     * S2 F18/F15b: the page thread is measured (once per page load: a later call does nothing). Slow: every rung loads with its
+     * off-thread loader, and a rung that has none is never loaded on this thread (dropped); with no rung left, rung Z answers for
+     * the session (faceKnown false, never "No face"). Fast: as before.
+     */
+    startLoads(slow) {
+        if (!this.held)
+            return;
+        this.held = false;
+        this.slowThread = slow;
+        this.offThreadMode = slow;
+        if (slow)
+            for (const r of this.rungs)
+                if (!r.def.offThread && r.status === "idle")
+                    this.drop(r, "page-thread load on a slow thread");
+        for (const r of this.rungs)
+            if (!r.def.lazy)
+                this.load(r);
+    }
+    /** Whether loads wait for startLoads. */
+    loadsHeld() {
+        return this.held;
+    }
+    /** Whether any rung is ready (the session starts a deferred engine on a slow thread once a finder is ready). */
+    anyReady() {
+        return this.rungs.some((r) => r.status === "ready");
+    }
+    /** Whether a rung can still be ready (not every rung dropped). */
+    anyAlive() {
+        return this.rungs.some((r) => r.status !== "dropped");
+    }
     load(r) {
-        if (r.status !== "idle")
+        if (r.status !== "idle" || this.held)
             return;
         r.status = "loading";
         const t0 = this.now();
@@ -156,7 +191,7 @@ export class FinderLadder {
             r.readyAtMs = this.now();
         };
         try {
-            const p = r.def.load();
+            const p = this.slowThread && r.def.offThread ? r.def.offThread() : r.def.load();
             if (p && typeof p.then === "function")
                 p.then(done, (e) => this.drop(r, `load failed: ${String(e?.message ?? e).slice(0, 120)}`));
             else
@@ -330,6 +365,21 @@ export class FinderLadder {
             }
             return "stands";
         }
+        // S2 F15b rule 6: an asynchronous rung is asked on its kept copy too: the copy is sent as an ask; until its answer the state
+        // is unknown (detectForVideo judges the answer). Closes the Open of F6 (a blind asynchronous rung).
+        if (!sync && copyDue && this.copy && this.copyBy === r.def.name) {
+            r.checkedAtMs = t;
+            r.checkAskMs = this.now();
+            try {
+                f.detectForVideo(this.copy, ts + 0.5);
+            }
+            catch {
+                r.checkAskMs = null;
+                this.drop(r, "failed its own picture");
+                return "dropped";
+            }
+            return "unverified";
+        }
         // F11: a rung that never found a face: its none is unverified while a next rung can be asked; after LADDER_SECOND_OPINION
         // of it the next rung is loaded once and asked until it finds the face or verifies "gone".
         if (!r.everFound && this.secondOpinion !== "done") {
@@ -379,6 +429,40 @@ export class FinderLadder {
         }
         return "stands";
     }
+    /**
+     * S2 F15b rule 6: an open copy check on an asynchronous rung: "unverified" while its answer is awaited (no frame is sent to it
+     * meanwhile), "dropped" when the copy shows no face or no answer came for LADDER_SILENT_MS, "stands" when the copy shows the
+     * face (the person left: the none is believed), null with no check open.
+     */
+    copyCheck(r, t) {
+        if (r.checkAskMs == null)
+            return null;
+        const f = r.finder;
+        let a = null;
+        try {
+            a = f.latestAnswer?.() ?? null;
+        }
+        catch {
+            a = null;
+        }
+        // An answer to a picture sent at or before the check ask is a frame's, not the copy's.
+        if (!a || a.atMs <= r.checkAskMs) {
+            if (this.now() - r.checkAskMs > LADDER_SILENT_MS) {
+                r.checkAskMs = null;
+                this.drop(r, `no answer for ${LADDER_SILENT_MS} ms`);
+                return "dropped";
+            }
+            return "unverified";
+        }
+        r.checkAskMs = null;
+        r.answerAtMs = a.atMs;
+        if (!a.landmarks || !a.landmarks.length) {
+            this.drop(r, "failed its own picture");
+            return "dropped";
+        }
+        r.checkedAtMs = t;
+        return "stands";
+    }
     /** F11: the second finder agreed (or could not load): "gone" is verified from the first unverified none; both rungs proven for none. */
     verifiedGone() {
         this.secondOpinion = "done";
@@ -399,7 +483,15 @@ export class FinderLadder {
             const r = this.rungs[i];
             if (r.status !== "ready")
                 continue;
-            res = this.ask(r, image, timestampMs, t);
+            const chk = this.copyCheck(r, t);
+            if (chk === "dropped")
+                continue;
+            if (chk === "unverified") {
+                unverified = true;
+                by = r.def.name;
+                break;
+            }
+            res = chk === "stands" ? { faceLandmarks: [] } : this.ask(r, image, timestampMs, t);
             if (!res)
                 continue;
             if (res.faceLandmarks?.[0]?.length)
@@ -488,6 +580,7 @@ export class FinderLadder {
             unverifiedMs: this.unverifiedFrom == null || f0 == null ? null : Math.round(this.unverifiedFrom - f0),
             goneFromMs: this.goneFrom == null || f0 == null ? null : Math.round(this.goneFrom - f0),
             slowThread: this.slowThread,
+            held: this.held,
         };
     }
     close() {
@@ -571,6 +664,11 @@ export function finderCanvas() {
 export function mediaPipeRung(options) {
     return {
         name: "A",
+        // S2 F15b: on a slow thread MediaPipe loads and runs only in its worker, as this rung answering asynchronously.
+        offThread: async () => {
+            const w = await createWorkerFaceFinder(options);
+            return w ? asyncLadderFinder(w) : null;
+        },
         load: async () => {
             const pre = await (takePreloadedFaceModel() ?? Promise.resolve(null));
             if (pre)
@@ -580,6 +678,59 @@ export function mediaPipeRung(options) {
             if (f && fc)
                 f.contextLost = fc.lost;
             return f;
+        },
+    };
+}
+/**
+ * S2 F15b: a worker finder as a ladder rung that answers asynchronously (latestAnswer). Each ask hands the newest picture over
+ * (one in flight, the newest waiting one wins); an answer carries the ladder-clock time its picture was sent and how long it
+ * took. The page thread pays one bitmap a send. A worker error is thrown at the next ask (the ladder drops a rung that throws).
+ */
+export function asyncLadderFinder(f, opts = {}) {
+    const now = opts.now ?? (() => performance.now());
+    const bitmap = opts.bitmap ?? ((image) => createImageBitmap(image));
+    let last = null;
+    let queued = null;
+    let sending = false;
+    let closed = false;
+    const drain = () => {
+        for (const r of f.take())
+            last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks: r.landmarks && r.landmarks.length ? r.landmarks : null };
+    };
+    const pump = () => {
+        if (closed || sending || f.busy || !queued)
+            return;
+        const img = queued;
+        queued = null;
+        sending = true;
+        const at = now();
+        bitmap(img).then((b) => {
+            sending = false;
+            if (closed || f.busy)
+                b.close?.();
+            else
+                f.request(b, at);
+        }, () => {
+            sending = false;
+        });
+    };
+    return {
+        detectForVideo(image) {
+            if (f.error)
+                throw new Error(f.error);
+            drain();
+            queued = image;
+            pump();
+            return { faceLandmarks: last?.landmarks ? [last.landmarks] : [] };
+        },
+        latestAnswer() {
+            drain();
+            pump();
+            return last;
+        },
+        close() {
+            closed = true;
+            f.close();
         },
     };
 }

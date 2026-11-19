@@ -35,6 +35,18 @@ export const GOVERNOR_WINDOW = 5;
 export const GOV_UNIT_MS = 500;
 /** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
 export const GOV_JOB_PERIOD_FACTOR = 10;
+/**
+ * S2 F18/F15b: the page thread's own speed, measured before any one-off load: W_z5, the median work of the first GOVERNOR_WINDOW
+ * taken frames (no finder: nothing is loaded yet), or of those taken GOV_MEASURE_MS after the first offered frame (none: slow).
+ * slowThread = W_z5 over GOV_FAST_MS = GOV_LOAD_BAR_MS / GOV_LOAD_STRETCH_RATIO. The ratio is a property of the code (a load's
+ * stretch against one frame's work on the same thread: 62.3 at cpu 4, 37.3 at cpu 8, ratio.out 2026-11-19), largest at the fast
+ * end where the line is drawn, rounded up. Reads times only; no device constant.
+ */
+export const GOV_LOAD_BAR_MS = 1000;
+export const GOV_LOAD_STRETCH_RATIO = 63;
+export const GOV_FAST_MS = GOV_LOAD_BAR_MS / GOV_LOAD_STRETCH_RATIO;
+export const GOV_MEASURE_MS = 2000;
+export type ThreadMeasure = { wz5Ms: number | null; slow: boolean; atMs: number; frames: number };
 /** F14 rule 3: a view this many tick periods old or older is run before a job's own work. */
 export const GOV_VIEW_LATE_TICKS = 2;
 const TICK_PERIOD_MS = 250;
@@ -75,6 +87,9 @@ export type GovernorCheck = {
 	overUnit?: string[];
 	/** S2 F20: named one-off spans (loads, worker start, restart, HD drop) on the governor's clock, ms; at most GOV_ONE_OFF_KEEP. */
 	oneOffs?: OneOff[];
+	/** S2 F18: W_z5 (ms, null: no frame taken by GOV_MEASURE_MS) and slowThread; absent before the measure. */
+	wz5Ms?: number | null;
+	slowThread?: boolean;
 };
 export type OneOff = { name: string; startMs: number; endMs: number };
 /** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
@@ -110,6 +125,11 @@ export class AnalysisGovernor {
 	private jobs = new Map<string, Job>();
 	private overUnit = new Set<string>();
 	private oneOffList: OneOff[] = [];
+	private firstOfferMs: number | null = null;
+	private firstWorks: number[] = [];
+	private measured: ThreadMeasure | null = null;
+	/** S2 F18: called once, when W_z5 is known (the session starts its loads from it). */
+	onMeasured: ((m: ThreadMeasure) => void) | null = null;
 	private view: { run: () => void; lastAtMs: () => number | null; periodMs: number } | null = null;
 	private readonly now: () => number;
 	readonly log: GovernorStep[] = [];
@@ -141,6 +161,8 @@ export class AnalysisGovernor {
 
 	/** Whether a frame offered at `nowMs` is taken (the share rule over every job); a taken frame runs a late view first. */
 	take(nowMs: number): boolean {
+		this.firstOfferMs ??= nowMs;
+		if (!this.measured && nowMs - this.firstOfferMs >= GOV_MEASURE_MS) this.measure(nowMs);
 		if (nowMs < this.nextAtMs) {
 			this.skipped += 1;
 			return false;
@@ -167,6 +189,10 @@ export class AnalysisGovernor {
 		const w = Math.max(0, endMs - startMs);
 		this.nextAtMs = endMs + w;
 		this.record("frame", w);
+		if (!this.measured) {
+			this.firstWorks.push(w);
+			if (this.firstWorks.length >= GOVERNOR_WINDOW) this.measure(endMs);
+		}
 		const f = Math.max(0, Math.min(w, part.finderMs ?? 0));
 		if (f > 0) {
 			this.record("finder", f);
@@ -340,6 +366,35 @@ export class AnalysisGovernor {
 		this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
 	}
 
+	/** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
+	private measure(atMs: number): void {
+		const wz5 = median(this.firstWorks);
+		const m: ThreadMeasure = { wz5Ms: wz5 == null ? null : Math.round(wz5 * 10) / 10, slow: wz5 == null || wz5 > GOV_FAST_MS, atMs: Math.round(atMs), frames: this.firstWorks.length };
+		this.measured = m;
+		try {
+			this.onMeasured?.(m);
+		} catch {
+			// the session's fault in starting a load never stops the frames
+		}
+	}
+
+	/** S2 F18: the thread's measure, null before it. */
+	threadMeasure(): ThreadMeasure | null {
+		return this.measured;
+	}
+
+	/**
+	 * S2 F15b: on a slow thread the finder ladder runs its finder off the page thread (its worker rung), so the governor's own
+	 * worker rungs go (a second worker would load a second model) and the rung is chosen again; the page rungs then ask the
+	 * ladder, whose asynchronous rung costs the page thread one bitmap.
+	 */
+	ladderOwnsWorker(): void {
+		this.onWorker = null;
+		if (!this.workerOk) return;
+		this.workerOk = false;
+		if (GOVERNOR_RUNGS[this.level].needs === "worker") this.shed(this.now(), median(this.works) ?? 0, "ladder worker", true);
+	}
+
 	rung(): number {
 		return this.level;
 	}
@@ -366,6 +421,7 @@ export class AnalysisGovernor {
 			work,
 			overUnit: [...this.overUnit],
 			oneOffs: [...this.oneOffList],
+			...(this.measured ? { wz5Ms: this.measured.wz5Ms, slowThread: this.measured.slow } : {}),
 		};
 	}
 }

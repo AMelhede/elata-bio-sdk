@@ -34,6 +34,23 @@ export declare const GOVERNOR_WINDOW = 5;
 export declare const GOV_UNIT_MS = 500;
 /** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
 export declare const GOV_JOB_PERIOD_FACTOR = 10;
+/**
+ * S2 F18/F15b: the page thread's own speed, measured before any one-off load: W_z5, the median work of the first GOVERNOR_WINDOW
+ * taken frames (no finder: nothing is loaded yet), or of those taken GOV_MEASURE_MS after the first offered frame (none: slow).
+ * slowThread = W_z5 over GOV_FAST_MS = GOV_LOAD_BAR_MS / GOV_LOAD_STRETCH_RATIO. The ratio is a property of the code (a load's
+ * stretch against one frame's work on the same thread: 62.3 at cpu 4, 37.3 at cpu 8, ratio.out 2026-11-19), largest at the fast
+ * end where the line is drawn, rounded up. Reads times only; no device constant.
+ */
+export declare const GOV_LOAD_BAR_MS = 1000;
+export declare const GOV_LOAD_STRETCH_RATIO = 63;
+export declare const GOV_FAST_MS: number;
+export declare const GOV_MEASURE_MS = 2000;
+export type ThreadMeasure = {
+    wz5Ms: number | null;
+    slow: boolean;
+    atMs: number;
+    frames: number;
+};
 /** F14 rule 3: a view this many tick periods old or older is run before a job's own work. */
 export declare const GOV_VIEW_LATE_TICKS = 2;
 /** `where` the finder runs on the rung: the page thread, its worker, or nowhere (the kept box). `needs`: the rung exists only with (or only without) a worker. */
@@ -82,6 +99,9 @@ export type GovernorCheck = {
     overUnit?: string[];
     /** S2 F20: named one-off spans (loads, worker start, restart, HD drop) on the governor's clock, ms; at most GOV_ONE_OFF_KEEP. */
     oneOffs?: OneOff[];
+    /** S2 F18: W_z5 (ms, null: no frame taken by GOV_MEASURE_MS) and slowThread; absent before the measure. */
+    wz5Ms?: number | null;
+    slowThread?: boolean;
 };
 export type OneOff = {
     name: string;
@@ -109,6 +129,11 @@ export declare class AnalysisGovernor {
     private jobs;
     private overUnit;
     private oneOffList;
+    private firstOfferMs;
+    private firstWorks;
+    private measured;
+    /** S2 F18: called once, when W_z5 is known (the session starts its loads from it). */
+    onMeasured: ((m: ThreadMeasure) => void) | null;
     private view;
     private readonly now;
     readonly log: GovernorStep[];
@@ -155,6 +180,16 @@ export declare class AnalysisGovernor {
      * for the self-check and the saved file, so a long task can be named by the span it falls in; never governed (it is not recurring).
      */
     oneOff(name: string, startMs: number, endMs: number): void;
+    /** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
+    private measure;
+    /** S2 F18: the thread's measure, null before it. */
+    threadMeasure(): ThreadMeasure | null;
+    /**
+     * S2 F15b: on a slow thread the finder ladder runs its finder off the page thread (its worker rung), so the governor's own
+     * worker rungs go (a second worker would load a second model) and the rung is chosen again; the page rungs then ask the
+     * ladder, whose asynchronous rung costs the page thread one bitmap.
+     */
+    ladderOwnsWorker(): void;
     rung(): number;
     /** Where the current rung runs the finder: "page", "worker" or "none" (rung Z). */
     where(): "page" | "worker" | "none";
