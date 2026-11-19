@@ -192,6 +192,7 @@ function listenPageEvents(on) {
 }
 /** F4 (G6 of SPEC-UNIVERSAL): a tick period over this is a broken "unread" bar (the screen not asked for that long). */
 export const DEADLINE_UNREAD_MS = 2000;
+export const TICK_LONG_MS = 500;
 /**
  * Starts the tick: one view at once (the early first tick, so the clock starts when the camera opens), then every intervalMs,
  * plus one extra view at the moment the forced rules fall due when that comes before the next interval (PulseDisplay.dueInMs),
@@ -206,7 +207,7 @@ export function startDisplayTick(o) {
     let early = null;
     let regular = null;
     let prevT = null;
-    const timer = { lastMs: null, maxMs: null, n: 0 };
+    const timer = { lastMs: null, maxMs: null, n: 0, longs: [] };
     let owedFrom = null;
     let owedSaid = false;
     const tickNow = () => {
@@ -219,6 +220,8 @@ export function startDisplayTick(o) {
             timer.lastMs = Math.round(p);
             timer.maxMs = Math.max(timer.maxMs ?? 0, timer.lastMs);
             timer.n += 1;
+            if (p > TICK_LONG_MS && timer.longs.length < 200)
+                timer.longs.push([Math.round(prevT), Math.round(p)]);
             if (p > DEADLINE_UNREAD_MS)
                 o.onMiss?.({ atMs: Math.round(t), bar: "unread", ms: Math.round(p) });
         }
@@ -260,7 +263,7 @@ export function startDisplayTick(o) {
     loop();
     return {
         tickNow,
-        timerMs: () => ({ ...timer }),
+        timerMs: () => ({ ...timer, longs: timer.longs.slice() }),
         /** S1d F14 rule 3: the time of the last view (null before the first), for the governor's view first. */
         lastViewMs: () => prevT,
         stop: () => {

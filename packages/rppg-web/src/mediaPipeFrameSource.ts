@@ -1,4 +1,3 @@
-import { frameAdvanceGate } from "./frameAdvance";
 import { frameLoopFor } from "./videoFrameLoop";
 import {
 	FrameSource,
@@ -38,30 +37,18 @@ export class MediaPipeFrameSource implements FrameSource {
 		this.running = true;
 		const fps = this.opts.fps || 30;
 		const interval = 1000 / fps;
-		const loop = frameLoopFor(this.video);
-		if (loop.supported) {
-			// S4-SPEC L3: the library's one frame loop; this source has no governor, so its taker takes every frame.
-			this.loopTaken = true;
-			loop.setTaker({
-				nextAtMs: () => -Infinity,
-				frame: (now, meta) => {
-					if (!this.running) return false;
-					this.captureFrame(now, meta);
-					return true;
-				},
-				settle: () => {},
-			});
-		} else {
-			// A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
-			const advanced = frameAdvanceGate(this.video);
-			this.timer = setInterval(
-				// performance.now(), the clock requestVideoFrameCallback gives (Date.now() here froze the page).
-				() => {
-					if (advanced()) this.captureFrame(performance.now(), null);
-				},
-				interval,
-			);
-		}
+		// S5-SPEC 3.1 item 2: the library's one frame loop on every engine (no callback: its pull path at the frame interval). This
+		// source has no governor, so its taker takes every frame.
+		this.loopTaken = true;
+		frameLoopFor(this.video).setTaker({
+			nextAtMs: () => -Infinity,
+			frame: (now, meta) => {
+				if (!this.running) return false;
+				this.captureFrame(now, meta);
+				return true;
+			},
+			pollMs: interval,
+		});
 	}
 
 	async stop(): Promise<void> {

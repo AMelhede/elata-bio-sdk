@@ -217,7 +217,9 @@ export const DEADLINE_UNREAD_MS = 2_000;
 /** F4: a bar broken at run time: "unread" (the tick's own period, ms) or "owed" (a forced number due and not set, ms owed so far). */
 export type DeadlineMiss = { atMs: number; bar: "unread" | "owed"; ms: number };
 /** F4: the tick's own period: the last, the longest and how many periods were measured. */
-export type TickTimer = { lastMs: number | null; maxMs: number | null; n: number };
+/** S5 T14: `longs` holds [start, ms] of every period over TICK_LONG_MS (at most 200), so a reader takes the longest after any moment. */
+export type TickTimer = { lastMs: number | null; maxMs: number | null; n: number; longs: [number, number][] };
+export const TICK_LONG_MS = 500;
 
 export type DisplayTickOptions = {
 	/** F4: called whenever a bar is broken at run time (deadline_miss rows). */
@@ -252,7 +254,7 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	let early: unknown = null;
 	let regular: unknown = null;
 	let prevT: number | null = null;
-	const timer: TickTimer = { lastMs: null, maxMs: null, n: 0 };
+	const timer: TickTimer = { lastMs: null, maxMs: null, n: 0, longs: [] };
 	let owedFrom: number | null = null;
 	let owedSaid = false;
 	const tickNow = () => {
@@ -264,6 +266,7 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 			timer.lastMs = Math.round(p);
 			timer.maxMs = Math.max(timer.maxMs ?? 0, timer.lastMs);
 			timer.n += 1;
+			if (p > TICK_LONG_MS && timer.longs.length < 200) timer.longs.push([Math.round(prevT), Math.round(p)]);
 			if (p > DEADLINE_UNREAD_MS) o.onMiss?.({ atMs: Math.round(t), bar: "unread", ms: Math.round(p) });
 		}
 		// F2: the camera's word for the step since the last tick, noted before the pushes and the view at this moment.
@@ -298,7 +301,7 @@ export function startDisplayTick(o: DisplayTickOptions): { stop: () => void; tic
 	loop();
 	return {
 		tickNow,
-		timerMs: () => ({ ...timer }),
+		timerMs: () => ({ ...timer, longs: timer.longs.slice() }),
 		/** S1d F14 rule 3: the time of the last view (null before the first), for the governor's view first. */
 		lastViewMs: () => prevT,
 		stop: () => {

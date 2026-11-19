@@ -1,4 +1,3 @@
-import { frameAdvanceGate } from "./frameAdvance.js";
 import { frameLoopFor } from "./videoFrameLoop.js";
 import { FrameHealth } from "./frameHealth.js";
 import { resolveFixSwitches, } from "./fixSwitches.js";
@@ -82,9 +81,8 @@ export class MediaPipeFaceFrameSource {
         this.plan = null;
         /** F14: the page-thread finder call's length inside the governed frame (ms). */
         this.finderMs = 0;
-        /** S4: this source is the taker of its video's frame loop (cleared on stop), or runs the timer path (tickTimer). */
+        /** S5: this source is the taker of its video's frame loop (cleared on stop), on every engine. */
         this.loopTaken = false;
-        this.tickTimer = null;
         this.smoothedFaceRoi = null;
         this.lastError = null;
         /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
@@ -145,6 +143,8 @@ export class MediaPipeFaceFrameSource {
         this.clockOffset = 0;
         this.lastTs = null;
         this.lastTsWall = 0;
+        /** F23: the analysis width before the governor's cap (its prediction of a full-width frame). */
+        this.fullWidth = null;
         this.fixes = resolveFixSwitches(fixes);
         this.canvas = document.createElement("canvas");
         const size = this.frameSize(video.videoWidth || video.width || 320, video.videoHeight || video.height || 240);
@@ -160,33 +160,16 @@ export class MediaPipeFaceFrameSource {
             return;
         this.running = true;
         const interval = 1000 / this.fps;
-        const loop = frameLoopFor(this.video);
-        if (loop.supported) {
-            // S4-SPEC L3: the library's one frame loop asks for a frame only when the governor will take one (nextAt), and tells it when
-            // the frame's rendering update ended (settle). A late callback while the background feed has the frames: not taken.
-            this.loopTaken = true;
-            loop.setTaker({
-                nextAtMs: () => (this.governor ? this.governor.nextAt() : -Infinity),
-                frame: (now, meta) => (!this.running || this.backgroundActive() ? false : this.governed(() => this.detectAndEmit(now, meta))),
-                settle: (a, b) => this.governor?.settle(a, b),
-            });
-        }
-        else {
-            // A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
-            // S4-SPEC L3: the same rule as the loop: the next tick is at the governor's nextAt when that is later than the interval.
-            const advanced = frameAdvanceGate(this.video);
-            const tick = () => {
-                if (!this.running)
-                    return;
-                // performance.now(), the clock requestVideoFrameCallback gives: every frame time in the library is on it.
-                // Date.now() here froze the page where the callback is missing (Safari before 15.4, Firefox before 132).
-                if (advanced())
-                    this.governed(() => this.detectAndEmit(performance.now(), null));
-                const next = this.governor ? this.governor.nextAt() - performance.now() : 0;
-                this.tickTimer = setTimeout(tick, Math.max(interval, next));
-            };
-            tick();
-        }
+        // S5-SPEC 3.1 items 1 and 2: the library's one frame loop, on every engine. It pushes a callback request inside the frame's own
+        // task when the governor takes the next frame, else pulls the video's newest frame at the governor's nextAt; an engine with no
+        // callback runs the pull path at the source's frame interval (the old timer branch, one fewer path). A late frame while the
+        // background feed has the frames: not taken.
+        this.loopTaken = true;
+        frameLoopFor(this.video).setTaker({
+            nextAtMs: () => (this.governor ? this.governor.nextAt() : -Infinity),
+            frame: (now, meta) => (!this.running || this.backgroundActive() ? false : this.governed(() => this.detectAndEmit(now, meta))),
+            pollMs: interval,
+        });
         if (this.backgroundFrames)
             this.startBackground();
     }
@@ -208,7 +191,7 @@ export class MediaPipeFaceFrameSource {
         finally {
             this.plan = null;
             // F14: the finder's part (a page-thread finder call) and the analysis width, so the governor sheds in proportion.
-            g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null });
+            g.done(t0, performance.now(), { finderMs: this.finderMs, width: this.canvas?.width ?? null, fullWidth: this.fullWidth });
         }
         return true;
     }
@@ -352,9 +335,6 @@ export class MediaPipeFaceFrameSource {
         if (this.loopTaken)
             frameLoopFor(this.video).setTaker(null);
         this.loopTaken = false;
-        if (this.tickTimer != null)
-            clearTimeout(this.tickTimer);
-        this.tickTimer = null;
     }
     getLastError() {
         return this.lastError;
@@ -392,6 +372,7 @@ export class MediaPipeFaceFrameSource {
     /** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH with analysisWidth on, else full size as published. */
     frameSize(w, h) {
         const size = this.fixes.analysisWidth ? analysisSize(w, h) : { width: w, height: h };
+        this.fullWidth = size.width;
         // F4: the governor's width rungs cap the analysis width (the height in proportion).
         const cap = this.plan?.width ?? null;
         if (cap != null && size.width > cap)

@@ -36,6 +36,11 @@ export const GOVERNOR_UP_AFTER_MS = 30_000;
 export const GOVERNOR_WINDOW = 5;
 /** F14 rule 5: the longest single recurring piece planned on the page thread (the 2.0 s readable bar / 4). */
 export const GOV_UNIT_MS = 500;
+/**
+ * S5-SPEC F23: the first taken frame runs at this width (the finder and the pixel work of a full-width first frame were 1343 ms on
+ * u-t20-1core, S4); full width from frame 2 only when predict() puts a full-width frame under GOV_UNIT_MS, else the shed rule picks.
+ */
+export const GOV_FIRST_WIDTH = 160;
 /** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
 export const GOV_JOB_PERIOD_FACTOR = 10;
 /**
@@ -123,11 +128,14 @@ export class AnalysisGovernor {
 	private framesOnRung = 0;
 	private baseWidth: number | null = null;
 	private nextAtMs = -Infinity;
-	/** S4 L2: the last taken frame, for settle (its end and work). */
-	private lastFrame: { startMs: number; endMs: number; w: number } | null = null;
 	private sinceFinder = Infinity;
 	private lowSinceMs: number | null = null;
 	private taken = 0;
+	/** F23: frames done so far, and whether the frame in hand was planned at GOV_FIRST_WIDTH as the first one. */
+	private doneCount = 0;
+	private narrowNow = false;
+	/** F23: the first frame's width (the session sets GOV_FIRST_WIDTH; null: the first frame at the rung's width, as before). */
+	private readonly firstWidth: number | null;
 	private skipped = 0;
 	private pageFinderBanned = false;
 	private workerOk: boolean;
@@ -154,7 +162,8 @@ export class AnalysisGovernor {
 	/** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
 	onWorker: (() => void) | null = null;
 
-	constructor(opts: { worker?: boolean; now?: () => number } = {}) {
+	constructor(opts: { worker?: boolean; now?: () => number; firstWidth?: number | null } = {}) {
+		this.firstWidth = opts.firstWidth ?? null;
 		this.workerOk = opts.worker ?? workerPossible();
 		this.now = opts.now ?? (() => performance.now());
 	}
@@ -193,6 +202,14 @@ export class AnalysisGovernor {
 	/** The taken frame's plan: whether a finder call is made on it, where, the analysis width cap, and rung Z. */
 	plan(): GovernorPlan {
 		const r = GOVERNOR_RUNGS[this.level];
+		// F23: the first taken frame is narrow; its pixel work per width predicts the full-width frame before one runs.
+		this.narrowNow = this.firstWidth != null && this.doneCount === 0;
+		const p = this.planOn(r);
+		if (this.narrowNow && this.firstWidth != null) p.width = Math.min(p.width ?? this.firstWidth, this.firstWidth);
+		return p;
+	}
+
+	private planOn(r: GovernorRung): GovernorPlan {
 		// S3 F21: where the finder runs and how many pixels the pulse reads are separate axes. While the ladder owns the worker and a
 		// rung of it is alive, every rung (Z included) asks it; the rung sets only the width (red before: rung Z planned no call, so a
 		// ready off-thread finder was asked 2 times in 728 taken frames in u-noface-t12).
@@ -223,12 +240,14 @@ export class AnalysisGovernor {
 	 * The taken frame's work ran from `startMs` to `endMs`; `part.finderMs` the page-thread finder call inside it (0 or absent:
 	 * none), `part.width` the analysis width. The share rule, the work record and the rung follow.
 	 */
-	done(startMs: number, endMs: number, part: { finderMs?: number | null; width?: number | null } = {}): void {
+	done(startMs: number, endMs: number, part: { finderMs?: number | null; width?: number | null; fullWidth?: number | null } = {}): void {
 		const w = Math.max(0, endMs - startMs);
+		const narrow = this.narrowNow;
+		this.narrowNow = false;
+		this.doneCount += 1;
 		this.nextAtMs = endMs + w;
-		this.lastFrame = { startMs, endMs, w };
 		this.record("frame", w);
-		if (!this.measured) {
+		if (!this.measured && !narrow) {
 			this.firstWorks.push(w);
 			if (this.firstWorks.length >= GOVERNOR_WINDOW) this.measure(endMs);
 		}
@@ -247,11 +266,22 @@ export class AnalysisGovernor {
 		}
 		const width = part.width ?? null;
 		if (width != null && width > 0) {
-			if (GOVERNOR_RUNGS[this.level].width == null) this.baseWidth = Math.max(this.baseWidth ?? 0, width);
+			if (part.fullWidth != null && part.fullWidth > 0) this.baseWidth = Math.max(this.baseWidth ?? 0, part.fullWidth);
+			else if (GOVERNOR_RUNGS[this.level].width == null && !narrow) this.baseWidth = Math.max(this.baseWidth ?? 0, width);
 			this.pixelPerWidth.push((w - f) / width);
 			if (this.pixelPerWidth.length > GOVERNOR_WINDOW) this.pixelPerWidth.shift();
 		}
 		this.framesOnRung += 1;
+		// F23: the narrow first frame is not a full-width work sample (W_z5 is measured on full-width frames where they run); the rung
+		// for frame 2 is this one when its predicted work is under GOV_UNIT_MS, else the shed rule's pick.
+		if (narrow) {
+			const p = this.predict(this.level);
+			if (p > GOV_UNIT_MS) {
+				this.lowSinceMs = null;
+				this.shed(endMs, p, "first frame predicts over the unit");
+			}
+			return;
+		}
 		this.works.push(w);
 		if (this.works.length > GOVERNOR_WINDOW) this.works.shift();
 		// F17: one piece over the unit never runs twice. A banned page-thread finder, or one frame over GOV_UNIT_MS, sheds now in one
@@ -283,31 +313,11 @@ export class AnalysisGovernor {
 		} else this.lowSinceMs = null;
 	}
 
-	/** S4-SPEC L2: the earliest moment the share rule takes a frame (the frame loop arms its request for it). */
+	/** S5-SPEC: the earliest moment the share rule takes a frame (the frame loop pushes or pulls for it; done() is the only share rule). */
 	nextAt(): number {
 		return this.nextAtMs;
 	}
 
-	/**
-	 * S4-SPEC L2: the frame loop's first task after the rendering update of the frame whose callback started at `startMs` ran at
-	 * `afterMs`. Job `render` = afterMs minus that frame's end (the update the callback's own timing never saw), and no frame is
-	 * taken before afterMs + w (w: that frame's work, 0 for a skipped frame): after every frame the thread is left with nothing armed
-	 * for as long as the frame's own work took. The free share is w / (2w + update). Rungs and shed stay on w.
-	 */
-	settle(startMs: number, afterMs: number): void {
-		const f = this.lastFrame && this.lastFrame.startMs >= startMs ? this.lastFrame : null;
-		this.lastFrame = null;
-		const endMs = f ? f.endMs : startMs;
-		const w = f ? f.w : 0;
-		const r = Math.max(0, afterMs - endMs);
-		this.record("render", r);
-		this.nextAtMs = Math.max(this.nextAtMs, afterMs + w);
-		const j = this.job("render");
-		if ((median(j.recent) ?? 0) > GOV_UNIT_MS && !this.overUnit.has("render")) {
-			this.overUnit.add("render");
-			if (this.log.length < 100) this.log.push({ atMs: Math.round(afterMs), rung: GOVERNOR_RUNGS[this.level].name, wMs: Math.round(r), why: "over_unit render" });
-		}
-	}
 
 	/** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
 	workerFailed(): void {

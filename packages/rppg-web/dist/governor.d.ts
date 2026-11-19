@@ -35,6 +35,11 @@ export declare const GOVERNOR_UP_AFTER_MS = 30000;
 export declare const GOVERNOR_WINDOW = 5;
 /** F14 rule 5: the longest single recurring piece planned on the page thread (the 2.0 s readable bar / 4). */
 export declare const GOV_UNIT_MS = 500;
+/**
+ * S5-SPEC F23: the first taken frame runs at this width (the finder and the pixel work of a full-width first frame were 1343 ms on
+ * u-t20-1core, S4); full width from frame 2 only when predict() puts a full-width frame under GOV_UNIT_MS, else the shed rule picks.
+ */
+export declare const GOV_FIRST_WIDTH = 160;
 /** F14 rule 4: a recurring job other than `frame` runs no more often than this many times its median length. */
 export declare const GOV_JOB_PERIOD_FACTOR = 10;
 /**
@@ -127,11 +132,14 @@ export declare class AnalysisGovernor {
     private framesOnRung;
     private baseWidth;
     private nextAtMs;
-    /** S4 L2: the last taken frame, for settle (its end and work). */
-    private lastFrame;
     private sinceFinder;
     private lowSinceMs;
     private taken;
+    /** F23: frames done so far, and whether the frame in hand was planned at GOV_FIRST_WIDTH as the first one. */
+    private doneCount;
+    private narrowNow;
+    /** F23: the first frame's width (the session sets GOV_FIRST_WIDTH; null: the first frame at the rung's width, as before). */
+    private readonly firstWidth;
     private skipped;
     private pageFinderBanned;
     private workerOk;
@@ -160,6 +168,7 @@ export declare class AnalysisGovernor {
     constructor(opts?: {
         worker?: boolean;
         now?: () => number;
+        firstWidth?: number | null;
     });
     /** Rule 3: the display's view and the time of its last run; `periodMs` the tick's period. */
     setView(run: () => void, lastAtMs: () => number | null, periodMs?: number): void;
@@ -169,6 +178,7 @@ export declare class AnalysisGovernor {
     take(nowMs: number): boolean;
     /** The taken frame's plan: whether a finder call is made on it, where, the analysis width cap, and rung Z. */
     plan(): GovernorPlan;
+    private planOn;
     /** S3 F21: the face question goes to the ladder (it owns the worker, a rung is alive, no ask has run over the unit). */
     private ladderMode;
     /**
@@ -178,16 +188,10 @@ export declare class AnalysisGovernor {
     done(startMs: number, endMs: number, part?: {
         finderMs?: number | null;
         width?: number | null;
+        fullWidth?: number | null;
     }): void;
-    /** S4-SPEC L2: the earliest moment the share rule takes a frame (the frame loop arms its request for it). */
+    /** S5-SPEC: the earliest moment the share rule takes a frame (the frame loop pushes or pulls for it; done() is the only share rule). */
     nextAt(): number;
-    /**
-     * S4-SPEC L2: the frame loop's first task after the rendering update of the frame whose callback started at `startMs` ran at
-     * `afterMs`. Job `render` = afterMs minus that frame's end (the update the callback's own timing never saw), and no frame is
-     * taken before afterMs + w (w: that frame's work, 0 for a skipped frame): after every frame the thread is left with nothing armed
-     * for as long as the frame's own work took. The free share is w / (2w + update). Rungs and shed stay on w.
-     */
-    settle(startMs: number, afterMs: number): void;
     /** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
     workerFailed(): void;
     /**

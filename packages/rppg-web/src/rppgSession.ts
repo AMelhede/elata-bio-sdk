@@ -20,7 +20,7 @@ import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
 import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
-import { AnalysisGovernor, type GovernorCheck, type JobWork } from "./governor";
+import { AnalysisGovernor, GOV_FIRST_WIDTH, type GovernorCheck, type JobWork } from "./governor";
 import { wireThreadLoads } from "./threadLoads";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
 import { SLOW_SWITCH_RULES, SlowSwitch, type SlowSwitchRecord } from "./slowSwitch";
@@ -1311,7 +1311,7 @@ export async function createRppgSession(
 	// session, so a restart never leaves a second model running.
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
-	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor();
+	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH });
 	// S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
 	// long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
 	const govSpan = (name: string, t0: number, t1: number) => {

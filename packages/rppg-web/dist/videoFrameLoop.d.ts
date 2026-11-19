@@ -1,24 +1,10 @@
-/**
- * S4-SPEC L1 (2026-11-19): the one video frame loop, one per video element. The only file in the library and the page that calls
- * requestVideoFrameCallback.
- *
- * Physical mechanism: a video frame callback is a request for a main-thread frame; the callback runs inside the browser's rendering
- * update and is followed by style, layout, paint and commit. Re-arming inside every callback keeps a request always pending, so on a
- * thread slower than the camera the browser runs rendering updates back to back and the timers and messages wait (idle 1.6%
- * measured, TRIED 1530). Here the page asks for a frame at one arm point, only when it will use one: after the rendering update of
- * the last frame (the first task after it, a MessageChannel message), at the taker's `nextAtMs()` (the governor's share rule), or
- * at the last delivered frame plus the smallest `maxGapMs` of the subscribers (the camera meter's keep-alive). Never inside a
- * callback. On a thread that is not slow, `nextAtMs` is already past when the frame ends, so the loop arms at once and every
- * presented frame is taken as before.
- *
- * Long-term mechanism: one arm point, the frame's cost counted to the end of its rendering update (built here and in governor.ts settle).
- */
-/** The callback's metadata (VideoFrameCallbackMetadata); any field may be missing. */
+/** The callback's metadata (VideoFrameCallbackMetadata); any field may be missing. `pulled` marks a frame the loop read itself. */
 export type VideoFrameMeta = {
     presentedFrames?: number;
     mediaTime?: number;
     captureTime?: number;
     expectedDisplayTime?: number;
+    pulled?: boolean;
     [k: string]: unknown;
 };
 /** One delivered frame, told to every subscriber: `taken` and `workMs` are the taker's (false and 0 without one). */
@@ -32,30 +18,42 @@ export type LoopFrame = {
 export type FrameTaker = {
     nextAtMs(): number;
     frame(now: number, meta: VideoFrameMeta | null): boolean;
-    settle(startMs: number, afterMs: number): void;
+    pollMs?: number;
 };
-/** The loop's self-check: the rule held when freeMs >= 0.8 x workMs. */
+export type LoopVariant = "V0" | "V1" | "V2";
+/** The loop's self-check (S5 T14): delivered minus taken is the frames offered and not used; pulled the frames the loop read itself. */
 export type FrameLoopCheck = {
+    variant: LoopVariant;
     armed: number;
     delivered: number;
     taken: number;
+    pulled: number;
     keepAlive: number;
     workMs: number;
-    busyMs: number;
-    freeMs: number;
     presentedFrames: number | null;
+    firstTakenMs: number | null;
+    /** K76: pulled frames whose mediaTime did not rise or sat more than one camera interval off the elapsed time. */
+    pullStampBad: number;
 };
 type LoopVideo = {
     requestVideoFrameCallback?: (cb: (now: number, meta: VideoFrameMeta) => void) => number;
     cancelVideoFrameCallback?: (handle: number) => void;
+    getVideoPlaybackQuality?: () => {
+        totalVideoFrames?: number;
+    };
+    currentTime?: number;
+    readyState?: number;
 };
 /** The loop's clock and task hooks (tests inject a fake thread; the browser's by default). */
 export type FrameLoopDeps = {
     now: () => number;
     setTimer: (fn: () => void, ms: number) => unknown;
     clearTimer: (h: unknown) => void;
-    /** Queue `fn` as a task: the first task after the rendering update that ran the callback. */
-    post: (fn: () => void) => void;
+    /** V2: a user-blocking task after `ms` (scheduler.postTask); absent where the engine has none (V2 is V1 there). */
+    postTask?: ((fn: () => void, ms: number) => unknown) | null;
+};
+export type FrameLoopOptions = {
+    variant?: LoopVariant;
 };
 export declare class VideoFrameLoop {
     private readonly video;
@@ -64,18 +62,26 @@ export declare class VideoFrameLoop {
     private handle;
     private pending;
     private timer;
-    private inCallback;
-    private settling;
+    private inFrame;
     private armedAtMs;
     private lastDeliveredMs;
-    private firstMs;
     private presented;
+    /** presentedFrames minus totalVideoFrames at the last callback (a pulled frame's presentedFrames is on the callback's counter). */
+    private countOffset;
+    private lastTotal;
+    private lastMediaTime;
+    private lastStampMs;
+    private recent;
+    private firstTakenMs;
     private n;
     private onVisible;
+    /** No callback on this engine: frameAdvance.ts decides a new frame (it trusts every read where the count is missing). */
+    private gate;
     private readonly cb;
     private readonly deps;
-    constructor(video: LoopVideo, deps?: Partial<FrameLoopDeps>);
-    /** Whether this engine has the callback at all (else the loop is inert and the timer paths read the video). */
+    readonly variant: LoopVariant;
+    constructor(video: LoopVideo, deps?: Partial<FrameLoopDeps>, opts?: FrameLoopOptions);
+    /** Whether this engine has the callback (else the loop runs the pull path only). */
     get supported(): boolean;
     subscribe(fn: (f: LoopFrame) => void, opts?: {
         maxGapMs?: number;
@@ -84,15 +90,26 @@ export declare class VideoFrameLoop {
     check(): FrameLoopCheck;
     /** The browser's own presented-frame count as of the last delivered frame (null before one). */
     presentedFrames(): number | null;
-    /** The one arm rule: at = min(taker's nextAtMs, last delivered + smallest maxGapMs); at <= now arms now, else one timer to at. */
-    private armAt;
+    /** Start (or restart) the loop when nothing is armed: a callback where the engine has one, else a pull now. */
+    private kick;
+    private clearTimer;
     private request;
-    private onFrame;
+    private total;
+    private onCallback;
+    /** One delivered frame: the taker, the subscribers, then the arm rule, all inside this task. */
+    private deliver;
+    /** The median interval of the last 5 presented frames (null before 2 frames). */
+    private intervalMs;
+    /** The arm rule at the end of a delivered frame's task (S5-SPEC 3.1 item 1). */
+    private arm;
+    private pullAt;
+    /** The pull task: the video's current frame, delivered when it is new; else one callback (push once). */
+    private pull;
     private listen;
     /** No taker and no subscriber: cancel what is armed and stop listening. */
     private idleCheck;
 }
-/** The one loop of this video element (made on first use; `deps` only on that first call, for tests). */
-export declare function frameLoopFor(video: object, deps?: Partial<FrameLoopDeps>): VideoFrameLoop;
+/** The one loop of this video element (made on first use; `deps` and `opts` only on that first call, for tests and the bench). */
+export declare function frameLoopFor(video: object, deps?: Partial<FrameLoopDeps>, opts?: FrameLoopOptions): VideoFrameLoop;
 export {};
 //# sourceMappingURL=videoFrameLoop.d.ts.map

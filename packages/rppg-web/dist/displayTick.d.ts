@@ -89,11 +89,14 @@ export type DeadlineMiss = {
     ms: number;
 };
 /** F4: the tick's own period: the last, the longest and how many periods were measured. */
+/** S5 T14: `longs` holds [start, ms] of every period over TICK_LONG_MS (at most 200), so a reader takes the longest after any moment. */
 export type TickTimer = {
     lastMs: number | null;
     maxMs: number | null;
     n: number;
+    longs: [number, number][];
 };
+export declare const TICK_LONG_MS = 500;
 export type DisplayTickOptions = {
     /** F4: called whenever a bar is broken at run time (deadline_miss rows). */
     onMiss?: (row: DeadlineMiss) => void;

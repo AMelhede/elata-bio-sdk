@@ -276,9 +276,7 @@ describe('MediaPipeFaceFrameSource edge cases', () => {
 
     expect((video as any).requestVideoFrameCallback).toHaveBeenCalled();
     if (vfcCallback) vfcCallback(performance.now(), { mediaTime: 0.5 });
-    // S4: the frame loop arms again in the first task after the rendering update (never inside the callback), then stop cancels it.
-    expect((video as any).requestVideoFrameCallback).toHaveBeenCalledTimes(1);
-    await new Promise((r) => setTimeout(r, 0));
+    // S5 (K75): no governor takes every frame, so the loop pushes: the next request is made inside the callback; stop cancels it.
     expect((video as any).requestVideoFrameCallback).toHaveBeenCalledTimes(2);
 
     await src.stop();

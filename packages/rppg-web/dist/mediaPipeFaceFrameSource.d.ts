@@ -68,9 +68,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private finderMs;
     private canvas;
     private ctx;
-    /** S4: this source is the taker of its video's frame loop (cleared on stop), or runs the timer path (tickTimer). */
+    /** S5: this source is the taker of its video's frame loop (cleared on stop), on every engine. */
     private loopTaken;
-    private tickTimer;
     private smoothedFaceRoi;
     private lastError;
     /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
@@ -166,6 +165,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private playsFile;
     /** Switches this source honours (analysisWidth). */
     readonly fixes: ResolvedRppgFixSwitches;
+    /** F23: the analysis width before the governor's cap (its prediction of a full-width frame). */
+    private fullWidth;
     /** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH with analysisWidth on, else full size as published. */
     private frameSize;
     private detectAndEmit;
