@@ -24,6 +24,8 @@ export type LoadFaceLandmarkerOptions = {
     wasmBase?: string;
     /** URL of the face_landmarker.task model asset. */
     modelAssetPath?: string;
+    /** S1c-SPEC F6: the canvas the finder makes its WebGL context on (MediaPipe makes its own when left out). */
+    canvas?: HTMLCanvasElement | OffscreenCanvas;
 };
 /**
  * Load a FaceLandmarker (with blendshape output) from CDN. Returns null when

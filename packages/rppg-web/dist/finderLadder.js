@@ -16,6 +16,17 @@
  *
  * On rung Z the face is not known (faceKnown() false): a number comes, and "No face" is never said, since only a finder that
  * ran may say a face is gone (READING_ASSUME_FACE; false makes rung Z answer no face).
+ *
+ * S1c-SPEC F6, a finder that is alive but blind: "no face" from one finder cannot be told from a broken finder without a picture
+ * whose answer is known. Long-term mechanism: every "no face" is checked against a known answer before it is believed (built
+ * for synchronous rungs). The browser's word first: a rung whose finder reports its WebGL context lost (contextLost(), from
+ * webglcontextlost or isContextLost()) is dropped at its next answer. Then the rung's own picture: the ladder keeps a copy
+ * (LADDER_COPY_W wide at most, refreshed at most every LADDER_COPY_EVERY_MS) of the last frame in which the current rung found
+ * a face; at the second no-face answer in a row the rung is asked once on that copy. No face there: the rung is blind and
+ * dropped ("failed its own picture"), and the next rung answers the frame. A face there: the person left, the "no face"
+ * stands, asked again every LADDER_RECHECK_MS while it lasts. A rung that never found a face and answers none for
+ * LADDER_SECOND_OPINION ms gets one second opinion from the next rung (loaded once): a face there drops it. Open: a blind
+ * asynchronous rung (latestAnswer) is not checked on its copy, only by its silence watchdog.
  */
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { takePreloadedFaceModel } from "./rppgPreload.js";
@@ -31,6 +42,15 @@ export const ASSUMED_BOX_H = 0.5;
 export const READING_ASSUME_FACE = true;
 /** Answer times kept per rung for its median. */
 const TOOK_KEEP = 15;
+/** F6: the kept copy of the last frame with a found face: at most this wide, refreshed at most this often. */
+export const LADDER_COPY_W = 256;
+export const LADDER_COPY_EVERY_MS = 2000;
+/** F6: while "no face" lasts, the rung is asked on its kept copy again this often. */
+export const LADDER_RECHECK_MS = 10000;
+/** F6 (owner item 2): a rung that never found a face and answers none this long gets one second opinion from the next rung. */
+export const LADDER_SECOND_OPINION = 5000;
+/** F6: no-face answers in a row before the rung is asked on its kept copy. */
+const COPY_CHECK_AT = 2;
 const median = (xs) => {
     if (!xs.length)
         return null;
@@ -68,9 +88,15 @@ export class FinderLadder {
         this.closed = false;
         /** F5: when the answer behind the newest frame was asked (an asynchronous rung's answer can stand for several frames); null on rung Z. */
         this.answerAt = null;
+        /** F6: the kept copy, its time and the rung that found the face in it; the second opinion's state. */
+        this.copy = null;
+        this.copyAtMs = null;
+        this.copyBy = null;
+        this.secondOpinion = "none";
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
-        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null }));
+        this.copier = opts.copyFrame ?? copyFrame;
+        this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null, noFace: 0, noFaceFromMs: null, checkedAtMs: null, everFound: false }));
         for (const r of this.rungs)
             if (!r.def.lazy)
                 this.load(r);
@@ -139,6 +165,11 @@ export class FinderLadder {
     ask(r, image, ts, t) {
         const f = r.finder;
         r.waitFromMs ?? (r.waitFromMs = t);
+        // F6: the browser's word first: a lost WebGL context answers nothing true.
+        if (this.lost(f)) {
+            this.drop(r, "context lost");
+            return undefined;
+        }
         let res;
         const t0 = this.now();
         try {
@@ -178,6 +209,91 @@ export class FinderLadder {
         const lm = this.found(a.landmarks);
         return { faceLandmarks: lm ? [lm] : [] };
     }
+    lost(f) {
+        try {
+            return f.contextLost?.() === true;
+        }
+        catch {
+            return false;
+        }
+    }
+    /** F6: a found face on rung r: the run of no-face answers ends, and the kept copy is refreshed when due. */
+    foundOn(r, image, t) {
+        r.noFace = 0;
+        r.noFaceFromMs = null;
+        r.checkedAtMs = null;
+        r.everFound = true;
+        if (this.copyBy === r.def.name && this.copyAtMs != null && t - this.copyAtMs < LADDER_COPY_EVERY_MS)
+            return;
+        try {
+            const c = this.copier(image, this.copy);
+            if (c) {
+                this.copy = c;
+                this.copyAtMs = t;
+                this.copyBy = r.def.name;
+            }
+        }
+        catch {
+            // a frame that cannot be copied leaves the last copy
+        }
+    }
+    /**
+     * F6: a no-face answer from rung r. "dropped": r is blind (its kept copy shows no face, or its context is lost) and the next
+     * rung answers the frame; "stands": the answer is believed; a result: the second opinion found a face (r is dropped).
+     */
+    noFaceOn(r, image, ts, t) {
+        r.noFace += 1;
+        r.noFaceFromMs ?? (r.noFaceFromMs = t);
+        const f = r.finder;
+        if (this.lost(f)) {
+            this.drop(r, "context lost");
+            return "dropped";
+        }
+        const sync = typeof f.latestAnswer !== "function";
+        const copyDue = r.checkedAtMs == null ? r.noFace >= COPY_CHECK_AT : t - r.checkedAtMs >= LADDER_RECHECK_MS;
+        if (sync && copyDue && this.copy && this.copyBy === r.def.name) {
+            r.checkedAtMs = t;
+            let seen = true;
+            try {
+                // Just after the frame's own time: a VIDEO-mode finder needs its times to grow.
+                seen = (f.detectForVideo(this.copy, ts + 0.5)?.faceLandmarks?.[0]?.length ?? 0) > 0;
+            }
+            catch {
+                seen = false;
+            }
+            if (!seen) {
+                this.drop(r, "failed its own picture");
+                return "dropped";
+            }
+            return "stands";
+        }
+        // Never found a face and "no face" for LADDER_SECOND_OPINION: one second opinion from the next rung.
+        if (!r.everFound && this.secondOpinion !== "done" && t - r.noFaceFromMs >= LADDER_SECOND_OPINION) {
+            const i = this.rungs.indexOf(r);
+            const next = this.rungs.slice(i + 1).find((x) => x.status !== "dropped");
+            if (!next) {
+                this.secondOpinion = "done";
+                return "stands";
+            }
+            this.secondOpinion = "pending";
+            if (next.status === "idle")
+                this.load(next);
+            if (next.status !== "ready")
+                return "stands";
+            const res = this.ask(next, image, ts, t);
+            if (!res) {
+                if (next.status === "dropped")
+                    this.secondOpinion = "done";
+                return "stands";
+            }
+            this.secondOpinion = "done";
+            if (res.faceLandmarks?.[0]?.length) {
+                this.drop(r, "second opinion found a face");
+                return res;
+            }
+        }
+        return "stands";
+    }
     detectForVideo(image, timestampMs) {
         const t = this.now();
         this.firstFrameMs ?? (this.firstFrameMs = t);
@@ -185,14 +301,33 @@ export class FinderLadder {
         let res;
         let by = "Z";
         this.answerAt = null;
-        for (const r of this.rungs) {
+        for (let i = 0; i < this.rungs.length; i++) {
+            const r = this.rungs[i];
             if (r.status !== "ready")
                 continue;
             res = this.ask(r, image, timestampMs, t);
-            if (res) {
-                by = r.def.name;
-                break;
+            if (!res)
+                continue;
+            if (res.faceLandmarks?.[0]?.length)
+                this.foundOn(r, image, t);
+            else {
+                const v = this.noFaceOn(r, image, timestampMs, t);
+                if (v === "dropped") {
+                    res = undefined;
+                    this.answerAt = null;
+                    continue;
+                }
+                if (v !== "stands") {
+                    res = v;
+                    const j = this.rungs.findIndex((x, k) => k > i && x.status === "ready");
+                    by = j >= 0 ? this.rungs[j].def.name : r.def.name;
+                    if (j >= 0)
+                        this.foundOn(this.rungs[j], image, t);
+                    break;
+                }
             }
+            by = r.def.name;
+            break;
         }
         this.wakeLazy(t);
         if (by !== this.current) {
@@ -252,10 +387,84 @@ export class FinderLadder {
         }
     }
 }
-/** Rung A, the library's own finder: a face model preloadRppg started, else MediaPipe FaceLandmarker from its CDN. */
+/** F6: the default kept copy: the frame drawn into a canvas LADDER_COPY_W wide at most (null with no document or no 2D context). */
+export function copyFrame(image, reuse) {
+    const v = image;
+    const w0 = v.videoWidth || image.width || 0;
+    const h0 = v.videoHeight || image.height || 0;
+    if (!w0 || !h0 || typeof document === "undefined")
+        return null;
+    const w = Math.min(LADDER_COPY_W, w0);
+    const h = Math.max(1, Math.round((h0 * w) / w0));
+    const c = reuse ?? document.createElement("canvas");
+    if (c.width !== w)
+        c.width = w;
+    if (c.height !== h)
+        c.height = h;
+    const ctx = c.getContext("2d");
+    if (!ctx)
+        return null;
+    ctx.drawImage(image, 0, 0, w, h);
+    return c;
+}
+/**
+ * F6: the canvas MediaPipe would make for itself (its own rule: an OffscreenCanvas where it exists, except Safari before 17,
+ * else a canvas element), made here so the ladder hears webglcontextlost on it. Null where neither exists.
+ */
+export function finderCanvas() {
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "";
+    const safari = ua.includes("Safari") && !ua.includes("Chrome");
+    const ver = ua.match(/Version\/([\d]+).*Safari/);
+    const offscreen = typeof OffscreenCanvas !== "undefined" && (!safari || (ver != null && parseInt(ver[1], 10) >= 17));
+    let canvas = null;
+    if (offscreen)
+        canvas = new OffscreenCanvas(1, 1);
+    else if (typeof document !== "undefined")
+        canvas = document.createElement("canvas");
+    if (!canvas)
+        return null;
+    let lostSeen = false;
+    try {
+        canvas.addEventListener?.("webglcontextlost", () => {
+            lostSeen = true;
+        });
+    }
+    catch {
+        // no events: isContextLost below still answers
+    }
+    const c = canvas;
+    // The finder's own context, read once after it is made (getContext of the same type returns it, never a second one).
+    let gl;
+    return {
+        canvas: c,
+        lost: () => {
+            if (lostSeen)
+                return true;
+            if (gl === undefined) {
+                try {
+                    gl = c.getContext("webgl2") ?? null;
+                }
+                catch {
+                    gl = null;
+                }
+            }
+            return gl != null && typeof gl.isContextLost === "function" && gl.isContextLost();
+        },
+    };
+}
+/** Rung A, the library's own finder: a face model preloadRppg started, else MediaPipe FaceLandmarker from its CDN (F6: on a canvas whose lost context the ladder hears). */
 export function mediaPipeRung(options) {
     return {
         name: "A",
-        load: async () => (await (takePreloadedFaceModel() ?? Promise.resolve(null))) ?? (await loadFaceLandmarker(options)),
+        load: async () => {
+            const pre = await (takePreloadedFaceModel() ?? Promise.resolve(null));
+            if (pre)
+                return pre;
+            const fc = options?.canvas ? null : finderCanvas();
+            const f = (await loadFaceLandmarker(fc ? { ...options, canvas: fc.canvas } : options));
+            if (f && fc)
+                f.contextLost = fc.lost;
+            return f;
+        },
     };
 }

@@ -7,6 +7,8 @@ import {
 	LADDER_READY_MS,
 	LADDER_SILENT_MS,
 	LADDER_THROWS,
+	LADDER_RECHECK_MS,
+	LADDER_SECOND_OPINION,
 	type LadderFinder,
 } from "../finderLadder";
 import type { FaceLandmarkerPoint } from "../mediapipeLoader";
@@ -183,5 +185,122 @@ describe("K8: the finder ladder", () => {
 		expect(Math.min(...xs)).toBeCloseTo(0.3, 1);
 		expect(ladder.selfCheck().rungs[1]).toMatchObject({ status: "dropped" });
 		expect(ladder.selfCheck().rungs[1].dropped).toMatch(/blocked/);
+	});
+});
+
+// S1c-SPEC F6 (K20 to K23): a finder that is alive but blind. Pictures are tokens; the kept copy is the token it was made from.
+describe("F6: every no-face answer is checked against a known answer", () => {
+	type Pic = { pic: "face" | "wall" };
+	const pic = (p: Pic["pic"]) => ({ pic: p }) as unknown as HTMLCanvasElement;
+	const copier = (image: HTMLVideoElement | HTMLCanvasElement) => ({ pic: (image as unknown as Pic).pic, copy: true }) as unknown as HTMLCanvasElement;
+	/** A synchronous finder that sees a face on a "face" picture, blind (none on everything) from call `blindFrom` on, or after `lost` turns true. */
+	function seer(blindFrom = Infinity) {
+		const f = {
+			calls: 0,
+			lostNow: false,
+			detectForVideo(image: HTMLVideoElement | HTMLCanvasElement) {
+				f.calls += 1;
+				const blind = f.calls > blindFrom || f.lostNow;
+				return { faceLandmarks: !blind && (image as unknown as Pic).pic === "face" ? [FACE] : [] };
+			},
+			contextLost: () => f.lostNow,
+		};
+		return f;
+	}
+
+	it("K20: rung A answers none from frame 100 on the same picture: dropped within 3 answers, never two no-face answers believed", () => {
+		let t = 0;
+		const a = seer(100);
+		const ladder = new FinderLadder([{ name: "A", load: () => a }], { now: () => t, copyFrame: copier });
+		let believed = 0;
+		let droppedAt: number | null = null;
+		for (let k = 0; k < 200; k++) {
+			t = (k * S) / 15;
+			const res = ladder.detectForVideo(pic("face"), t);
+			if (ladder.faceKnown() && !res.faceLandmarks[0]?.length) believed += 1;
+			else expect(res.faceLandmarks.length).toBe(1);
+			if (ladder.rung() === "Z" && droppedAt == null) droppedAt = k;
+		}
+		expect(droppedAt).not.toBeNull();
+		expect(droppedAt!).toBeLessThanOrEqual(100 + 3);
+		expect(believed).toBeLessThanOrEqual(1);
+		expect(ladder.selfCheck().rungs[0].dropped).toBe("failed its own picture");
+	});
+
+	it("K21: the picture turns to a wall at frame 100: A finds the face on its kept copy, the no-face stands, A stays", () => {
+		let t = 0;
+		const a = seer();
+		const ladder = new FinderLadder([{ name: "A", load: () => a }], { now: () => t, copyFrame: copier });
+		let noFace = 0;
+		for (let k = 0; k < 400; k++) {
+			t = (k * S) / 15;
+			const res = ladder.detectForVideo(pic(k < 100 ? "face" : "wall"), t);
+			if (k >= 100 && ladder.faceKnown() && res.faceLandmarks.length === 0) noFace += 1;
+		}
+		expect(ladder.rung()).toBe("A");
+		expect(ladder.selfCheck().rungs[0].status).toBe("ready");
+		expect(noFace).toBe(300);
+		// Asked on its copy at the 2nd no-face answer and again every LADDER_RECHECK_MS: 300 frames, 2 extra asks over 20 s.
+		expect(a.calls).toBe(400 + 1 + Math.floor((299 - 1) / 15 / (LADDER_RECHECK_MS / S)));
+	});
+
+	it("K22: A blind from frame 0, B finds the face: A is dropped once B is ready (second opinion after LADDER_SECOND_OPINION)", async () => {
+		let t = 0;
+		const a = seer(0);
+		const b = seer();
+		let bLoads = 0;
+		const ladder = new FinderLadder(
+			[{ name: "A", load: () => a }, { name: "B", load: () => { bLoads += 1; return Promise.resolve(b); }, lazy: true }],
+			{ now: () => t, copyFrame: copier },
+		);
+		let gotB: number | null = null;
+		for (let k = 0; k < 300; k++) {
+			t = (k * S) / 15;
+			ladder.detectForVideo(pic("face"), t);
+			await flush();
+			if (ladder.rung() === "B" && gotB == null) gotB = t;
+		}
+		expect(LADDER_SECOND_OPINION).toBe(5000);
+		expect(bLoads).toBe(1);
+		expect(gotB).not.toBeNull();
+		expect(gotB!).toBeGreaterThanOrEqual(LADDER_SECOND_OPINION);
+		expect(gotB!).toBeLessThanOrEqual(LADDER_SECOND_OPINION + 500);
+		expect(ladder.selfCheck().rungs[0].dropped).toBe("second opinion found a face");
+	});
+
+	it("K22b: A never found a face, B finds none either: the no-face stands, A stays, B loaded once", async () => {
+		let t = 0;
+		const a = seer();
+		const b = seer();
+		let bLoads = 0;
+		const ladder = new FinderLadder(
+			[{ name: "A", load: () => a }, { name: "B", load: () => { bLoads += 1; return Promise.resolve(b); }, lazy: true }],
+			{ now: () => t, copyFrame: copier },
+		);
+		for (let k = 0; k < 300; k++) {
+			t = (k * S) / 15;
+			ladder.detectForVideo(pic("wall"), t);
+			await flush();
+		}
+		expect(bLoads).toBe(1);
+		expect(ladder.rung()).toBe("A");
+		expect(ladder.selfCheck().rungs[0].status).toBe("ready");
+	});
+
+	it("K23: context lost: dropped at the next answer", () => {
+		let t = 0;
+		const a = seer();
+		const ladder = new FinderLadder([{ name: "A", load: () => a }], { now: () => t, copyFrame: copier });
+		for (let k = 0; k < 50; k++) { t = (k * S) / 15; ladder.detectForVideo(pic("face"), t); }
+		expect(ladder.rung()).toBe("A");
+		a.lostNow = true;
+		const calls = a.calls;
+		t += S / 15;
+		const res = ladder.detectForVideo(pic("face"), t);
+		expect(a.calls).toBe(calls);
+		expect(ladder.rung()).toBe("Z");
+		expect(res.faceLandmarks.length).toBe(1);
+		expect(ladder.faceKnown()).toBe(false);
+		expect(ladder.selfCheck().rungs[0].dropped).toBe("context lost");
 	});
 });

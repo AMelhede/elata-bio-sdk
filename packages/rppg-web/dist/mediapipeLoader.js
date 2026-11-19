@@ -37,6 +37,7 @@ export async function loadFaceLandmarker(options = {}) {
         numFaces: 1,
         outputFaceBlendshapes: true,
         outputFacialTransformationMatrixes: false,
+        ...(options.canvas ? { canvas: options.canvas } : {}),
     });
     return landmarker;
 }

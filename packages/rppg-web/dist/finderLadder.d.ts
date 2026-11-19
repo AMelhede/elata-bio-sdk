@@ -16,6 +16,17 @@
  *
  * On rung Z the face is not known (faceKnown() false): a number comes, and "No face" is never said, since only a finder that
  * ran may say a face is gone (READING_ASSUME_FACE; false makes rung Z answer no face).
+ *
+ * S1c-SPEC F6, a finder that is alive but blind: "no face" from one finder cannot be told from a broken finder without a picture
+ * whose answer is known. Long-term mechanism: every "no face" is checked against a known answer before it is believed (built
+ * for synchronous rungs). The browser's word first: a rung whose finder reports its WebGL context lost (contextLost(), from
+ * webglcontextlost or isContextLost()) is dropped at its next answer. Then the rung's own picture: the ladder keeps a copy
+ * (LADDER_COPY_W wide at most, refreshed at most every LADDER_COPY_EVERY_MS) of the last frame in which the current rung found
+ * a face; at the second no-face answer in a row the rung is asked once on that copy. No face there: the rung is blind and
+ * dropped ("failed its own picture"), and the next rung answers the frame. A face there: the person left, the "no face"
+ * stands, asked again every LADDER_RECHECK_MS while it lasts. A rung that never found a face and answers none for
+ * LADDER_SECOND_OPINION ms gets one second opinion from the next rung (loaded once): a face there drops it. Open: a blind
+ * asynchronous rung (latestAnswer) is not checked on its copy, only by its silence watchdog.
  */
 import { type FaceLandmarkerLike, type FaceLandmarkerPoint, type FaceLandmarkerResult, type LoadFaceLandmarkerOptions } from "./mediapipeLoader.js";
 export declare const LADDER_READY_MS = 8000;
@@ -28,6 +39,13 @@ export declare const ASSUMED_BOX_W = 0.4;
 export declare const ASSUMED_BOX_H = 0.5;
 /** SPEC-UNIVERSAL section 6 item 1a: with no finder answer, a number from the assumed box at level low, faceKnown false. */
 export declare const READING_ASSUME_FACE = true;
+/** F6: the kept copy of the last frame with a found face: at most this wide, refreshed at most this often. */
+export declare const LADDER_COPY_W = 256;
+export declare const LADDER_COPY_EVERY_MS = 2000;
+/** F6: while "no face" lasts, the rung is asked on its kept copy again this often. */
+export declare const LADDER_RECHECK_MS = 10000;
+/** F6 (owner item 2): a rung that never found a face and answers none this long gets one second opinion from the next rung. */
+export declare const LADDER_SECOND_OPINION = 5000;
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
 export type FinderAnswer = {
     atMs: number;
@@ -37,7 +55,11 @@ export type FinderAnswer = {
 /** A rung's finder: the library's face finder surface, plus latestAnswer for one that answers later than it is asked. */
 export type LadderFinder = FaceLandmarkerLike & {
     latestAnswer?: () => FinderAnswer | null;
+    /** F6: true once the finder's WebGL context is lost (webglcontextlost, or isContextLost()). */
+    contextLost?: () => boolean;
 };
+/** F6: makes the kept copy of a frame (default: a canvas LADDER_COPY_W wide at most); null when the frame cannot be copied. */
+export type FrameCopier = (image: HTMLVideoElement | HTMLCanvasElement, reuse: HTMLCanvasElement | null) => HTMLCanvasElement | null;
 export type LadderRung = {
     name: string;
     load: () => Promise<LadderFinder | null> | LadderFinder | null;
@@ -78,9 +100,16 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private readonly assumeFace;
     /** F5: when the answer behind the newest frame was asked (an asynchronous rung's answer can stand for several frames); null on rung Z. */
     private answerAt;
+    /** F6: the kept copy, its time and the rung that found the face in it; the second opinion's state. */
+    private copy;
+    private copyAtMs;
+    private copyBy;
+    private readonly copier;
+    private secondOpinion;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
+        copyFrame?: FrameCopier;
     });
     private load;
     private drop;
@@ -90,6 +119,14 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private found;
     /** One rung asked for this frame: its result, or undefined when it has no answer to give (the next rung answers). */
     private ask;
+    private lost;
+    /** F6: a found face on rung r: the run of no-face answers ends, and the kept copy is refreshed when due. */
+    private foundOn;
+    /**
+     * F6: a no-face answer from rung r. "dropped": r is blind (its kept copy shows no face, or its context is lost) and the next
+     * rung answers the frame; "stands": the answer is believed; a result: the second opinion found a face (r is dropped).
+     */
+    private noFaceOn;
     detectForVideo(image: HTMLVideoElement | HTMLCanvasElement, timestampMs: number): FaceLandmarkerResult;
     private whyOf;
     /** The rung that answered the newest frame ("Z": the assumed box). */
@@ -101,7 +138,17 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     selfCheck(): LadderSelfCheck;
     close(): void;
 }
-/** Rung A, the library's own finder: a face model preloadRppg started, else MediaPipe FaceLandmarker from its CDN. */
+/** F6: the default kept copy: the frame drawn into a canvas LADDER_COPY_W wide at most (null with no document or no 2D context). */
+export declare function copyFrame(image: HTMLVideoElement | HTMLCanvasElement, reuse: HTMLCanvasElement | null): HTMLCanvasElement | null;
+/**
+ * F6: the canvas MediaPipe would make for itself (its own rule: an OffscreenCanvas where it exists, except Safari before 17,
+ * else a canvas element), made here so the ladder hears webglcontextlost on it. Null where neither exists.
+ */
+export declare function finderCanvas(): {
+    canvas: HTMLCanvasElement | OffscreenCanvas;
+    lost: () => boolean;
+} | null;
+/** Rung A, the library's own finder: a face model preloadRppg started, else MediaPipe FaceLandmarker from its CDN (F6: on a canvas whose lost context the ladder hears). */
 export declare function mediaPipeRung(options?: LoadFaceLandmarkerOptions): LadderRung;
 export {};
 //# sourceMappingURL=finderLadder.d.ts.map

@@ -34,6 +34,8 @@ export type LoadFaceLandmarkerOptions = {
 	wasmBase?: string;
 	/** URL of the face_landmarker.task model asset. */
 	modelAssetPath?: string;
+	/** S1c-SPEC F6: the canvas the finder makes its WebGL context on (MediaPipe makes its own when left out). */
+	canvas?: HTMLCanvasElement | OffscreenCanvas;
 };
 
 const DEFAULT_VISION_CDN =
@@ -72,6 +74,7 @@ export async function loadFaceLandmarker(
 		numFaces: 1,
 		outputFaceBlendshapes: true,
 		outputFacialTransformationMatrixes: false,
+		...(options.canvas ? { canvas: options.canvas } : {}),
 	});
 	return landmarker as FaceLandmarkerLike;
 }
