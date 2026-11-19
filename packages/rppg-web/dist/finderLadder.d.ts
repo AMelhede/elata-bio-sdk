@@ -76,6 +76,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private closed;
     private readonly now;
     private readonly assumeFace;
+    /** F5: when the answer behind the newest frame was asked (an asynchronous rung's answer can stand for several frames); null on rung Z. */
+    private answerAt;
     constructor(rungs: LadderRung[], opts?: {
         now?: () => number;
         assumeFace?: boolean;
@@ -92,6 +94,8 @@ export declare class FinderLadder implements FaceLandmarkerLike {
     private whyOf;
     /** The rung that answered the newest frame ("Z": the assumed box). */
     rung(): string;
+    /** F5: when the answer behind the newest frame was asked (on this ladder's clock), null on rung Z: a new value is a new answer. */
+    answerAtMs(): number | null;
     /** Whether a finder that ran answered the newest frame (false on rung Z, and before the first frame). */
     faceKnown(): boolean;
     selfCheck(): LadderSelfCheck;

@@ -102,6 +102,8 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	private lastError: FrameSourceError | null = null;
 	/** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
 	private health = new FrameHealth();
+	/** F5: the finder answer time behind the last frame (FinderLadder.answerAtMs), so a kept answer counts once. */
+	private answerSeenAt: number | null = null;
 	/** G4 on the track-feed path: its own frame clock (trackFrame.timestamp) gets the same clock check. */
 	private trackHealth = new FrameHealth();
 	/**
@@ -424,9 +426,12 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 
 		let landmarks: FaceLandmarkPoint[] | null = null;
 		let blendshapes: FrameBlendshape[] | undefined;
+		// F5: what a finder that looked at a picture newer than the last answer said (null: no answer this frame).
+		let faceAnswer: boolean | null = null;
 		if (this.asyncFinder) {
 			const finder = this.asyncFinder;
 			for (const r of finder.take()) {
+				faceAnswer = !!(r.landmarks && r.landmarks.length);
 				const prev = this.lastFound;
 				if (r.landmarks && r.landmarks.length && prev && r.atMs > prev.atMs) {
 					const a = faceSpan(prev.landmarks), b = faceSpan(r.landmarks as FaceLandmarkPoint[]);
@@ -472,6 +477,12 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 					now,
 				);
 				landmarks = result?.faceLandmarks?.[0] ?? null;
+				// A finder ladder on its assumed box (rung Z) answered nothing: the face is not known.
+				// An answer the ladder keeps for several frames counts once (answerAtMs unchanged: no new answer).
+				const ladder = this.faceLandmarker as { faceKnown?: () => boolean; answerAtMs?: () => number | null };
+				const at = typeof ladder.answerAtMs === "function" ? ladder.answerAtMs() : now;
+				faceAnswer = (typeof ladder.faceKnown === "function" && !ladder.faceKnown()) || at == null || at === this.answerSeenAt ? null : !!(landmarks && landmarks.length);
+				if (at != null) this.answerSeenAt = at;
 				const prev = this.lastFound;
 				if (landmarks && landmarks.length && prev && now > prev.atMs) {
 					const a = faceSpan(prev.landmarks), b = faceSpan(landmarks);
@@ -539,6 +550,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 				frame.landmarks = landmarks;
 			}
 			if (blendshapes) frame.blendshapes = blendshapes;
+			frame.faceAnswer = faceAnswer;
 			if (this.onFrame) this.onFrame(frame);
 		} catch (error) {
 			this.reportError("capture_failed", "capture", error);

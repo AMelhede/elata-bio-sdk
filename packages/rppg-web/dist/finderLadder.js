@@ -66,6 +66,8 @@ export class FinderLadder {
         this.known = false;
         this.changes = [];
         this.closed = false;
+        /** F5: when the answer behind the newest frame was asked (an asynchronous rung's answer can stand for several frames); null on rung Z. */
+        this.answerAt = null;
         this.now = opts.now ?? (() => performance.now());
         this.assumeFace = opts.assumeFace ?? READING_ASSUME_FACE;
         this.rungs = rungs.map((def) => ({ def, status: "idle", finder: null, readyAtMs: null, throws: 0, answerAtMs: null, waitFromMs: null, tooks: [], dropped: null }));
@@ -151,6 +153,7 @@ export class FinderLadder {
         r.throws = 0;
         if (typeof f.latestAnswer !== "function") {
             r.answerAtMs = t;
+            this.answerAt = t;
             r.tooks.push(this.now() - t0);
             if (r.tooks.length > TOOK_KEEP)
                 r.tooks.shift();
@@ -171,6 +174,7 @@ export class FinderLadder {
         }
         if (!a || t - a.atMs > this.keepMs(r))
             return undefined;
+        this.answerAt = a.atMs;
         const lm = this.found(a.landmarks);
         return { faceLandmarks: lm ? [lm] : [] };
     }
@@ -180,6 +184,7 @@ export class FinderLadder {
         this.wakeLazy(t);
         let res;
         let by = "Z";
+        this.answerAt = null;
         for (const r of this.rungs) {
             if (r.status !== "ready")
                 continue;
@@ -211,6 +216,10 @@ export class FinderLadder {
     /** The rung that answered the newest frame ("Z": the assumed box). */
     rung() {
         return this.current;
+    }
+    /** F5: when the answer behind the newest frame was asked (on this ladder's clock), null on rung Z: a new value is a new answer. */
+    answerAtMs() {
+        return this.answerAt;
     }
     /** Whether a finder that ran answered the newest frame (false on rung Z, and before the first frame). */
     faceKnown() {

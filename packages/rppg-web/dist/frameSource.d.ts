@@ -27,6 +27,12 @@ export type Frame = {
     landmarks?: FaceLandmarkPoint[];
     /** Face blendshape coefficients (valence/arousal input), when available. */
     blendshapes?: FrameBlendshape[];
+    /**
+     * F5 (S1c-SPEC M5): what a face finder that looked at THIS picture said: true a face, false no face, null no finder answered
+     * this frame (landmarks reused, an answer older than its keep time, the assumed box, a finder that threw, a frame taken
+     * without a finder call). Left out by a source that does not say: the frame's box stands for the answer (a box, a face).
+     */
+    faceAnswer?: boolean | null;
 };
 export interface FrameSource {
     onFrame: ((frame: Frame) => void) | null;

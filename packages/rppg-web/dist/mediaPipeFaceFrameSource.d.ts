@@ -67,6 +67,8 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
     private lastError;
     /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
     private health;
+    /** F5: the finder answer time behind the last frame (FinderLadder.answerAtMs), so a kept answer counts once. */
+    private answerSeenAt;
     /** G4 on the track-feed path: its own frame clock (trackFrame.timestamp) gets the same clock check. */
     private trackHealth;
     /**

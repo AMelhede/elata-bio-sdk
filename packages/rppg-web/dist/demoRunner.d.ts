@@ -165,6 +165,14 @@ export type DemoRunnerError = {
 /** How long without a face (face tracking on) before the session stops reporting and the analysis restarts when the face returns. */
 export declare const FACE_GONE_RESET_MS = 1000;
 /**
+ * F5 (S1c-SPEC M5): the face is gone only on this many no-face finder answers in a row (frames with no answer between them
+ * neither break nor extend the run), spanning FACE_GONE_RESET_MS or more on the frame clock. Silence (no frame, a slow
+ * answer, a stale box) is no knowledge: only a finder that looked at a newer picture and found no face knows the face left.
+ */
+export declare const FACE_GONE_ANSWERS = 2;
+/** The face state the session and the page share (F5): "in" a finder found it, "gone" FACE_GONE_ANSWERS no-face answers, "unknown" no answer yet. */
+export type FaceStateWord = "in" | "gone" | "unknown";
+/**
  * A break in the frames (fix noFramesNoReading): none for longer than this by the wall clock, and the
  * session reports no reading; a jump of the frames' own clock longer than this either way, and the
  * analysis starts afresh (a smaller step back is a frame out of order, dropped). The same bound the
@@ -197,6 +205,9 @@ export declare class DemoRunner {
     private fuser;
     /** Timestamp of the first frame of the current run without a face; null while a face is in view. */
     private noFaceSinceMs;
+    /** F5: the last finder answer (true face, false none, null none yet) and the run of no-face answers (first time, count). */
+    private lastAnswer;
+    private noAnswerRun;
     private noFaceLastMs;
     /** When the face last came back after an absence long enough to restart the analysis, or the frames after a break in them; null if never. */
     private analysisRestartMs;
@@ -253,6 +264,15 @@ export declare class DemoRunner {
      * "no face" against their own clock.
      */
     getLastFaceBox(): LastFaceBox | null;
+    /**
+     * F5: the face as finder answers know it: "gone" after FACE_GONE_ANSWERS no-face answers in a row spanning
+     * FACE_GONE_RESET_MS or more, "in" after a found face (and through frames with no answer since), "unknown" before any answer.
+     */
+    faceState(): FaceStateWord;
+    /** F8: the newest finder answer said no face (a number from then on would hold no frame with a face newer than the last). */
+    noFaceAnswered(): boolean;
+    /** F5: one frame's finder answer (Frame.faceAnswer; left out: the frame's box stands for it). */
+    private noteAnswer;
     start(): Promise<void>;
     stop(): Promise<void>;
     getDiagnostics(): DemoRunnerDiagnostics;

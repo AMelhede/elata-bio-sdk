@@ -103,6 +103,8 @@ export class FinderLadder implements FaceLandmarkerLike {
 	private closed = false;
 	private readonly now: () => number;
 	private readonly assumeFace: boolean;
+	/** F5: when the answer behind the newest frame was asked (an asynchronous rung's answer can stand for several frames); null on rung Z. */
+	private answerAt: number | null = null;
 
 	constructor(rungs: LadderRung[], opts: { now?: () => number; assumeFace?: boolean } = {}) {
 		this.now = opts.now ?? (() => performance.now());
@@ -183,6 +185,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 		r.throws = 0;
 		if (typeof f.latestAnswer !== "function") {
 			r.answerAtMs = t;
+			this.answerAt = t;
 			r.tooks.push(this.now() - t0);
 			if (r.tooks.length > TOOK_KEEP) r.tooks.shift();
 			this.found(res?.faceLandmarks?.[0]);
@@ -200,6 +203,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 			return undefined;
 		}
 		if (!a || t - a.atMs > this.keepMs(r)) return undefined;
+		this.answerAt = a.atMs;
 		const lm = this.found(a.landmarks);
 		return { faceLandmarks: lm ? [lm] : [] };
 	}
@@ -210,6 +214,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 		this.wakeLazy(t);
 		let res: FaceLandmarkerResult | undefined;
 		let by = "Z";
+		this.answerAt = null;
 		for (const r of this.rungs) {
 			if (r.status !== "ready") continue;
 			res = this.ask(r, image, timestampMs, t);
@@ -238,6 +243,11 @@ export class FinderLadder implements FaceLandmarkerLike {
 	/** The rung that answered the newest frame ("Z": the assumed box). */
 	rung(): string {
 		return this.current;
+	}
+
+	/** F5: when the answer behind the newest frame was asked (on this ladder's clock), null on rung Z: a new value is a new answer. */
+	answerAtMs(): number | null {
+		return this.answerAt;
 	}
 
 	/** Whether a finder that ran answered the newest frame (false on rung Z, and before the first frame). */

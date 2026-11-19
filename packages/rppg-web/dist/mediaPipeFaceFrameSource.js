@@ -81,6 +81,8 @@ export class MediaPipeFaceFrameSource {
         this.lastError = null;
         /** G4 (frameHealth.ts): the frame clock check, the frozen picture and failed reads. */
         this.health = new FrameHealth();
+        /** F5: the finder answer time behind the last frame (FinderLadder.answerAtMs), so a kept answer counts once. */
+        this.answerSeenAt = null;
         /** G4 on the track-feed path: its own frame clock (trackFrame.timestamp) gets the same clock check. */
         this.trackHealth = new FrameHealth();
         /**
@@ -389,9 +391,12 @@ export class MediaPipeFaceFrameSource {
         }
         let landmarks = null;
         let blendshapes;
+        // F5: what a finder that looked at a picture newer than the last answer said (null: no answer this frame).
+        let faceAnswer = null;
         if (this.asyncFinder) {
             const finder = this.asyncFinder;
             for (const r of finder.take()) {
+                faceAnswer = !!(r.landmarks && r.landmarks.length);
                 const prev = this.lastFound;
                 if (r.landmarks && r.landmarks.length && prev && r.atMs > prev.atMs) {
                     const a = faceSpan(prev.landmarks), b = faceSpan(r.landmarks);
@@ -442,6 +447,13 @@ export class MediaPipeFaceFrameSource {
                     this.reuseRun = 0;
                     const result = this.faceLandmarker.detectForVideo(this.fixes.analysisWidth || trackFrame ? this.canvas : this.video, now);
                     landmarks = result?.faceLandmarks?.[0] ?? null;
+                    // A finder ladder on its assumed box (rung Z) answered nothing: the face is not known.
+                    // An answer the ladder keeps for several frames counts once (answerAtMs unchanged: no new answer).
+                    const ladder = this.faceLandmarker;
+                    const at = typeof ladder.answerAtMs === "function" ? ladder.answerAtMs() : now;
+                    faceAnswer = (typeof ladder.faceKnown === "function" && !ladder.faceKnown()) || at == null || at === this.answerSeenAt ? null : !!(landmarks && landmarks.length);
+                    if (at != null)
+                        this.answerSeenAt = at;
                     const prev = this.lastFound;
                     if (landmarks && landmarks.length && prev && now > prev.atMs) {
                         const a = faceSpan(prev.landmarks), b = faceSpan(landmarks);
@@ -503,6 +515,7 @@ export class MediaPipeFaceFrameSource {
             }
             if (blendshapes)
                 frame.blendshapes = blendshapes;
+            frame.faceAnswer = faceAnswer;
             if (this.onFrame)
                 this.onFrame(frame);
         }

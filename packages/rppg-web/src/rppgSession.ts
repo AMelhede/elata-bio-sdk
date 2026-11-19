@@ -532,17 +532,23 @@ export class RppgSession {
 		// check again and both keep their last state. Their last numbers are not a reading.
 		if (this.failed())
 			return this.noteRead(
-				{ ...clearedMetrics(metrics, "processor_failed"), reading: null, faceInView: false },
+				{ ...clearedMetrics(metrics, "processor_failed"), reading: null, faceInView: false, faceState: "unknown" },
 				"processor_failed",
 			);
 		// No frame for over a second (fix noFramesNoReading): the engine and the check have seen nothing
 		// since, so their last numbers describe the past, however long the frames stay away.
 		if (stopped)
-			return this.noteRead({ ...clearedMetrics(metrics, "no_frames"), reading: null, faceInView: false }, "no_frames");
-		// No face for a second (face tracking on): nothing to report, not the last number.
-		// One second rides out a brief face-finder miss without dropping a real reading.
-		if ((this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS)
-			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false }, "no_face");
+			// F5: a stopped camera is the meter's to state (CameraAliveMeter); the face is not known, never "gone".
+			return this.noteRead({ ...clearedMetrics(metrics, "no_frames"), reading: null, faceInView: false, faceState: "unknown" }, "no_frames");
+		// F5: the face is gone only on finder answers (DemoRunner.faceState: FACE_GONE_ANSWERS no-face answers over a second);
+		// a runner without it (an older wrapper) keeps the old rule, no box for FACE_GONE_RESET_MS.
+		const boxless = (this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS;
+		const word = typeof this.runner.faceState === "function" ? this.runner.faceState() : boxless ? "gone" : "in";
+		if (word === "gone")
+			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false, faceState: "gone" }, "no_face");
+		// No box for a second with no finder saying the face left (a slow or stale finder): nothing is read, and the face is not known.
+		if (boxless)
+			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false, faceState: "unknown" }, "no_face");
 		const check = this.internals.pulseCheck;
 		if (!check) return metrics;
 		this.keepLastRate(check);
@@ -554,13 +560,17 @@ export class RppgSession {
 		const state = check.getState();
 		// The reading (pulseReading.ts): the check's best estimate with its tier, or the engine's own rate as tier 0.
 		// A check handed in that only reports its state (tests, older wrappers) gives the reading its state carries.
-		const r = typeof check.readingWith === "function" ? check.readingWith(metrics.bpm ?? null) : (state.reading ?? null);
+		// F8: from the first no-face finder answer on, no reading: a number is new only if it holds a frame with a face newer than the last.
+		const noFaceNow = typeof this.runner.noFaceAnswered === "function" && this.runner.noFaceAnswered();
+		const r = noFaceNow ? null : typeof check.readingWith === "function" ? check.readingWith(metrics.bpm ?? null) : (state.reading ?? null);
+		const known = word === "in" && !(this.internals.ladder && !this.internals.ladder.faceKnown());
 		return this.noteRead(
 			{
 				...metrics,
 				bpm: shownPulseBpm(state),
 				reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
 				faceInView: true,
+				faceState: known ? "in" : "unknown",
 				...(this.internals.ladder && !this.internals.ladder.faceKnown() ? { faceKnown: false as const } : {}),
 				hrv_rmssd: null,
 				respiration_rate: null,

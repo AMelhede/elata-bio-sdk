@@ -208,6 +208,14 @@ export type DemoRunnerError = {
 /** How long without a face (face tracking on) before the session stops reporting and the analysis restarts when the face returns. */
 export const FACE_GONE_RESET_MS = 1000;
 /**
+ * F5 (S1c-SPEC M5): the face is gone only on this many no-face finder answers in a row (frames with no answer between them
+ * neither break nor extend the run), spanning FACE_GONE_RESET_MS or more on the frame clock. Silence (no frame, a slow
+ * answer, a stale box) is no knowledge: only a finder that looked at a newer picture and found no face knows the face left.
+ */
+export const FACE_GONE_ANSWERS = 2;
+/** The face state the session and the page share (F5): "in" a finder found it, "gone" FACE_GONE_ANSWERS no-face answers, "unknown" no answer yet. */
+export type FaceStateWord = "in" | "gone" | "unknown";
+/**
  * A break in the frames (fix noFramesNoReading): none for longer than this by the wall clock, and the
  * session reports no reading; a jump of the frames' own clock longer than this either way, and the
  * analysis starts afresh (a smaller step back is a frame out of order, dropped). The same bound the
@@ -299,6 +307,9 @@ export class DemoRunner {
 	private fuser: MultiRoiRppgFuser | null = null;
 	/** Timestamp of the first frame of the current run without a face; null while a face is in view. */
 	private noFaceSinceMs: number | null = null;
+	/** F5: the last finder answer (true face, false none, null none yet) and the run of no-face answers (first time, count). */
+	private lastAnswer: boolean | null = null;
+	private noAnswerRun: { fromMs: number; lastMs: number; n: number } | null = null;
 	private noFaceLastMs: number | null = null;
 	/** When the face last came back after an absence long enough to restart the analysis, or the frames after a break in them; null if never. */
 	private analysisRestartMs: number | null = null;
@@ -410,6 +421,35 @@ export class DemoRunner {
 		return this.lastFaceBox;
 	}
 
+	/**
+	 * F5: the face as finder answers know it: "gone" after FACE_GONE_ANSWERS no-face answers in a row spanning
+	 * FACE_GONE_RESET_MS or more, "in" after a found face (and through frames with no answer since), "unknown" before any answer.
+	 */
+	faceState(): FaceStateWord {
+		const r = this.noAnswerRun;
+		if (r && r.n >= FACE_GONE_ANSWERS && r.lastMs - r.fromMs >= FACE_GONE_RESET_MS) return "gone";
+		if (this.lastAnswer == null && r == null) return "unknown";
+		return "in";
+	}
+
+	/** F8: the newest finder answer said no face (a number from then on would hold no frame with a face newer than the last). */
+	noFaceAnswered(): boolean {
+		return this.lastAnswer === false;
+	}
+
+	/** F5: one frame's finder answer (Frame.faceAnswer; left out: the frame's box stands for it). */
+	private noteAnswer(frame: Frame): void {
+		const a = frame.faceAnswer === undefined ? !!(frame.roi || (frame.rois && frame.rois.length)) : frame.faceAnswer;
+		if (a == null) return;
+		const t = frame.timestampMs ?? this.now();
+		this.lastAnswer = a;
+		if (a) this.noAnswerRun = null;
+		else if (this.noAnswerRun) {
+			this.noAnswerRun.n += 1;
+			this.noAnswerRun.lastMs = t;
+		} else this.noAnswerRun = { fromMs: t, lastMs: t, n: 1 };
+	}
+
 	async start() {
 		this.running = true;
 		this.lastFrameAt = this.now();
@@ -420,6 +460,8 @@ export class DemoRunner {
 		this.running = false;
 		this.fuser?.reset();
 		this.noFaceSinceMs = null;
+		this.lastAnswer = null;
+		this.noAnswerRun = null;
 		this.analysisRestartMs = null;
 		await this.source.stop();
 	}
@@ -492,6 +534,7 @@ export class DemoRunner {
 			return;
 		}
 		const restarted = brk === "restart";
+		this.noteAnswer(frame);
 		if (frame.blendshapes && frame.blendshapes.length) {
 			this.lastBlendshapes = {
 				blendshapes: frame.blendshapes,

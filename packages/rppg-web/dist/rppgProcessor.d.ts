@@ -53,6 +53,13 @@ export type Metrics = {
      * finder answered the newest frame); apps pass the face to PulseDisplay.view as "unknown" then. Absent otherwise.
      */
     faceKnown?: false;
+    /**
+     * Through a session (F5, S1c-SPEC M5): the one face state for the library and the page. "gone" only after
+     * FACE_GONE_ANSWERS no-face finder answers in a row spanning a second or more; "in" a finder that ran found the face;
+     * "unknown" no finder answer (none yet, the assumed box, frames stopped, a failed engine). Apps pass "gone" as face false,
+     * "unknown" as "unknown", "in" as true to PulseDisplay.view, and say "No face" only on "gone".
+     */
+    faceState?: "in" | "gone" | "unknown";
     /** Recommended display field. Through a session with the pulse check on (this build's default), null until the check proves a pulse and whenever it no longer backs the rate; otherwise the final fused/calibrated estimate, null during warmup (~10s). An unavailable WASM backend does not make it null: the JavaScript estimators still produce one. To tell whether the WASM backend is running, check the session's `backendMode` or the app adapter's `canPublish`, not this value. */
     bpm?: number | null;
     /** 0 to 1, the engine's own confidence in its estimate. With the pulse check on, `bpm` is already gated by the check, and this value passes through unchanged: it does not say whether `bpm` is shown. With the check off, apps commonly show `bpm` only above a threshold of their choosing. */
