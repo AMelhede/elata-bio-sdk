@@ -83,6 +83,10 @@ export declare class MediaPipeFaceFrameSource implements FrameSource {
      * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
      */
     asyncFinder: AsyncFaceFinder | null;
+    /** S5 fix: failed worker answers in a row (a throw, no finder); at ASYNC_FINDER_DROP_FAILS the worker finder is dropped. */
+    private asyncFails;
+    /** Why the worker finder was dropped, null while it was not. */
+    asyncDropped: string | null;
     /** A frame is on its way to the worker (the bitmap is being made), so no second one is sent. */
     private finderSending;
     /** Blendshapes from a worker result not yet attached to a frame (each result's go out once). */

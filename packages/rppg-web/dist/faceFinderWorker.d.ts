@@ -13,6 +13,8 @@
 import type { LoadFaceLandmarkerOptions } from "./mediapipeLoader.js";
 /** The oldest worker result still used to place the regions, ms: LANDMARK_STILL_REUSE_MAX_MS. */
 export declare const FACE_WORKER_MAX_AGE_MS = 300;
+/** S5 fix: failed worker answers in a row (a throw, no finder) that drop the worker finder; the ladder's LADDER_THROWS. */
+export declare const ASYNC_FINDER_DROP_FAILS = 5;
 export type FaceFinderPoint = {
     x: number;
     y: number;
@@ -27,6 +29,8 @@ export interface FaceFinderResult {
     atMs: number;
     landmarks: FaceFinderPoint[] | null;
     blendshapes?: FaceFinderBlendshape[];
+    /** S5 fix: the finder threw or never loaded on this frame. No answer ("unknown"), never "no face". */
+    failed?: true;
 }
 /** What the frame source needs of an asynchronous finder (a worker in a browser, a fake in tests). */
 export interface AsyncFaceFinder {

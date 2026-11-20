@@ -74,7 +74,7 @@ function fakeLandmarker(
 
 
 import type { AsyncFaceFinder, FaceFinderResult } from '../faceFinderWorker';
-import { FACE_WORKER_MAX_AGE_MS } from '../faceFinderWorker';
+import { ASYNC_FINDER_DROP_FAILS, FACE_WORKER_MAX_AGE_MS } from '../faceFinderWorker';
 
 // Session option faceFinderWorker: the finder answers later, from another thread. A fake that holds each request until
 // the test answers it, so the order of frames and results is exact.
@@ -158,6 +158,35 @@ describe('faceFinderWorker: regions from the worker finder', () => {
     tick(1066);
     expect(frames[1].roi).toBeDefined();
     expect(frames[2].roi).toBeUndefined();
+  });
+
+  test('S5 K81: a failed worker answer (the finder threw) is no answer, never "no face"', async () => {
+    const { finder, frames, tick } = make();
+    tick(1000); await flush();
+    finder.answer({ atMs: 1000, landmarks });
+    tick(1033); await flush();
+    finder.answer({ atMs: 1033, landmarks: null, failed: true });
+    tick(1066);
+    expect(frames[1].faceAnswer).toBe(true);
+    expect(frames[2].faceAnswer).toBeNull();
+    expect(frames[2].roi).toBeDefined();
+  });
+
+  test('S5 K82: ASYNC_FINDER_DROP_FAILS failed worker answers in a row drop the worker; the page finder answers the next frame', async () => {
+    const { src, main, finder, frames, tick } = make();
+    let t = 1000;
+    for (let i = 0; i < ASYNC_FINDER_DROP_FAILS; i++) {
+      tick(t); await flush();
+      finder.answer({ atMs: t, landmarks: null, failed: true });
+      t += 33;
+    }
+    tick(t);
+    expect(src.asyncFinder).toBeNull();
+    expect(src.asyncDropped).toMatch(/failed/);
+    expect(frames.every((f) => f.faceAnswer !== false)).toBe(true);
+    tick(t + 33);
+    expect(main.detectForVideo).toHaveBeenCalled();
+    expect(frames[frames.length - 1].roi).toBeDefined();
   });
 
   test('a result\'s blendshapes go out on one frame only', async () => {

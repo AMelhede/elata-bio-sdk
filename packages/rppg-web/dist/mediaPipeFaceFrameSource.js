@@ -1,7 +1,7 @@
 import { frameLoopFor } from "./videoFrameLoop.js";
 import { FrameHealth } from "./frameHealth.js";
 import { resolveFixSwitches, } from "./fixSwitches.js";
-import { FACE_WORKER_MAX_AGE_MS } from "./faceFinderWorker.js";
+import { ASYNC_FINDER_DROP_FAILS, FACE_WORKER_MAX_AGE_MS } from "./faceFinderWorker.js";
 import { createBackgroundFrameFeed, } from "./backgroundFrames.js";
 import { ELATA_FACE_YCBCR_V1_PROFILE, FUSION_ROI_NAMES, } from "./roiProfile.js";
 /**
@@ -96,6 +96,10 @@ export class MediaPipeFaceFrameSource {
          * this thread. With it, every frame's regions are read here from the newest landmarks the worker returned.
          */
         this.asyncFinder = null;
+        /** S5 fix: failed worker answers in a row (a throw, no finder); at ASYNC_FINDER_DROP_FAILS the worker finder is dropped. */
+        this.asyncFails = 0;
+        /** Why the worker finder was dropped, null while it was not. */
+        this.asyncDropped = null;
         /** A frame is on its way to the worker (the bitmap is being made), so no second one is sent. */
         this.finderSending = false;
         /** Fix landmarkEveryOther: the last landmarks the face finder found and when, and how many frames in a row have reused them since. */
@@ -317,6 +321,7 @@ export class MediaPipeFaceFrameSource {
         this.faceStill = false;
         // A result from before the stop belongs to the old frames: drop it, so a restart never places regions from it.
         this.asyncFinder?.take();
+        this.asyncFails = 0;
         this.pendingBlendshapes = undefined;
         if (this.onVisibility && typeof document !== "undefined")
             document.removeEventListener("visibilitychange", this.onVisibility);
@@ -423,6 +428,12 @@ export class MediaPipeFaceFrameSource {
         if (this.asyncFinder) {
             const finder = this.asyncFinder;
             for (const r of finder.take()) {
+                // S5 fix: a throw in the worker is no answer (faceAnswer stays null: "unknown"), never "no face".
+                if (r.failed) {
+                    this.asyncFails += 1;
+                    continue;
+                }
+                this.asyncFails = 0;
                 faceAnswer = !!(r.landmarks && r.landmarks.length);
                 const prev = this.lastFound;
                 if (r.landmarks && r.landmarks.length && prev && r.atMs > prev.atMs) {
@@ -454,6 +465,15 @@ export class MediaPipeFaceFrameSource {
             }
             if (this.lastFound && now - this.lastFound.atMs <= FACE_WORKER_MAX_AGE_MS)
                 landmarks = this.lastFound.landmarks;
+            // S5 fix: a worker finder failing ASYNC_FINDER_DROP_FAILS answers in a row is dropped, as the ladder drops a rung that
+            // throws: the governor leaves its worker rungs and the page-thread finder (the ladder, its own throw rule) answers.
+            if (this.asyncFails >= ASYNC_FINDER_DROP_FAILS && this.asyncFinder === finder) {
+                this.asyncFinder = null;
+                this.asyncFails = 0;
+                this.asyncDropped = `failed ${ASYNC_FINDER_DROP_FAILS} answers in a row`;
+                finder.close();
+                this.governor?.workerFailed();
+            }
             blendshapes = this.pendingBlendshapes;
             this.pendingBlendshapes = undefined;
         }

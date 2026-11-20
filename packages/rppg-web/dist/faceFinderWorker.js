@@ -1,5 +1,7 @@
 /** The oldest worker result still used to place the regions, ms: LANDMARK_STILL_REUSE_MAX_MS. */
 export const FACE_WORKER_MAX_AGE_MS = 300;
+/** S5 fix: failed worker answers in a row (a throw, no finder) that drop the worker finder; the ladder's LADDER_THROWS. */
+export const ASYNC_FINDER_DROP_FAILS = 5;
 const DEFAULT_VISION_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18";
 const DEFAULT_MODEL_ASSET = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 /**
@@ -92,7 +94,7 @@ export async function createWorkerFaceFinder(options = {}, timeoutMs = 30000) {
         if (d.error)
             error = String(d.error);
         if (typeof d.atMs === "number")
-            results.push({ atMs: d.atMs, landmarks: d.landmarks ?? null, blendshapes: d.blendshapes });
+            results.push(d.error ? { atMs: d.atMs, landmarks: null, failed: true } : { atMs: d.atMs, landmarks: d.landmarks ?? null, blendshapes: d.blendshapes });
     };
     worker.onerror = (e) => {
         busy = false;
