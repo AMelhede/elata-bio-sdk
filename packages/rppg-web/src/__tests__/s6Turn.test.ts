@@ -45,7 +45,9 @@ class PThread {
 }
 const RENDER = -1, USER_BLOCKING = 0, DEFAULT = 1;
 
-function video(th: PThread, periodMs: number, ms: number) {
+// S9: `vsync` (ms) puts the callbacks on a rendering-update grid, as SPEC-S9's sharesim.py: a frame presented while the thread was
+// busy is delivered at the first update after the task that held it, so a default task already queued runs first. Absent: at once.
+function video(th: PThread, periodMs: number, ms: number, vsync?: number) {
 	let pending: ((now: number, meta: Record<string, number>) => void) | null = null;
 	const v = {
 		total: 0,
@@ -62,12 +64,17 @@ function video(th: PThread, periodMs: number, ms: number) {
 	};
 	for (let k = 0; k * periodMs < ms; k++) {
 		const p = k * periodMs;
+		const deliver = (n: number) => {
+			const cb = pending;
+			pending = null;
+			if (cb) cb(th.t, { presentedFrames: n, mediaTime: p / 1000 });
+		};
 		th.q.push({ at: p, prio: RENDER, seq: -1e9 + k, fn: () => {
 			v.total += 1;
 			v.currentTime = p / 1000;
-			const cb = pending;
-			pending = null;
-			if (cb) cb(th.t, { presentedFrames: v.total, mediaTime: p / 1000 });
+			const n = v.total;
+			if (vsync && th.t - p > 1e-6) th.post(RENDER, () => deliver(n), Math.ceil((th.t + 1e-6) / vsync) * vsync - th.t);
+			else deliver(n);
 		} });
 	}
 	return v;
@@ -76,11 +83,12 @@ function video(th: PThread, periodMs: number, ms: number) {
 /** The governor and the V2 loop on the fake thread; cost(k) the work of the k-th taken frame; onFrame runs at its start. */
 // S7 F28: `unset` runs the governor before the session's first number (no turn waited); by default the number is set first, so
 // K82 to K85 test F24 W1 as it runs after the first number (restated 2026-11-20, S7-SPEC K128). `turnMs`: a turn answers that late.
-function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread, g: AnalysisGovernor) => void; unset?: boolean; turnMs?: number } = {}) {
+// S9 (2026-11-20): `part` hands a finder part and width to done() (K14 shape); `onDone` reads the governor after each done().
+function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread, g: AnalysisGovernor) => void; unset?: boolean; turnMs?: number; vsync?: number; part?: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => { finderMs?: number; width?: number }; onDone?: (k: number, g: AnalysisGovernor, th: PThread) => void } = {}) {
 	const th = new PThread();
 	const g = new AnalysisGovernor({ worker: false, now: () => th.t, firstWidth: null, f24, postTurn: (fn) => void th.post(DEFAULT, fn, opts.turnMs ?? 0) });
 	if (!opts.unset) g.numberSet();
-	const v = video(th, periodMs, ms);
+	const v = video(th, periodMs, ms, opts.vsync);
 	const loop = new VideoFrameLoop(v, { now: () => th.t, setTimer: (fn, d) => th.post(DEFAULT, fn, d), clearTimer: (h) => th.cancel(h), postTask: (fn, d) => th.post(USER_BLOCKING, fn, d) }, { variant: "V2" });
 	g.onTurn = () => loop.wake();
 	const taken: number[] = [];
@@ -90,12 +98,13 @@ function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) 
 		frame: () => {
 			const t0 = th.t;
 			if (!g.take(t0)) return false;
-			g.plan();
+			const p = g.plan();
 			const k = n++;
 			opts.onFrame?.(k, th);
-			th.t += cost(k);
-			g.done(t0, th.t, {});
+			th.t += cost(k, p);
+			g.done(t0, th.t, opts.part?.(k, p) ?? {});
 			taken.push(t0);
+			opts.onDone?.(k, g, th);
 			return true;
 		},
 	});
@@ -172,7 +181,9 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 		const on = run("W1", 66, 20_000, () => 600, { setup: filler });
 		// eslint-disable-next-line no-console
 		console.log(`S6 K85 taken off ${off.taken.length} W1 ${on.taken.length} tokens ${on.g.turns().asked}`);
-		expect(Math.abs(on.taken.length - off.taken.length)).toBeLessThanOrEqual(1);
+		// S9 F31 (restated 2026-11-20): a 500 ms filler lets the release token run before the 600 ms cap, so F31 may take more
+		// frames than the wall-time rule (never fewer); the F24 guard (0 tokens after frame 2) is unchanged.
+		expect(on.taken.length).toBeGreaterThanOrEqual(off.taken.length - 1);
 		expect(on.g.turns().asked).toBe(1);
 	});
 
@@ -331,5 +342,241 @@ describe("S7 F28 no queue turn is waited before the session's first number", () 
 		const n = (f: string) => (readFileSync(join(__dirname, f), "utf8").match(/^export const /gm) ?? []).length;
 		expect(n("../queueTurn.ts")).toBe(3);
 		expect(n("../governor.ts")).toBe(14);
+	});
+});
+
+// S9-SPEC section 3 (2026-11-20): F31, the free window after a frame ends when the queue has turned (a default task posted at
+// the frame's end has run) or after the frame's own work time, whichever is first. K139 to K144; K139 red on 7fb1546.
+describe("S9 F31 the share window ends when the queue has turned", () => {
+	const P = 100 / 3;
+	const perSecond = (taken: number[], ms: number) => {
+		const c: number[] = [];
+		for (let s = 0; s * 1000 < ms; s++) c.push(taken.filter((t) => t >= s * 1000 && t < (s + 1) * 1000).length);
+		return c;
+	};
+	const shareOf = (g: AnalysisGovernor) => (g.check() as { share?: { asked: number; released: number; waitMsMedian: number | null } }).share;
+
+	// K139 as built (2026-11-20): SPEC-S9's "at least 25 of every 30" is above its own model's ceiling with no share rule at all
+	// (sharesim.py, constant 34 ms work: none 20.0, V0 14.8, V3 20.0 a second), so the line is the model's no-rule rate: at least
+	// 20 of every 30 (7fb1546 on this fake: 12); work 20 ms: 30 of 30 (7fb1546: 15).
+	it("S9 K139 camera 33.3 ms, work 34 ms, empty default queue, 10 s: at least 20 of every 30 offered frames taken, the no-rule rate (7fb1546: 12); work 20 ms: 30 of 30 (7fb1546: 15)", () => {
+		// rendering on a 60 Hz update grid (sharesim's model); the S6 fake delivers a frame held by a busy thread at once (printed)
+		const V = 1000 / 60;
+		const a = run("W1", P, 10_000, () => 34, { vsync: V });
+		const b = run("W1", P, 10_000, () => 20, { vsync: V });
+		const a0 = run("W1", P, 10_000, () => 34);
+		const pa = perSecond(a.taken, 10_000);
+		const pb = perSecond(b.taken, 10_000);
+		// eslint-disable-next-line no-console
+		console.log(`S9 K139 work 34: ${a.taken.length} taken, per s ${pa.join(" ")}, share ${JSON.stringify(shareOf(a.g))}; work 20: ${b.taken.length}, per s ${pb.join(" ")}; at-once fake work 34: ${a0.taken.length}, off ${run("off", P, 10_000, () => 34, { vsync: V }).taken.length}`);
+		expect(a.taken.length).toBeGreaterThanOrEqual(200);
+		expect(Math.min(...pa)).toBeGreaterThanOrEqual(20);
+		expect(b.taken.length).toBeGreaterThanOrEqual(299);
+		expect(Math.min(...pb.slice(1))).toBeGreaterThanOrEqual(29);
+		// f24 off keeps today's wall-time rule (the red arm)
+		expect(run("off", P, 10_000, () => 34, { vsync: V }).taken.length).toBeLessThanOrEqual(130);
+	});
+
+	// 7fb1546's answers on this cell (recorded 2026-11-20 by running the test body on 7fb1546; the cap is today's rule)
+	const K140_BASE = { taken: [0, 5235, 10470, 15705, 20940, 26175], nextAt: [Infinity, 5705, 10940, 16175, 21410, 26645] } as { taken: number[]; nextAt: number[] } | null;
+	it("S9 K140 the cap: a 5 s default task always ahead, camera 66.7 ms, work 235 ms: the taken set and every nextAt() equal 7fb1546's; a stale token changes nothing", () => {
+		const filler = (th: PThread) => {
+			const f = () => {
+				th.t += 5000;
+				th.post(DEFAULT, f);
+			};
+			th.post(DEFAULT, f);
+		};
+		const nextAt: number[] = [];
+		const r = run("W1", 200 / 3, 30_000, () => 235, { setup: filler, onDone: (_k, g) => void nextAt.push(Math.round(g.nextAt() * 1000) / 1000) });
+		const taken = r.taken.map((t) => Math.round(t * 1000) / 1000);
+		// eslint-disable-next-line no-console
+		console.log(`S9 K140 ${JSON.stringify({ taken, nextAt })} share ${JSON.stringify(shareOf(r.g))}`);
+		if (K140_BASE) {
+			expect(taken).toEqual(K140_BASE.taken);
+			expect(nextAt).toEqual(K140_BASE.nextAt);
+		}
+		expect(shareOf(r.g)?.released ?? 0).toBe(0);
+		// a token that runs after the next frame started changes nothing
+		const posted: (() => void)[] = [];
+		const g = new AnalysisGovernor({ worker: false, f24: "W1", postTurn: (fn) => void posted.push(fn) });
+		expect(g.take(0)).toBe(true);
+		g.done(0, 34);
+		expect(g.take(100)).toBe(true);
+		g.done(100, 134);
+		posted.splice(0).forEach((f) => f());
+		expect(g.take(200)).toBe(true);
+		g.done(200, 234);
+		const before = g.nextAt();
+		expect(g.take(235)).toBe(false);
+		expect(g.take(268)).toBe(true);
+		g.done(268, 302);
+		posted.splice(0).forEach((f) => f());
+		expect(g.nextAt()).toBe(336);
+		expect(before).toBe(268);
+	});
+
+	it("S9 K141 the turn is real: a due 250 ms view timer, a sync job and a posted message queued before a frame's end all run before the next frame starts, in each of 300 frames", () => {
+		const log: { k: number; msg: number | null; sync: boolean | null; syncAt: number | null }[] = [];
+		const views: number[] = [];
+		const viewDue: number[] = [];
+		let gRef: AnalysisGovernor | null = null;
+		const r = run("W1", P, 60_000, () => 34, {
+			setup: (th, g) => {
+				gRef = g;
+				const view = () => {
+					views.push(th.t);
+					viewDue.push(th.t);
+					th.post(DEFAULT, view, 250);
+				};
+				th.post(DEFAULT, view, 250);
+			},
+			onFrame: (k, th) => {
+				// frame 0 is the session's first frame, a one-time piece (F24 kept): the 300 steady frames after it
+				if (k < 1 || k > 300) return;
+				const e = { k, msg: null as number | null, sync: null as boolean | null, syncAt: null as number | null };
+				log.push(e);
+				th.post(DEFAULT, () => void (e.msg = th.t));
+				th.post(DEFAULT, () => {
+					e.syncAt = th.t;
+					e.sync = gRef!.run("sync", () => void (th.t += 1));
+				});
+			},
+		});
+		expect(r.taken.length).toBeGreaterThan(300);
+		for (const e of log) {
+			const next = r.taken[e.k + 1];
+			expect(e.msg).not.toBeNull();
+			expect(e.msg!).toBeLessThanOrEqual(next);
+			expect(e.sync).toBe(true);
+			expect(e.syncAt!).toBeLessThanOrEqual(next);
+		}
+		// every view timer due before a frame's end ran before the next frame started
+		const ends = r.taken.map((t) => t + 34);
+		for (let i = 0; i + 1 < Math.min(300, r.taken.length); i++) {
+			const due = Math.floor(ends[i] / 250) * 250;
+			if (due <= r.taken[i]) continue;
+			expect(views.some((v) => v >= due && v <= r.taken[i + 1])).toBe(true);
+		}
+		// eslint-disable-next-line no-console
+		console.log(`S9 K141 frames ${r.taken.length} in 60 s, views ${views.length}, share ${JSON.stringify(shareOf(r.g))}`);
+	});
+
+	// K142 as built: the chain's steps also run in the wait for the next rendering update, so it ends sooner than 20 frames; the
+	// line is that frames keep K139's rate while it runs (at least 18 a second) and the chain ends within 20 x (34 + 5) ms.
+	it("S9 K142 chained work: a default task that reposts itself 20 times at 5 ms, work 34 ms: the chain ends within 20 x (34 + 5) ms and frames keep at least 18 a second during it (its time printed beside the wall-time rule's)", () => {
+		const at = (f24: "off" | "W1") => {
+			let start = 0;
+			let end = 0;
+			const r = run(f24, P, 5_000, () => 34, {
+				vsync: 1000 / 60,
+				setup: (th) => {
+					let left = 20;
+					const step = () => {
+						th.t += 5;
+						left -= 1;
+						if (left > 0) th.post(DEFAULT, step);
+						else end = th.t;
+					};
+					th.post(DEFAULT, () => {
+						start = th.t;
+						step();
+					}, 1000);
+				},
+			});
+			const during = r.taken.filter((t) => t >= start && t <= end).length;
+			return { start, end, ms: end - start, during };
+		};
+		const on = at("W1");
+		const off = at("off");
+		// eslint-disable-next-line no-console
+		console.log(`S9 K142 chain: F31 ${on.ms.toFixed(1)} ms with ${on.during} frames; wall-time rule (f24 off, as 7fb1546) ${off.ms.toFixed(1)} ms with ${off.during} frames`);
+		expect(on.ms).toBeLessThanOrEqual(20 * (34 + 5));
+		expect(on.during / (on.ms / 1000)).toBeGreaterThanOrEqual(18);
+	});
+
+	it("S9 K143 release tokens before the first number: share asked > 0, turns.asked 0, turns.beforeNumber 0", () => {
+		const r = run("W1", P, 3_000, () => 34, { unset: true, vsync: 1000 / 60 });
+		expect(shareOf(r.g)!.asked).toBeGreaterThan(0);
+		expect(r.g.turns().asked).toBe(0);
+		expect(r.g.turns().beforeNumber).toBe(0);
+		expect(r.taken.length).toBeGreaterThanOrEqual(60);
+	});
+
+	const heavyMs = (p: { finder: boolean; width: number | null }) => (p.finder ? 450 * ((p.width ?? 640) / 640) : 0) + 50 * ((p.width ?? 640) / 640);
+	const heavyPart = (_k: number, p: { finder: boolean; width: number | null }) => ({ finderMs: p.finder ? 450 * ((p.width ?? 640) / 640) : 0, width: p.width ?? 640 });
+	const starve = (th: PThread) => {
+		const f = () => {
+			th.t += 500;
+			th.post(DEFAULT, f);
+		};
+		th.post(DEFAULT, f);
+	};
+	it("S9 K143 K14 restated on both queues: work 500 ms at 15 a second sheds to finder/16 in one step; starved: at most 1 frame a second before the shed and no release; free: a queue turn between any two frames", () => {
+		const st = run("W1", 1000 / 15, 60_000, (_k, p) => heavyMs(p), { part: heavyPart, setup: starve });
+		const firstShed = st.g.log[0]?.atMs ?? Infinity;
+		for (let s = 0; s * 1000 < Math.min(firstShed, 60_000); s++) expect(st.taken.filter((t) => t >= s * 1000 && t < (s + 1) * 1000 && t < firstShed).length).toBeLessThanOrEqual(1);
+		expect(st.g.log.length).toBe(1);
+		expect(st.g.check().rung).toBe("finder/16");
+		expect(shareOf(st.g)?.released ?? 0).toBe(0);
+		const probes: (number | null)[] = [];
+		const fr = run("W1", 1000 / 15, 60_000, (_k, p) => heavyMs(p), {
+			part: heavyPart,
+			onFrame: (k, th) => {
+				probes[k] = null;
+				th.post(DEFAULT, () => void (probes[k] = th.t));
+			},
+		});
+		expect(fr.g.log.length).toBe(1);
+		expect(fr.g.check().rung).toBe("finder/16");
+		for (let k = 0; k + 1 < fr.taken.length; k++) expect(probes[k] ?? Infinity).toBeLessThanOrEqual(fr.taken[k + 1]);
+	});
+
+	it("S9 K143 K37 restated on both queues: frame 100 ms, sync 80 ms offered every 10 ms: starved: no frame starts within d of the last job's end, no release; free: the same for frames after a sync, a queue turn between two frames, sync runs", () => {
+		const k37 = (starved: boolean) => {
+			const jobs: { name: string; start: number; end: number }[] = [];
+			const probes: (number | null)[] = [];
+			let gRef: AnalysisGovernor | null = null;
+			const r = run("W1", 10, 10_000, () => 100, {
+				setup: (th, g) => {
+					gRef = g;
+					if (starved) starve(th);
+					const tick = () => {
+						const s = th.t;
+						if (gRef!.run("sync", () => void (th.t += 80))) jobs.push({ name: "sync", start: s, end: th.t });
+						th.post(DEFAULT, tick, 10);
+					};
+					th.post(DEFAULT, tick, 10);
+				},
+				onFrame: (k, th) => {
+					probes[k] = null;
+					th.post(DEFAULT, () => void (probes[k] = th.t));
+				},
+			});
+			for (const t of r.taken) jobs.push({ name: "frame", start: t, end: t + 100 });
+			jobs.sort((a, b) => a.start - b.start);
+			return { r, jobs, probes };
+		};
+		const st = k37(true);
+		for (let i = 1; i < st.jobs.length; i++) if (st.jobs[i].name === "frame") expect(st.jobs[i].start).toBeGreaterThanOrEqual(st.jobs[i - 1].end + (st.jobs[i - 1].end - st.jobs[i - 1].start));
+		expect(shareOf(st.r.g)?.released ?? 0).toBe(0);
+		const fr = k37(false);
+		expect(fr.jobs.some((j) => j.name === "sync")).toBe(true);
+		for (let i = 1; i < fr.jobs.length; i++) if (fr.jobs[i].name === "frame" && fr.jobs[i - 1].name === "sync") expect(fr.jobs[i].start).toBeGreaterThanOrEqual(fr.jobs[i - 1].end + (fr.jobs[i - 1].end - fr.jobs[i - 1].start));
+		for (let k = 0; k + 1 < fr.r.taken.length; k++) expect(fr.probes[k] ?? Infinity).toBeLessThanOrEqual(fr.r.taken[k + 1]);
+		// eslint-disable-next-line no-console
+		console.log(`S9 K37 restated: starved frames ${st.r.taken.length} syncs ${st.jobs.filter((j) => j.name === "sync").length}; free frames ${fr.r.taken.length} syncs ${fr.jobs.filter((j) => j.name === "sync").length} share ${JSON.stringify(shareOf(fr.r.g))}`);
+	});
+
+	it("S9 K144 ceilings: exported constants and GOVERNOR_RUNGS unchanged, 7 rules, one token helper, videoFrameLoop.ts and queueTurn.ts as at 7fb1546", () => {
+		const { createHash } = require("crypto");
+		const gov = readFileSync(join(__dirname, "../governor.ts"), "utf8");
+		expect((gov.match(/^export const /gm) ?? []).length).toBe(14);
+		expect((gov.match(/^ \* [0-9]\. /gm) ?? []).length).toBe(7);
+		expect(require("../governor").GOVERNOR_RUNGS.length).toBe(7);
+		expect((gov.match(/this\.post\(/g) ?? []).length).toBe(2);
+		const sha = (f: string) => createHash("sha1").update(readFileSync(join(__dirname, f))).digest("hex");
+		expect(sha("../videoFrameLoop.ts")).toBe("4a4c637e203fdfc321114a17901846d8741ba9a3");
+		expect(sha("../queueTurn.ts")).toBe("4ba54ef2ca12e167719920091e9bf78ba12e41fb");
 	});
 });

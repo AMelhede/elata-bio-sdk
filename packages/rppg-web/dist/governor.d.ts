@@ -7,7 +7,11 @@
  * 1. Jobs. Every recurring piece runs through the governor by name: `frame` (take, plan, done: the source's visible frames)
  *    and any other through run(name, fn) (the page's read loop `sync`, `meter`, `selfcheck`). The display's view is not a
  *    job; it is what the rules protect.
- * 2. Share, over all jobs: after a job that took d ms no governed job starts for d ms.
+ * 2. Share, over all jobs: after a job that took d ms no governed job starts until the queue has turned or d ms have passed,
+ *    whichever is first (S9-SPEC F31; with f24 "off" d ms, as before). The turn is a default task posted at the frame's end
+ *    (the release token, through the one token helper); a job offered by a task that runs while that token waits is part of the
+ *    turn and runs (it was queued before the token), and the token is then stale. Long-term mechanism: a free window is a turn
+ *    of the queue, the frame's own work time stays as the cap (built).
  * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
  *    (setView) before its own work, so a forced number is set on time when timers starve.
  * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
@@ -110,6 +114,12 @@ export type GovernorCheck = {
     oneOffs?: OneOff[];
     /** S6 F24: the variant and its token waits. */
     f24?: F24Variant;
+    /** S9 F31 (T23, record only): release tokens asked, those that ended a frame's window early, their median wait (ms). */
+    share?: {
+        asked: number;
+        released: number;
+        waitMsMedian: number | null;
+    };
     /** S7 F28: `beforeNumber`, turns asked before the session's first number (0 by construction). */
     turns?: {
         asked: number;
@@ -192,6 +202,12 @@ export declare class AnalysisGovernor {
     private readonly firstNumber;
     /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
     onTurn: (() => void) | null;
+    /** S9 F31: governed jobs started (a release token is stale once one started after it was posted); the pending token's count. */
+    private starts;
+    private releaseAt;
+    private shareAsked;
+    private shareReleased;
+    private shareWaits;
     constructor(opts?: {
         worker?: boolean;
         now?: () => number;
@@ -261,6 +277,16 @@ export declare class AnalysisGovernor {
     private afterPiece;
     /** The one token: a default-priority task; until it runs no governed piece starts, and the next is pulled from it (onTurn). */
     private askTurn;
+    /**
+     * S9 F31: the release token, posted at a steady frame's end where a frame loop pulls from the token (onTurn wired; with none
+     * there is nothing to release to), at most one pending; one-time pieces keep F24 and F28, and it
+     * touches neither sinceTurn nor the turns count). When it runs with no governed job started since, no F24 token waiting and
+     * the window still open, the window ends now and the next frame is pulled from it (onTurn). A stale token does nothing, so on
+     * a queue that does not turn within the frame's work time every frame is as under the wall-time rule.
+     */
+    private release;
+    /** The one token helper: a default task through `post`; `then` gets its wait in ms and says whether the next piece is pulled (onTurn). */
+    private token;
     /** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
     private measure;
     /** S2 F18: the thread's measure, null before it. */

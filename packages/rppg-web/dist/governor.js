@@ -7,7 +7,11 @@
  * 1. Jobs. Every recurring piece runs through the governor by name: `frame` (take, plan, done: the source's visible frames)
  *    and any other through run(name, fn) (the page's read loop `sync`, `meter`, `selfcheck`). The display's view is not a
  *    job; it is what the rules protect.
- * 2. Share, over all jobs: after a job that took d ms no governed job starts for d ms.
+ * 2. Share, over all jobs: after a job that took d ms no governed job starts until the queue has turned or d ms have passed,
+ *    whichever is first (S9-SPEC F31; with f24 "off" d ms, as before). The turn is a default task posted at the frame's end
+ *    (the release token, through the one token helper); a job offered by a task that runs while that token waits is part of the
+ *    turn and runs (it was queued before the token), and the token is then stale. Long-term mechanism: a free window is a turn
+ *    of the queue, the frame's own work time stays as the cap (built).
  * 3. View first: a job that starts while the last view is GOV_VIEW_LATE_TICKS tick periods old or older runs the view
  *    (setView) before its own work, so a forced number is set on time when timers starve.
  * 4. A recurring job other than `frame` runs no more often than every GOV_JOB_PERIOD_FACTOR times its median d.
@@ -126,6 +130,12 @@ export class AnalysisGovernor {
         this.turnWaits = [];
         /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
         this.onTurn = null;
+        /** S9 F31: governed jobs started (a release token is stale once one started after it was posted); the pending token's count. */
+        this.starts = 0;
+        this.releaseAt = null;
+        this.shareAsked = 0;
+        this.shareReleased = 0;
+        this.shareWaits = [];
         this.firstWidth = opts.firstWidth ?? null;
         this.firstNumber = opts.firstNumber ?? new FirstNumber();
         this.f24 = opts.f24 ?? "off";
@@ -176,6 +186,7 @@ export class AnalysisGovernor {
             return false;
         }
         this.taken += 1;
+        this.starts += 1;
         this.viewFirst(nowMs);
         return true;
     }
@@ -236,6 +247,8 @@ export class AnalysisGovernor {
                 if (this.firstNumber.isSet)
                     this.askTurn();
             }
+            else if (this.onTurn)
+                this.release();
         }
         this.record("frame", w);
         if (!this.measured && !narrow) {
@@ -335,10 +348,13 @@ export class AnalysisGovernor {
         const t0 = this.now();
         const job = this.job(name);
         const m = median(job.recent);
-        if (t0 < this.nextAtMs || (job.lastStartMs != null && m != null && t0 - job.lastStartMs < GOV_JOB_PERIOD_FACTOR * m)) {
+        // S9 F31: while the frame's release token waits and no governed job started since, this task is part of the queue's turn
+        const inTurn = this.releaseAt != null && this.releaseAt === this.starts;
+        if ((t0 < this.nextAtMs && !inTurn) || (job.lastStartMs != null && m != null && t0 - job.lastStartMs < GOV_JOB_PERIOD_FACTOR * m)) {
             job.skipped += 1;
             return false;
         }
+        this.starts += 1;
         this.viewFirst(t0);
         const start = this.now();
         job.lastStartMs = start;
@@ -495,13 +511,46 @@ export class AnalysisGovernor {
         this.turnsAsked += 1;
         if (!this.firstNumber.isSet)
             this.firstNumber.beforeNumber += 1;
-        const t0 = this.now();
-        this.post(() => {
+        this.token((waitMs) => {
             this.turnWait = false;
             this.sinceTurn = true;
-            this.turnWaits.push(Math.round(this.now() - t0));
+            this.turnWaits.push(waitMs);
             if (this.turnWaits.length > GOV_ONE_OFF_KEEP)
                 this.turnWaits.shift();
+            return true;
+        });
+    }
+    /**
+     * S9 F31: the release token, posted at a steady frame's end where a frame loop pulls from the token (onTurn wired; with none
+     * there is nothing to release to), at most one pending; one-time pieces keep F24 and F28, and it
+     * touches neither sinceTurn nor the turns count). When it runs with no governed job started since, no F24 token waiting and
+     * the window still open, the window ends now and the next frame is pulled from it (onTurn). A stale token does nothing, so on
+     * a queue that does not turn within the frame's work time every frame is as under the wall-time rule.
+     */
+    release() {
+        if (this.releaseAt != null)
+            return;
+        const at = this.starts;
+        this.releaseAt = at;
+        this.shareAsked += 1;
+        this.token((waitMs) => {
+            this.releaseAt = null;
+            this.shareWaits.push(waitMs);
+            if (this.shareWaits.length > GOV_ONE_OFF_KEEP)
+                this.shareWaits.shift();
+            if (this.starts !== at || this.turnWait || !(this.now() < this.nextAtMs))
+                return false;
+            this.nextAtMs = this.now();
+            this.shareReleased += 1;
+            return true;
+        });
+    }
+    /** The one token helper: a default task through `post`; `then` gets its wait in ms and says whether the next piece is pulled (onTurn). */
+    token(then) {
+        const t0 = this.now();
+        this.post(() => {
+            if (!then(Math.round(this.now() - t0)))
+                return;
             try {
                 this.onTurn?.();
             }
@@ -573,7 +622,7 @@ export class AnalysisGovernor {
             work,
             overUnit: [...this.overUnit],
             oneOffs: [...this.oneOffList],
-            ...(this.f24 !== "off" ? { f24: this.f24, turns: this.turns() } : {}),
+            ...(this.f24 !== "off" ? { f24: this.f24, turns: this.turns(), share: { asked: this.shareAsked, released: this.shareReleased, waitMsMedian: median(this.shareWaits) } } : {}),
             ...(this.measured ? { wz5Ms: this.measured.wz5Ms, slowThread: this.measured.slow } : {}),
         };
     }
