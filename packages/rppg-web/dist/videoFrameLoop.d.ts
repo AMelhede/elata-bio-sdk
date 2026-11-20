@@ -20,10 +20,11 @@ export type FrameTaker = {
     frame(now: number, meta: VideoFrameMeta | null): boolean;
     pollMs?: number;
 };
-export type LoopVariant = "V0" | "V1" | "V2";
+/** SPEC-S10 T25: how this loop posts its pull: the engine's priority task where it has one, else a timer. */
+export type LoopPullBy = "postTask" | "timer";
 /** The loop's self-check (S5 T14): delivered minus taken is the frames offered and not used; pulled the frames the loop read itself. */
 export type FrameLoopCheck = {
-    variant: LoopVariant;
+    pullBy: LoopPullBy;
     armed: number;
     delivered: number;
     taken: number;
@@ -51,11 +52,8 @@ export type FrameLoopDeps = {
     now: () => number;
     setTimer: (fn: () => void, ms: number) => unknown;
     clearTimer: (h: unknown) => void;
-    /** V2: a user-blocking task after `ms` (scheduler.postTask); absent where the engine has none (V2 is V1 there). */
+    /** A user-blocking task after `ms` (scheduler.postTask); absent where the engine has none (the pull is a timer there). */
     postTask?: ((fn: () => void, ms: number) => unknown) | null;
-};
-export type FrameLoopOptions = {
-    variant?: LoopVariant;
 };
 export declare class VideoFrameLoop {
     private readonly video;
@@ -82,8 +80,9 @@ export declare class VideoFrameLoop {
     private gate;
     private readonly cb;
     private readonly deps;
-    readonly variant: LoopVariant;
-    constructor(video: LoopVideo, deps?: Partial<FrameLoopDeps>, opts?: FrameLoopOptions);
+    constructor(video: LoopVideo, deps?: Partial<FrameLoopDeps>);
+    /** The pull's path on this engine (T25). */
+    get pullBy(): LoopPullBy;
     /** Whether this engine has the callback (else the loop runs the pull path only). */
     get supported(): boolean;
     subscribe(fn: (f: LoopFrame) => void, opts?: {
@@ -114,7 +113,7 @@ export declare class VideoFrameLoop {
     /** No taker and no subscriber: cancel what is armed and stop listening. */
     private idleCheck;
 }
-/** The one loop of this video element (made on first use; `deps` and `opts` only on that first call, for tests and the bench). */
-export declare function frameLoopFor(video: object, deps?: Partial<FrameLoopDeps>, opts?: FrameLoopOptions): VideoFrameLoop;
+/** The one loop of this video element (made on first use; `deps` only on that first call, for tests). */
+export declare function frameLoopFor(video: object, deps?: Partial<FrameLoopDeps>): VideoFrameLoop;
 export {};
 //# sourceMappingURL=videoFrameLoop.d.ts.map

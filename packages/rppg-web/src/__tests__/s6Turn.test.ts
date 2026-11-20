@@ -3,6 +3,7 @@
 // runs when the thread is free and it is the most urgent ready one. Each "off" run shows the answer red without F24.
 declare const require: (id: string) => any;
 declare const __dirname: string;
+declare const process: { env: Record<string, string | undefined> };
 const { readFileSync } = require("fs");
 const { join } = require("path");
 import { AnalysisGovernor } from "../governor";
@@ -80,16 +81,16 @@ function video(th: PThread, periodMs: number, ms: number, vsync?: number) {
 	return v;
 }
 
-/** The governor and the V2 loop on the fake thread; cost(k) the work of the k-th taken frame; onFrame runs at its start. */
+/** The governor and the loop on the fake thread (SPEC-S10 F33: the pull a user-blocking task; `noPostTask`: an engine without one, a timer); cost(k) the work of the k-th taken frame; onFrame runs at its start. */
 // S7 F28: `unset` runs the governor before the session's first number (no turn waited); by default the number is set first, so
 // K82 to K85 test F24 W1 as it runs after the first number (restated 2026-11-20, S7-SPEC K128). `turnMs`: a turn answers that late.
 // S9 (2026-11-20): `part` hands a finder part and width to done() (K14 shape); `onDone` reads the governor after each done().
-function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread, g: AnalysisGovernor) => void; unset?: boolean; turnMs?: number; vsync?: number; part?: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => { finderMs?: number; width?: number }; onDone?: (k: number, g: AnalysisGovernor, th: PThread) => void } = {}) {
+function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread, g: AnalysisGovernor) => void; unset?: boolean; turnMs?: number; vsync?: number; part?: (k: number, p: ReturnType<AnalysisGovernor["plan"]>) => { finderMs?: number; width?: number }; onDone?: (k: number, g: AnalysisGovernor, th: PThread) => void; noPostTask?: boolean } = {}) {
 	const th = new PThread();
 	const g = new AnalysisGovernor({ worker: false, now: () => th.t, firstWidth: null, f24, postTurn: (fn) => void th.post(DEFAULT, fn, opts.turnMs ?? 0) });
 	if (!opts.unset) g.numberSet();
 	const v = video(th, periodMs, ms, opts.vsync);
-	const loop = new VideoFrameLoop(v, { now: () => th.t, setTimer: (fn, d) => th.post(DEFAULT, fn, d), clearTimer: (h) => th.cancel(h), postTask: (fn, d) => th.post(USER_BLOCKING, fn, d) }, { variant: "V2" });
+	const loop = new VideoFrameLoop(v, { now: () => th.t, setTimer: (fn, d) => th.post(DEFAULT, fn, d), clearTimer: (h) => th.cancel(h), postTask: opts.noPostTask ? null : (fn, d) => th.post(USER_BLOCKING, fn, d) });
 	g.onTurn = () => loop.wake();
 	const taken: number[] = [];
 	let n = 0;
@@ -110,8 +111,14 @@ function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number, 
 	});
 	opts.setup?.(th, g);
 	th.run(ms);
+	(S10_RUNS[expect.getState().currentTestName ?? "?"] ??= []).push(taken.map((t) => Math.round(t * 1000) / 1000));
 	return { taken, g, th, loop };
 }
+/** S10 K152: every run()'s taken set by test name, in call order (compared with 3911a58's in fixtures/s10-3911a58.json). */
+const S10_RUNS: Record<string, number[][]> = {};
+afterAll(() => {
+	if (process.env.S10_DUMP) require("fs").writeFileSync(process.env.S10_DUMP, JSON.stringify(S10_RUNS));
+});
 
 describe("S6 F24 a free window is a turn of the queue", () => {
 	it("S6 K82 token: frames every 66 ms, work 150 ms, frame 1 costs 1000 ms, a default task queued during frame 1 behind 1200 ms of default work: it runs before frame 2 is pulled", () => {
@@ -576,7 +583,52 @@ describe("S9 F31 the share window ends when the queue has turned", () => {
 		expect(require("../governor").GOVERNOR_RUNGS.length).toBe(7);
 		expect((gov.match(/this\.post\(/g) ?? []).length).toBe(2);
 		const sha = (f: string) => createHash("sha1").update(readFileSync(join(__dirname, f))).digest("hex");
-		expect(sha("../videoFrameLoop.ts")).toBe("4a4c637e203fdfc321114a17901846d8741ba9a3");
+		// restated 2026-11-20 (SPEC-S10 F33): the loop's one change since 7fb1546 is F33 (the variant option and V0 branch deleted)
+		expect(sha("../videoFrameLoop.ts")).toBe("47222da140fcdea2fbed6d3632bfa77ffddb55d6");
 		expect(sha("../queueTurn.ts")).toBe("4ba54ef2ca12e167719920091e9bf78ba12e41fb");
+	});
+});
+
+// SPEC-S10 section 4 (2026-11-20): F33, the pull by the engine's priority task where it has one, the timer where it has none.
+describe("S10 F33 the library pulls by the priority task", () => {
+	const FIX = JSON.parse(readFileSync(join(__dirname, "fixtures", "s10-3911a58.json"), "utf8")) as { s9: Record<string, number[][]> };
+	it("S10 K152 identity (S9 part): K139 to K142's run() taken sets equal, frame for frame, 3911a58's with variant V2", () => {
+		const got: Record<string, number[][]> = {};
+		for (const k of Object.keys(S10_RUNS)) {
+			const m = k.match(/S9 (K139|K140|K141|K142)\b/);
+			if (m) got[m[1]] = S10_RUNS[k];
+		}
+		expect(Object.keys(got).sort()).toEqual(["K139", "K140", "K141", "K142"]);
+		for (const k of Object.keys(got)) expect(got[k]).toEqual(FIX.s9[k]);
+	});
+
+	// K153 as built (2026-11-20): one self-reposting 500 ms task gives both paths the same frames on this fake (38 and 38): a task
+	// posted before the filler's repost runs first either way, so the queue never holds work ahead of a timer. The thread that shows
+	// the reason keeps default work queued ahead of any new task: chains of 50 ms tasks, 500 ms ahead (SPEC-S10's 500 ms filler,
+	// measured 50 against 38, 1.32x, under the spec's 1.5) and 650 ms ahead (TRIED 1539's measured default wait, 648 ms median):
+	// at least 1.5x there. The postTask path is capped at 50 by the governor's share (300 ms work, 300 ms left free).
+	it("S10 K153 the reason: frames every 66 ms, work 300 ms, 30 s, default work always queued ahead: postTask beats the timer at 500 ms queued and takes at least 1.5 times its frames at the measured 650 ms", () => {
+		const queued = (chains: number) => (th: PThread) => {
+			for (let c = 0; c < chains; c++) {
+				const f = () => {
+					th.t += 50;
+					th.post(DEFAULT, f);
+				};
+				th.post(DEFAULT, f);
+			}
+		};
+		const arm = (chains: number) => {
+			const pt = run("W1", 66, 30_000, () => 300, { setup: queued(chains) });
+			const tm = run("W1", 66, 30_000, () => 300, { setup: queued(chains), noPostTask: true });
+			expect(pt.loop.check().pullBy).toBe("postTask");
+			expect(tm.loop.check().pullBy).toBe("timer");
+			return { pt: pt.taken.length, tm: tm.taken.length };
+		};
+		const a = arm(10);
+		const b = arm(13);
+		// eslint-disable-next-line no-console
+		console.log(`S10 K153 500 ms queued: postTask ${a.pt} timer ${a.tm} (${(a.pt / a.tm).toFixed(2)}x); 650 ms queued: postTask ${b.pt} timer ${b.tm} (${(b.pt / b.tm).toFixed(2)}x)`);
+		expect(a.pt).toBeGreaterThan(a.tm);
+		expect(b.pt).toBeGreaterThanOrEqual(1.5 * b.tm);
 	});
 });

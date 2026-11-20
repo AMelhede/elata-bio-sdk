@@ -11,8 +11,9 @@
  *    reads the video's current frame itself and delivers it (newest wins: CameraX STRATEGY_KEEP_ONLY_LATEST, AVFoundation
  *    alwaysDiscardsLateVideoFrames); with no new frame it requests one callback (push once).
  * An engine with no callback runs the pull path only (it replaces the sources' own timer branches).
- * Variants (S5a screen, chosen by the `variant` option or globalThis.__rppgLoopVariant from the bench's ?loop=): V0 push always;
- * V1 the rule above with setTimeout; V2 the rule above with scheduler.postTask user-blocking where it exists, else V1.
+ * SPEC-S10 F33 (2026-11-20): the pull is posted as a user-blocking task (scheduler.postTask) where the engine has one, else as a
+ * timer; chosen by a feature test, never by kind. That is the only path: the S5a screen's winner (V2), its `variant` option, the
+ * push-always branch and the bench's global are deleted (S5-SPEC 35). check().pullBy says which path ran.
  *
  * Long-term mechanism: one turn per taken frame, the governor's done() as the only share rule (built here).
  */
@@ -38,7 +39,6 @@ const browserDeps = () => ({
     },
     postTask: defaultPostTask(),
 });
-const variantOf = (v) => (v === "V0" || v === "V2" ? v : "V1");
 const median = (a) => {
     if (!a.length)
         return null;
@@ -46,7 +46,7 @@ const median = (a) => {
     return s[s.length >> 1];
 };
 export class VideoFrameLoop {
-    constructor(video, deps, opts) {
+    constructor(video, deps) {
         this.video = video;
         this.subs = new Set();
         this.taker = null;
@@ -71,7 +71,10 @@ export class VideoFrameLoop {
         this.gate = null;
         this.cb = (now, meta) => this.onCallback(now, meta ?? null);
         this.deps = { ...browserDeps(), ...(deps ?? {}) };
-        this.variant = variantOf(opts?.variant ?? globalThis.__rppgLoopVariant);
+    }
+    /** The pull's path on this engine (T25). */
+    get pullBy() {
+        return this.deps.postTask ? "postTask" : "timer";
     }
     /** Whether this engine has the callback (else the loop runs the pull path only). */
     get supported() {
@@ -98,7 +101,7 @@ export class VideoFrameLoop {
     }
     check() {
         return {
-            variant: this.variant,
+            pullBy: this.pullBy,
             armed: this.n.armed,
             delivered: this.n.delivered,
             taken: this.n.taken,
@@ -243,7 +246,7 @@ export class VideoFrameLoop {
             return;
         }
         const T = this.intervalMs();
-        if (this.variant === "V0" || T == null || tAt <= end + T) {
+        if (T == null || tAt <= end + T) {
             if (tAt !== Infinity || gAt !== Infinity)
                 this.request(end, tAt > end + (T ?? 0) && gAt < tAt);
             return;
@@ -261,7 +264,7 @@ export class VideoFrameLoop {
             this.timer = null;
             this.pull();
         };
-        this.timer = this.variant === "V2" && this.deps.postTask ? this.deps.postTask(run, ms) : this.deps.setTimer(run, ms);
+        this.timer = this.deps.postTask ? this.deps.postTask(run, ms) : this.deps.setTimer(run, ms);
     }
     /** The pull task: the video's current frame, delivered when it is new; else one callback (push once). */
     pull() {
@@ -322,11 +325,11 @@ export class VideoFrameLoop {
     }
 }
 const loops = new WeakMap();
-/** The one loop of this video element (made on first use; `deps` and `opts` only on that first call, for tests and the bench). */
-export function frameLoopFor(video, deps, opts) {
+/** The one loop of this video element (made on first use; `deps` only on that first call, for tests). */
+export function frameLoopFor(video, deps) {
     let l = loops.get(video);
     if (!l) {
-        l = new VideoFrameLoop(video, deps, opts);
+        l = new VideoFrameLoop(video, deps);
         loops.set(video, l);
     }
     return l;
