@@ -35,6 +35,8 @@ export type FrameLoopCheck = {
 	workMs: number;
 	presentedFrames: number | null;
 	firstTakenMs: number | null;
+	/** S7 T19 (record-only): page ms at which the first 3 taken frames' work was done (the third is the first number's frame floor). */
+	doneAtMs: number[];
 	/** K76: pulled frames whose mediaTime did not rise or sat more than one camera interval off the elapsed time. */
 	pullStampBad: number;
 };
@@ -101,6 +103,7 @@ export class VideoFrameLoop {
 	private lastStampMs: number | null = null;
 	private recent: { t: number; c: number }[] = [];
 	private firstTakenMs: number | null = null;
+	private doneAtMs: number[] = [];
 	private n = { armed: 0, delivered: 0, taken: 0, pulled: 0, keepAlive: 0, workMs: 0, pullStampBad: 0 };
 	private onVisible: (() => void) | null = null;
 	/** No callback on this engine: frameAdvance.ts decides a new frame (it trusts every read where the count is missing). */
@@ -149,6 +152,7 @@ export class VideoFrameLoop {
 			workMs: Math.round(this.n.workMs),
 			presentedFrames: this.presented,
 			firstTakenMs: this.firstTakenMs == null ? null : Math.round(this.firstTakenMs),
+			doneAtMs: [...this.doneAtMs],
 			pullStampBad: this.n.pullStampBad,
 		};
 	}
@@ -233,6 +237,7 @@ export class VideoFrameLoop {
 					this.n.taken += 1;
 					this.n.workMs += workMs;
 					this.firstTakenMs ??= startMs;
+					if (this.doneAtMs.length < 3) this.doneAtMs.push(Math.round(startMs + workMs));
 				}
 			}
 			const f: LoopFrame = { now, meta, armedAtMs: this.armedAtMs, taken, workMs };

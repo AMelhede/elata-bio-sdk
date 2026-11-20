@@ -64,6 +64,7 @@ export class VideoFrameLoop {
         this.lastStampMs = null;
         this.recent = [];
         this.firstTakenMs = null;
+        this.doneAtMs = [];
         this.n = { armed: 0, delivered: 0, taken: 0, pulled: 0, keepAlive: 0, workMs: 0, pullStampBad: 0 };
         this.onVisible = null;
         /** No callback on this engine: frameAdvance.ts decides a new frame (it trusts every read where the count is missing). */
@@ -106,6 +107,7 @@ export class VideoFrameLoop {
             workMs: Math.round(this.n.workMs),
             presentedFrames: this.presented,
             firstTakenMs: this.firstTakenMs == null ? null : Math.round(this.firstTakenMs),
+            doneAtMs: [...this.doneAtMs],
             pullStampBad: this.n.pullStampBad,
         };
     }
@@ -194,6 +196,8 @@ export class VideoFrameLoop {
                     this.n.taken += 1;
                     this.n.workMs += workMs;
                     this.firstTakenMs ?? (this.firstTakenMs = startMs);
+                    if (this.doneAtMs.length < 3)
+                        this.doneAtMs.push(Math.round(startMs + workMs));
                 }
             }
             const f = { now, meta, armedAtMs: this.armedAtMs, taken, workMs };

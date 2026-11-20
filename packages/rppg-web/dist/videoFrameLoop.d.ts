@@ -32,6 +32,8 @@ export type FrameLoopCheck = {
     workMs: number;
     presentedFrames: number | null;
     firstTakenMs: number | null;
+    /** S7 T19 (record-only): page ms at which the first 3 taken frames' work was done (the third is the first number's frame floor). */
+    doneAtMs: number[];
     /** K76: pulled frames whose mediaTime did not rise or sat more than one camera interval off the elapsed time. */
     pullStampBad: number;
 };
@@ -73,6 +75,7 @@ export declare class VideoFrameLoop {
     private lastStampMs;
     private recent;
     private firstTakenMs;
+    private doneAtMs;
     private n;
     private onVisible;
     /** No callback on this engine: frameAdvance.ts decides a new frame (it trusts every read where the count is missing). */

@@ -101,7 +101,7 @@ function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) 
 	});
 	opts.setup?.(th, g);
 	th.run(ms);
-	return { taken, g, th };
+	return { taken, g, th, loop };
 }
 
 describe("S6 F24 a free window is a turn of the queue", () => {
@@ -267,6 +267,8 @@ describe("S7 F28 no queue turn is waited before the session's first number", () 
 		expect(f.g.turns().beforeNumber).toBe(0);
 		// the third frame comes when the share rule alone (no token: "off") brings it: work, never a wait on a turn
 		expect(t3).toBe(run("off", 66, 60_000, () => 300).taken[2]);
+		// S7 T19 (record-only): the loop's self-check holds the page ms of the first 3 done frames
+		expect(f.loop.check().doneAtMs).toEqual([f.taken[0] + 300, f.taken[1] + 300, t3 + 300]);
 		// red arm: the same start with the flag set (the a394f30 rule): 5 start turns and the turns before frame 3
 		const red = new FirstNumber();
 		red.numberSet();
