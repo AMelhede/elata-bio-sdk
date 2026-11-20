@@ -6,6 +6,7 @@ import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalP
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { FinderLadder } from "./finderLadder.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
+import { f24Of, turnOfQueue } from "./queueTurn.js";
 import { AnalysisGovernor, GOV_FIRST_WIDTH } from "./governor.js";
 import { wireThreadLoads } from "./threadLoads.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
@@ -381,9 +382,9 @@ export class RppgSession {
     oneOff(name, startMs, endMs) {
         this.governorOf()?.oneOff(name, startMs, endMs);
     }
-    /** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+    /** The page's synchronous one-off (its session start): S6 F24 a one-time piece (AnalysisGovernor.piece; the wall-time window is deleted). */
     held(name, startMs, endMs) {
-        this.governorOf()?.held(name, startMs, endMs);
+        this.governorOf()?.piece(name, startMs, endMs);
     }
     governorOf() {
         return this.source.governor ?? null;
@@ -710,7 +711,12 @@ export async function createRppgSession(options) {
         ...(() => { const p = options.pulseCheck === false ? null : readPersonalPrior(rateStore, Date.now()); return { personalRate: p?.bpm ?? null, personalSpread: p?.sd ?? null }; })(),
     };
     let pulseCheck = sessionPulseCheck(checkOptions);
+    // S6 F24 item 2: every await between start steps resolves through a turn of the queue (a chain of resolved promises is one task).
+    const f24 = options.governor === true ? f24Of(options.f24 ?? globalThis.__rppgF24) : "off";
+    const startTurn = () => (f24 !== "off" ? turnOfQueue() : Promise.resolve());
+    await startTurn();
     const faceMeshResult = await resolveFaceMesh(options.faceMesh);
+    await startTurn();
     if (faceMeshResult.error)
         pendingErrors.push(faceMeshResult.error);
     // With the face mesh (it gives the blink scores and the forehead's patches), the check runs the setup tested with
@@ -739,7 +745,7 @@ export async function createRppgSession(options) {
     let workerClosed = false;
     let closeWorker;
     if (options.governor === true && source instanceof MediaPipeFaceFrameSource)
-        source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH });
+        source.governor = new AnalysisGovernor({ firstWidth: f24 === "W2" ? null : GOV_FIRST_WIDTH, f24 });
     // S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
     // long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
     const govSpan = (name, t0, t1) => {
@@ -936,7 +942,9 @@ export async function createRppgSession(options) {
         slowSwitch,
         ladder: faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null,
         beforeStart: async () => {
+            await startTurn();
             await waveformController?.init();
+            await startTurn();
             if (options.ensureVideoPlayback !== false) {
                 await ensureVideoPlaying(options.video, {
                     timeoutMs: options.videoPlaybackTimeoutMs,
@@ -954,6 +962,9 @@ export async function createRppgSession(options) {
         void engineLoad.then((r) => {
             govSpan("load:engine", e0, performance.now());
             s.useEngine(r);
+            // S6 F24: the first frame after the engine is ready is a one-time piece (a turn before it and after it).
+            if (source instanceof MediaPipeFaceFrameSource)
+                source.governor?.engineReady();
         }, (cause) => {
             govSpan("load:engine (failed)", e0, performance.now());
             s.useEngine({ backend: createUnavailableBackend(), mode: "unavailable", error: { code: "backend_init_failed", stage: "backend", message: describeWasmLoadFailure(cause), timestampMs: Date.now(), cause } });
@@ -982,6 +993,7 @@ export async function createRppgSession(options) {
         session.recordError(error);
     }
     if (options.autoStart !== false) {
+        await startTurn();
         await session.start();
     }
     return session;

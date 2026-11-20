@@ -153,6 +153,14 @@ export class VideoFrameLoop {
 		};
 	}
 
+	/** S6 F24: the governor's turn of the queue ran: pull the newest frame now, inside that task (the next governed piece is pulled from it). */
+	wake(): void {
+		if (this.pending || this.inFrame) return;
+		if (!this.taker && this.subs.size === 0) return;
+		this.clearTimer();
+		this.pull();
+	}
+
 	/** The browser's own presented-frame count as of the last delivered frame (null before one). */
 	presentedFrames(): number | null {
 		return this.presented;

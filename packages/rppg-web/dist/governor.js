@@ -77,6 +77,7 @@ const median = (xs) => {
     const m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+import { postTurn as defaultPostTurn } from "./queueTurn.js";
 const workerPossible = () => typeof Worker === "function" && typeof OffscreenCanvas === "function" && typeof createImageBitmap === "function";
 export class AnalysisGovernor {
     constructor(opts = {}) {
@@ -117,7 +118,17 @@ export class AnalysisGovernor {
         this.log = [];
         /** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
         this.onWorker = null;
+        this.turnWait = false;
+        this.sinceTurn = true;
+        this.pieceNow = false;
+        this.engineFresh = false;
+        this.turnsAsked = 0;
+        this.turnWaits = [];
+        /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
+        this.onTurn = null;
         this.firstWidth = opts.firstWidth ?? null;
+        this.f24 = opts.f24 ?? "off";
+        this.post = opts.postTurn ?? defaultPostTurn;
         this.workerOk = opts.worker ?? workerPossible();
         this.now = opts.now ?? (() => performance.now());
     }
@@ -145,6 +156,19 @@ export class AnalysisGovernor {
         this.firstOfferMs ?? (this.firstOfferMs = nowMs);
         if (!this.measured && nowMs - this.firstOfferMs >= GOV_MEASURE_MS)
             this.measure(nowMs);
+        if (this.f24 !== "off") {
+            if (this.turnWait) {
+                this.skipped += 1;
+                return false;
+            }
+            const piece = this.doneCount === 0 || (this.firstWidth != null && this.doneCount === 1) || this.engineFresh;
+            if (piece && !this.sinceTurn) {
+                this.askTurn();
+                this.skipped += 1;
+                return false;
+            }
+            this.pieceNow = piece;
+        }
         if (nowMs < this.nextAtMs) {
             this.skipped += 1;
             return false;
@@ -202,6 +226,14 @@ export class AnalysisGovernor {
         this.narrowNow = false;
         this.doneCount += 1;
         this.nextAtMs = endMs + w;
+        if (this.f24 !== "off") {
+            this.sinceTurn = false;
+            if (this.pieceNow) {
+                this.pieceNow = false;
+                this.engineFresh = false;
+                this.askTurn();
+            }
+        }
         this.record("frame", w);
         if (!this.measured && !narrow) {
             this.firstWorks.push(w);
@@ -282,7 +314,7 @@ export class AnalysisGovernor {
     }
     /** S5-SPEC: the earliest moment the share rule takes a frame (the frame loop pushes or pulls for it; done() is the only share rule). */
     nextAt() {
-        return this.nextAtMs;
+        return this.turnWait ? Infinity : this.nextAtMs;
     }
     /** No worker could be made after all (createWorkerFaceFinder gave none, or it failed): the worker rungs go and the rung is chosen again. */
     workerFailed() {
@@ -420,30 +452,71 @@ export class AnalysisGovernor {
         if (this.oneOffList.length >= GOV_ONE_OFF_KEEP || !Number.isFinite(startMs) || !Number.isFinite(endMs))
             return;
         this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
+        this.afterPiece();
     }
     /**
-     * S3-2 (S3-SPEC section 5 row 1, u-t20-1core): a one-off that held the page thread from startMs to endMs (synchronous work no
-     * governed job timed, such as the session's own build and start). Rule 2 holds over it too: no governed job starts for its
-     * length, at most GOV_UNIT_MS (one free window as long as the longest planned piece, so the view and a reader get the thread
-     * once before the next frame). Recorded as a one-off. Not for an asynchronous load, whose span is wall time, not a hold.
+     * S6 F24 (replaces S3-2's held window, which was wall time): a synchronous one-time piece that held the page thread from
+     * startMs to endMs (the session's start). Recorded as a one-off; with F24 the next governed piece waits for a turn of the queue.
      */
-    held(name, startMs, endMs) {
-        this.oneOff(name, startMs, endMs);
-        if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs)
+    piece(name, startMs, endMs) {
+        this.oneOffList.length < GOV_ONE_OFF_KEEP && Number.isFinite(startMs) && Number.isFinite(endMs) && this.oneOffList.push({ name: String(name).slice(0, 40), startMs: Math.round(startMs), endMs: Math.round(Math.max(startMs, endMs)) });
+        this.afterPiece();
+    }
+    /** S6 F24: the engine is ready: no frame until a turn of the queue; its first frame is a one-time piece (a turn follows it). */
+    engineReady() {
+        if (this.f24 === "off")
             return;
-        this.nextAtMs = Math.max(this.nextAtMs, endMs + Math.min(endMs - startMs, GOV_UNIT_MS));
+        this.engineFresh = true;
+        this.afterPiece();
+    }
+    /** S6 F24: token waits (asked, the wait of each answered token in ms, newest 40) for the self-check. */
+    turns() {
+        return { asked: this.turnsAsked, waits: [...this.turnWaits] };
+    }
+    afterPiece() {
+        if (this.f24 === "off")
+            return;
+        this.sinceTurn = false;
+        this.askTurn();
+    }
+    /** The one token: a default-priority task; until it runs no governed piece starts, and the next is pulled from it (onTurn). */
+    askTurn() {
+        if (this.turnWait)
+            return;
+        this.turnWait = true;
+        this.turnsAsked += 1;
+        const t0 = this.now();
+        this.post(() => {
+            this.turnWait = false;
+            this.sinceTurn = true;
+            this.turnWaits.push(Math.round(this.now() - t0));
+            if (this.turnWaits.length > GOV_ONE_OFF_KEEP)
+                this.turnWaits.shift();
+            try {
+                this.onTurn?.();
+            }
+            catch {
+                // the loop's fault never stops the token
+            }
+        });
     }
     /** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
     measure(atMs) {
         const wz5 = median(this.firstWorks);
         const m = { wz5Ms: wz5 == null ? null : Math.round(wz5 * 10) / 10, slow: wz5 == null || wz5 > GOV_FAST_MS, atMs: Math.round(atMs), frames: this.firstWorks.length };
         this.measured = m;
-        try {
-            this.onMeasured?.(m);
-        }
-        catch {
-            // the session's fault in starting a load never stops the frames
-        }
+        const go = () => {
+            try {
+                this.onMeasured?.(m);
+            }
+            catch {
+                // the session's fault in starting a load never stops the frames
+            }
+        };
+        if (this.f24 !== "off")
+            this.post(go);
+        else
+            go();
     }
     /** S2 F18: the thread's measure, null before it. */
     threadMeasure() {
@@ -490,6 +563,7 @@ export class AnalysisGovernor {
             work,
             overUnit: [...this.overUnit],
             oneOffs: [...this.oneOffList],
+            ...(this.f24 !== "off" ? { f24: this.f24, turns: this.turns() } : {}),
             ...(this.measured ? { wz5Ms: this.measured.wz5Ms, slowThread: this.measured.slow } : {}),
         };
     }

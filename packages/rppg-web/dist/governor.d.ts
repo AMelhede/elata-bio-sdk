@@ -108,6 +108,12 @@ export type GovernorCheck = {
     overUnit?: string[];
     /** S2 F20: named one-off spans (loads, worker start, restart, HD drop) on the governor's clock, ms; at most GOV_ONE_OFF_KEEP. */
     oneOffs?: OneOff[];
+    /** S6 F24: the variant and its token waits. */
+    f24?: F24Variant;
+    turns?: {
+        asked: number;
+        waits: number[];
+    };
     /** S2 F18: W_z5 (ms, null: no frame taken by GOV_MEASURE_MS) and slowThread; absent before the measure. */
     wz5Ms?: number | null;
     slowThread?: boolean;
@@ -123,6 +129,7 @@ export type OneOff = {
 };
 /** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
 export declare const GOV_ONE_OFF_KEEP = 40;
+import { type F24Variant, type PostTurn } from "./queueTurn.js";
 export declare class AnalysisGovernor {
     private level;
     private works;
@@ -165,10 +172,28 @@ export declare class AnalysisGovernor {
     readonly log: GovernorStep[];
     /** F14: called once when a worker rung is first taken (the session's startWorker, the function the slow switch calls). */
     onWorker: (() => void) | null;
+    /**
+     * S6 F24 (S6-SPEC 3.1 item 1): the token rule. A one-time piece (a piece() or oneOff span, frame 1, the first full-width frame,
+     * the first frame after the engine is ready) starts only after a default-priority task posted since the last governed piece has
+     * run, and the next governed piece is pulled from a second such task posted at its end (onTurn: the frame loop's wake). No bound
+     * in wall time. Steady frames keep the share rule (done()). Off: no tokens.
+     */
+    readonly f24: F24Variant;
+    private readonly post;
+    private turnWait;
+    private sinceTurn;
+    private pieceNow;
+    private engineFresh;
+    private turnsAsked;
+    private turnWaits;
+    /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
+    onTurn: (() => void) | null;
     constructor(opts?: {
         worker?: boolean;
         now?: () => number;
         firstWidth?: number | null;
+        f24?: F24Variant;
+        postTurn?: PostTurn;
     });
     /** Rule 3: the display's view and the time of its last run; `periodMs` the tick's period. */
     setView(run: () => void, lastAtMs: () => number | null, periodMs?: number): void;
@@ -214,12 +239,20 @@ export declare class AnalysisGovernor {
      */
     oneOff(name: string, startMs: number, endMs: number): void;
     /**
-     * S3-2 (S3-SPEC section 5 row 1, u-t20-1core): a one-off that held the page thread from startMs to endMs (synchronous work no
-     * governed job timed, such as the session's own build and start). Rule 2 holds over it too: no governed job starts for its
-     * length, at most GOV_UNIT_MS (one free window as long as the longest planned piece, so the view and a reader get the thread
-     * once before the next frame). Recorded as a one-off. Not for an asynchronous load, whose span is wall time, not a hold.
+     * S6 F24 (replaces S3-2's held window, which was wall time): a synchronous one-time piece that held the page thread from
+     * startMs to endMs (the session's start). Recorded as a one-off; with F24 the next governed piece waits for a turn of the queue.
      */
-    held(name: string, startMs: number, endMs: number): void;
+    piece(name: string, startMs: number, endMs: number): void;
+    /** S6 F24: the engine is ready: no frame until a turn of the queue; its first frame is a one-time piece (a turn follows it). */
+    engineReady(): void;
+    /** S6 F24: token waits (asked, the wait of each answered token in ms, newest 40) for the self-check. */
+    turns(): {
+        asked: number;
+        waits: number[];
+    };
+    private afterPiece;
+    /** The one token: a default-priority task; until it runs no governed piece starts, and the next is pulled from it (onTurn). */
+    private askTurn;
     /** S2 F18: W_z5 from the frames taken so far (none: slow), once per governor. */
     private measure;
     /** S2 F18: the thread's measure, null before it. */

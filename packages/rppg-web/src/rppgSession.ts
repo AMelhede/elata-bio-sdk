@@ -20,6 +20,7 @@ import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
 import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
+import { f24Of, turnOfQueue, type F24Variant } from "./queueTurn";
 import { AnalysisGovernor, GOV_FIRST_WIDTH, type GovernorCheck, type JobWork } from "./governor";
 import { wireThreadLoads } from "./threadLoads";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
@@ -262,6 +263,8 @@ export type CreateRppgSessionOptions = Omit<
 	 * takes the later frames once loaded; self-check `engine`).
 	 */
 	governor?: boolean;
+	/** S6 F24 with `governor`: "W1" tokens around every one-time piece and yielding start steps; "W2" also deletes F23; else globalThis.__rppgF24 (the bench's ?f24=), else off. */
+	f24?: F24Variant;
 	/**
 	 * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
 	 * the page's thread (Chromium; checked byte for byte against the page's own read on the first frames, and off for
@@ -897,9 +900,9 @@ export class RppgSession {
 		this.governorOf()?.oneOff(name, startMs, endMs);
 	}
 
-	/** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+	/** The page's synchronous one-off (its session start): S6 F24 a one-time piece (AnalysisGovernor.piece; the wall-time window is deleted). */
 	held(name: string, startMs: number, endMs: number): void {
-		this.governorOf()?.held(name, startMs, endMs);
+		this.governorOf()?.piece(name, startMs, endMs);
 	}
 
 	private governorOf(): AnalysisGovernor | null {
@@ -1274,7 +1277,12 @@ export async function createRppgSession(
 	};
 	let pulseCheck = sessionPulseCheck(checkOptions);
 
+	// S6 F24 item 2: every await between start steps resolves through a turn of the queue (a chain of resolved promises is one task).
+	const f24 = options.governor === true ? f24Of(options.f24 ?? (globalThis as { __rppgF24?: unknown }).__rppgF24) : "off";
+	const startTurn = () => (f24 !== "off" ? turnOfQueue() : Promise.resolve());
+	await startTurn();
 	const faceMeshResult = await resolveFaceMesh(options.faceMesh);
+	await startTurn();
 	if (faceMeshResult.error) pendingErrors.push(faceMeshResult.error);
 	// With the face mesh (it gives the blink scores and the forehead's patches), the check runs the setup tested with
 	// people: moreReadings with blinkGate. Without it blinkGate would withhold every rate, so they stay off. Rebuilt
@@ -1311,7 +1319,7 @@ export async function createRppgSession(
 	// session, so a restart never leaves a second model running.
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
-	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH });
+	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: f24 === "W2" ? null : GOV_FIRST_WIDTH, f24 });
 	// S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
 	// long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
 	const govSpan = (name: string, t0: number, t1: number) => {
@@ -1521,7 +1529,9 @@ export async function createRppgSession(
 			slowSwitch,
 			ladder: faceMeshResult.faceMesh instanceof FinderLadder ? faceMeshResult.faceMesh : null,
 			beforeStart: async () => {
+				await startTurn();
 				await waveformController?.init();
+				await startTurn();
 				if (options.ensureVideoPlayback !== false) {
 					await ensureVideoPlaying(options.video, {
 						timeoutMs: options.videoPlaybackTimeoutMs,
@@ -1542,6 +1552,8 @@ export async function createRppgSession(
 			(r) => {
 				govSpan("load:engine", e0, performance.now());
 				s.useEngine(r);
+				// S6 F24: the first frame after the engine is ready is a one-time piece (a turn before it and after it).
+				if (source instanceof MediaPipeFaceFrameSource) source.governor?.engineReady();
 			},
 			(cause) => {
 				govSpan("load:engine (failed)", e0, performance.now());
@@ -1573,6 +1585,7 @@ export async function createRppgSession(
 	}
 
 	if (options.autoStart !== false) {
+		await startTurn();
 		await session.start();
 	}
 

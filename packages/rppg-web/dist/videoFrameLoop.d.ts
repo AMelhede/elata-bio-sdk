@@ -88,6 +88,8 @@ export declare class VideoFrameLoop {
     }): () => void;
     setTaker(t: FrameTaker | null): void;
     check(): FrameLoopCheck;
+    /** S6 F24: the governor's turn of the queue ran: pull the newest frame now, inside that task (the next governed piece is pulled from it). */
+    wake(): void;
     /** The browser's own presented-frame count as of the last delivered frame (null before one). */
     presentedFrames(): number | null;
     /** Start (or restart) the loop when nothing is armed: a callback where the engine has one, else a pull now. */

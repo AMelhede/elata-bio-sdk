@@ -2,22 +2,19 @@ import { AnalysisGovernor, GOV_UNIT_MS } from "../governor";
 import { RppgSession } from "../rppgSession";
 
 // S3-2 (S3-SPEC section 5 row 1, u-t20-1core and u-t40-1core): work on the page thread that no governed job timed.
-describe("S3-2 K63: rule 2 holds over a synchronous one-off (the session's start)", () => {
-	it("a 1200 ms hold: no frame for GOV_UNIT_MS after it; a 200 ms hold: none for 200 ms; an asynchronous load span holds nothing", () => {
+describe("S3-2 K63, superseded by S6 F24 (S6-SPEC 2: the held() wall-time window is deleted)", () => {
+	it("the start is recorded as a one-off; with F24 off no wall-time window follows it; with F24 a turn of the queue does", () => {
 		const g = new AnalysisGovernor();
-		expect(typeof (g as unknown as { held?: unknown }).held).toBe("function");
-		g.held("start", 1000, 2200);
-		expect(g.take(2201)).toBe(false);
-		expect(g.take(2200 + GOV_UNIT_MS - 1)).toBe(false);
-		expect(g.take(2200 + GOV_UNIT_MS)).toBe(true);
-		const h = new AnalysisGovernor();
-		h.held("start", 0, 200);
-		expect(h.take(399)).toBe(false);
-		expect(h.take(400)).toBe(true);
-		const l = new AnalysisGovernor();
-		l.oneOff("load:A", 0, 4000);
-		expect(l.take(4001)).toBe(true);
+		expect((g as unknown as { held?: unknown }).held).toBeUndefined();
+		g.piece("start", 1000, 2200);
+		expect(g.take(2201)).toBe(true);
 		expect(g.check().oneOffs?.map((o) => o.name)).toEqual(["start"]);
+		const posted: (() => void)[] = [];
+		const h = new AnalysisGovernor({ f24: "W1", postTurn: (fn) => void posted.push(fn) });
+		h.piece("start", 0, 200);
+		expect(h.take(200 + GOV_UNIT_MS * 10)).toBe(false);
+		posted.shift()?.();
+		expect(h.take(201)).toBe(true);
 	});
 });
 

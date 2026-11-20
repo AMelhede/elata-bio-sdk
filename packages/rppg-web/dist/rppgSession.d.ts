@@ -5,6 +5,7 @@ import { type LastRateStore, type LastReading } from "./lastRate.js";
 import { type FaceLandmarkerLike } from "./mediapipeLoader.js";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder.js";
 import type { FrameHealthCheck } from "./frameHealth.js";
+import { type F24Variant } from "./queueTurn.js";
 import { type GovernorCheck, type JobWork } from "./governor.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
 import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
@@ -171,6 +172,8 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * takes the later frames once loaded; self-check `engine`).
      */
     governor?: boolean;
+    /** S6 F24 with `governor`: "W1" tokens around every one-time piece and yielding start steps; "W2" also deletes F23; else globalThis.__rppgF24 (the bench's ?f24=), else off. */
+    f24?: F24Variant;
     /**
      * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
      * the page's thread (Chromium; checked byte for byte against the page's own read on the first frames, and off for
@@ -500,7 +503,7 @@ export declare class RppgSession {
     private ladderUnknown;
     /** S2 F20: the page's own one-off spans (a camera restart, an HD drop) into the governor's self-check; nothing without it. */
     oneOff(name: string, startMs: number, endMs: number): void;
-    /** S3-2: the page's synchronous one-off (its session start) that held the page thread: rule 2 over it (AnalysisGovernor.held). */
+    /** The page's synchronous one-off (its session start): S6 F24 a one-time piece (AnalysisGovernor.piece; the wall-time window is deleted). */
     held(name: string, startMs: number, endMs: number): void;
     private governorOf;
     /**

@@ -203,6 +203,8 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		// callback runs the pull path at the source's frame interval (the old timer branch, one fewer path). A late frame while the
 		// background feed has the frames: not taken.
 		this.loopTaken = true;
+		// S6 F24: the token's task pulls the next frame (the governor's onTurn).
+		if (this.governor) this.governor.onTurn = () => frameLoopFor(this.video).wake();
 		frameLoopFor(this.video).setTaker({
 			nextAtMs: () => (this.governor ? this.governor.nextAt() : -Infinity),
 			frame: (now, meta) => (!this.running || this.backgroundActive() ? false : this.governed(() => this.detectAndEmit(now, meta))),
