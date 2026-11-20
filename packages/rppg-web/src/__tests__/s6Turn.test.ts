@@ -7,7 +7,8 @@ const { readFileSync } = require("fs");
 const { join } = require("path");
 import { AnalysisGovernor } from "../governor";
 import { VideoFrameLoop } from "../videoFrameLoop";
-import { f24For, turnOfQueue } from "../queueTurn";
+import { f24For, turnOfQueue, sessionFirstNumber, numberOnScreen, FirstNumber } from "../queueTurn";
+import { PulseDisplay } from "../pulseDisplay";
 
 type Ev = { at: number; prio: number; seq: number; fn: () => void };
 class PThread {
@@ -73,9 +74,12 @@ function video(th: PThread, periodMs: number, ms: number) {
 }
 
 /** The governor and the V2 loop on the fake thread; cost(k) the work of the k-th taken frame; onFrame runs at its start. */
-function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread) => void } = {}) {
+// S7 F28: `unset` runs the governor before the session's first number (no turn waited); by default the number is set first, so
+// K82 to K85 test F24 W1 as it runs after the first number (restated 2026-11-20, S7-SPEC K128). `turnMs`: a turn answers that late.
+function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread, g: AnalysisGovernor) => void; unset?: boolean; turnMs?: number } = {}) {
 	const th = new PThread();
-	const g = new AnalysisGovernor({ worker: false, now: () => th.t, firstWidth: null, f24, postTurn: (fn) => void th.post(DEFAULT, fn) });
+	const g = new AnalysisGovernor({ worker: false, now: () => th.t, firstWidth: null, f24, postTurn: (fn) => void th.post(DEFAULT, fn, opts.turnMs ?? 0) });
+	if (!opts.unset) g.numberSet();
 	const v = video(th, periodMs, ms);
 	const loop = new VideoFrameLoop(v, { now: () => th.t, setTimer: (fn, d) => th.post(DEFAULT, fn, d), clearTimer: (h) => th.cancel(h), postTask: (fn, d) => th.post(USER_BLOCKING, fn, d) }, { variant: "V2" });
 	g.onTurn = () => loop.wake();
@@ -95,7 +99,7 @@ function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) 
 			return true;
 		},
 	});
-	opts.setup?.(th);
+	opts.setup?.(th, g);
 	th.run(ms);
 	return { taken, g, th };
 }
@@ -127,6 +131,7 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 	it("S6 K83 engine: no frame between engine ready and the turn before its first frame, and one turn follows that frame", () => {
 		const posted: (() => void)[] = [];
 		const g = new AnalysisGovernor({ worker: false, f24: "W1", postTurn: (fn) => void posted.push(fn) });
+		g.numberSet();
 		expect(g.take(0)).toBe(true);
 		g.done(0, 10);
 		posted.splice(0).forEach((f) => f());
@@ -222,10 +227,107 @@ describe("S6B F24 W1 is the default under governor", () => {
 		expect(f24For({})).toBe("off");
 		const posted: (() => void)[] = [];
 		const g = new AnalysisGovernor({ worker: false, f24: f24For({ governor: true }), postTurn: (fn) => void posted.push(fn) });
+		g.numberSet(); // S7 F28: turns are asked from the first number on (restated 2026-11-20)
 		g.piece("start", 0, 200);
 		g.take(300);
 		expect(g.check().turns?.asked ?? 0).toBeGreaterThan(0);
 		const src = readFileSync(join(__dirname, "../rppgSession.ts"), "utf8");
 		expect(src.includes("const f24 = f24For(options);")).toBe(true);
+	});
+});
+
+describe("S7 F28 no queue turn is waited before the session's first number", () => {
+	// The start as S7-SPEC 1(b) measured it: 5 start steps, the start piece, frame 1 and the engine's first frame are one-time pieces;
+	// every turn answers 4200 ms after it is asked (the S5 u-t40-1core probe median). Work 300 ms a frame at 66 ms frames.
+	const start = async (gate: FirstNumber) => {
+		let waited = 0;
+		const post = (fn: () => void) => {
+			waited += 4200;
+			fn();
+		};
+		for (let i = 0; i < 5; i++) await gate.startTurn(post);
+		return waited;
+	};
+	const frames = (unset: boolean) =>
+		run("W1", 66, 60_000, () => 300, {
+			unset,
+			turnMs: 4200,
+			setup: (th, g) => {
+				g.piece("start", 0, 0);
+				th.post(DEFAULT, () => g.engineReady(), 500);
+			},
+		});
+
+	it("S7 K127 fake clock, turns answer after 4200 ms: start to the third done frame waits 0 ms of turns, turns.beforeNumber 0 (red with the number set: F24 W1 before F28)", async () => {
+		const on = sessionFirstNumber();
+		expect(await start(on)).toBe(0);
+		const f = frames(true);
+		const t3 = f.taken[2];
+		expect(f.g.turns().asked).toBe(0);
+		expect(f.g.turns().beforeNumber).toBe(0);
+		// the third frame comes when the share rule alone (no token: "off") brings it: work, never a wait on a turn
+		expect(t3).toBe(run("off", 66, 60_000, () => 300).taken[2]);
+		// red arm: the same start with the flag set (the a394f30 rule): 5 start turns and the turns before frame 3
+		const red = new FirstNumber();
+		red.numberSet();
+		const w = await start(red);
+		const r = frames(false);
+		const turnsBefore3 = r.g.turns().waits.length;
+		// eslint-disable-next-line no-console
+		console.log(`S7 K127 F28: start turns 0 ms, frame 3 at ${t3} ms; before F28: start ${w} ms, frame 3 at ${r.taken[2]} ms, ${turnsBefore3} turns`);
+		expect(w).toBe(21_000);
+		expect(r.taken[2]).toBeGreaterThan(t3 + 4200);
+	});
+
+	it("S7 K128 after numberSet(): a piece() and an engine-fresh frame each wait one turn (F24 kept)", () => {
+		const posted: (() => void)[] = [];
+		const g = new AnalysisGovernor({ worker: false, f24: "W1", postTurn: (fn) => void posted.push(fn) });
+		expect(g.take(0)).toBe(true);
+		g.done(0, 10);
+		g.piece("start", 20, 30);
+		expect(posted.length).toBe(0);
+		expect(g.take(40)).toBe(true);
+		g.done(40, 50);
+		g.numberSet();
+		g.piece("restart", 60, 70);
+		expect(posted.length).toBe(1);
+		expect(g.take(80)).toBe(false);
+		posted.splice(0).forEach((f) => f());
+		expect(g.take(90)).toBe(true);
+		g.done(90, 100);
+		g.engineReady();
+		expect(posted.length).toBe(1);
+		expect(g.take(200)).toBe(false);
+		posted.splice(0).forEach((f) => f());
+		expect(g.take(210)).toBe(true);
+		g.done(210, 220);
+		expect(posted.length).toBe(1);
+		expect(g.turns().beforeNumber).toBe(0);
+	});
+
+	it("S7 K129 a second session starts unset; the display's first stamp sets the newest session's flag only", () => {
+		const a = sessionFirstNumber();
+		const d = new PulseDisplay();
+		d.push(0, 72);
+		expect(a.isSet).toBe(false);
+		d.view(10);
+		expect(a.isSet).toBe(true);
+		const b = sessionFirstNumber();
+		expect(b.isSet).toBe(false);
+		d.view(20); // the same number again: no new stamp
+		expect(b.isSet).toBe(false);
+		numberOnScreen();
+		expect(b.isSet).toBe(true);
+		const posted: (() => void)[] = [];
+		const g = new AnalysisGovernor({ worker: false, f24: "W1", postTurn: (fn) => void posted.push(fn), firstNumber: sessionFirstNumber() });
+		g.piece("start", 0, 10);
+		expect(g.take(20)).toBe(true);
+		expect(posted.length).toBe(0);
+	});
+
+	it("S7 K130 ceiling: exported constants of queueTurn and governor unchanged in count (F28 adds none)", () => {
+		const n = (f: string) => (readFileSync(join(__dirname, f), "utf8").match(/^export const /gm) ?? []).length;
+		expect(n("../queueTurn.ts")).toBe(3);
+		expect(n("../governor.ts")).toBe(14);
 	});
 });

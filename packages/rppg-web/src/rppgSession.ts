@@ -20,7 +20,7 @@ import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
 import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
-import { f24For, turnOfQueue, type F24Variant } from "./queueTurn";
+import { f24For, sessionFirstNumber, type F24Variant } from "./queueTurn";
 import { AnalysisGovernor, GOV_FIRST_WIDTH, type GovernorCheck, type JobWork } from "./governor";
 import { wireThreadLoads } from "./threadLoads";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
@@ -1279,7 +1279,9 @@ export async function createRppgSession(
 
 	// S6 F24 item 2: every await between start steps resolves through a turn of the queue (a chain of resolved promises is one task).
 	const f24 = f24For(options);
-	const startTurn = () => (f24 !== "off" ? turnOfQueue() : Promise.resolve());
+	// S7 F28: none of these waits before the session's first number (queueTurn.ts FirstNumber, set where the display stamps it).
+	const firstNumber = sessionFirstNumber();
+	const startTurn = () => (f24 !== "off" ? firstNumber.startTurn() : Promise.resolve());
 	await startTurn();
 	const faceMeshResult = await resolveFaceMesh(options.faceMesh);
 	await startTurn();
@@ -1319,7 +1321,7 @@ export async function createRppgSession(
 	// session, so a restart never leaves a second model running.
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
-	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH, f24 });
+	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH, f24, firstNumber });
 	// S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
 	// long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
 	const govSpan = (name: string, t0: number, t1: number) => {

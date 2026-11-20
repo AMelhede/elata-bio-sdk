@@ -11,6 +11,7 @@
  *
  * Changes no reading: it only decides which of the check's numbers is on screen and how it is labelled.
  */
+import { numberOnScreen } from "./queueTurn.js";
 export const PULSE_DISPLAY_MEDIAN_MS = 5000;
 /**
  * A number stays live this long after the newest one, as Apple keeps a value current for its 5 s block. Measured on
@@ -432,7 +433,6 @@ export class PulseDisplay {
      * view is PAUSED with the last number. The old third argument "noFrames" (with face false) still reads as before.
      */
     view(nowMs, face = true, camera) {
-        var _a;
         const said = camera === undefined && this.camNote?.atMs === nowMs ? this.camNote.camera : camera;
         const cam = said === "stalled" || said === "off" ? said : "alive";
         const reason = camera === "noFrames" || cam !== "alive" ? "noFrames" : undefined;
@@ -445,8 +445,11 @@ export class PulseDisplay {
                 : this.plainView(nowMs);
         // F22 rule 1: the number went on screen at the first view that returns it as a number (a held view of a number no view
         // returned yet counts from the estimate's time, atMs).
-        if (this.shown && v.kind !== "measuring")
-            (_a = this.shown).onScreenMs ?? (_a.onScreenMs = nowMs);
+        // S7 F28: the same stamp tells the newest session its first number is on screen (queueTurn.ts numberOnScreen).
+        if (this.shown && v.kind !== "measuring" && this.shown.onScreenMs == null) {
+            this.shown.onScreenMs = nowMs;
+            numberOnScreen();
+        }
         return face === "unknown" && inView ? { ...v, faceKnown: false } : v;
     }
     /**

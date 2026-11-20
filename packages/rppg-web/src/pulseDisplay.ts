@@ -14,6 +14,7 @@
 
 /** Numbers within this long of the newest one form the median on screen (measured above). */
 import type { ReadingSource } from "./pulseReading";
+import { numberOnScreen } from "./queueTurn";
 
 export const PULSE_DISPLAY_MEDIAN_MS = 5000;
 
@@ -524,7 +525,11 @@ export class PulseDisplay {
 				: this.plainView(nowMs);
 		// F22 rule 1: the number went on screen at the first view that returns it as a number (a held view of a number no view
 		// returned yet counts from the estimate's time, atMs).
-		if (this.shown && v.kind !== "measuring") this.shown.onScreenMs ??= nowMs;
+		// S7 F28: the same stamp tells the newest session its first number is on screen (queueTurn.ts numberOnScreen).
+		if (this.shown && v.kind !== "measuring" && this.shown.onScreenMs == null) {
+			this.shown.onScreenMs = nowMs;
+			numberOnScreen();
+		}
 		return face === "unknown" && inView ? { ...v, faceKnown: false } : v;
 	}
 

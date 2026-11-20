@@ -77,7 +77,7 @@ const median = (xs) => {
     const m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-import { postTurn as defaultPostTurn } from "./queueTurn.js";
+import { FirstNumber, postTurn as defaultPostTurn } from "./queueTurn.js";
 const workerPossible = () => typeof Worker === "function" && typeof OffscreenCanvas === "function" && typeof createImageBitmap === "function";
 export class AnalysisGovernor {
     constructor(opts = {}) {
@@ -127,6 +127,7 @@ export class AnalysisGovernor {
         /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
         this.onTurn = null;
         this.firstWidth = opts.firstWidth ?? null;
+        this.firstNumber = opts.firstNumber ?? new FirstNumber();
         this.f24 = opts.f24 ?? "off";
         this.post = opts.postTurn ?? defaultPostTurn;
         this.workerOk = opts.worker ?? workerPossible();
@@ -162,7 +163,8 @@ export class AnalysisGovernor {
                 return false;
             }
             const piece = this.doneCount === 0 || (this.firstWidth != null && this.doneCount === 1) || this.engineFresh;
-            if (piece && !this.sinceTurn) {
+            // S7 F28: before the first number a one-time piece has its turn (none is waited)
+            if (piece && !this.sinceTurn && this.firstNumber.isSet) {
                 this.askTurn();
                 this.skipped += 1;
                 return false;
@@ -231,7 +233,8 @@ export class AnalysisGovernor {
             if (this.pieceNow) {
                 this.pieceNow = false;
                 this.engineFresh = false;
-                this.askTurn();
+                if (this.firstNumber.isSet)
+                    this.askTurn();
             }
         }
         this.record("frame", w);
@@ -471,13 +474,18 @@ export class AnalysisGovernor {
     }
     /** S6 F24: token waits (asked, the wait of each answered token in ms, newest 40) for the self-check. */
     turns() {
-        return { asked: this.turnsAsked, waits: [...this.turnWaits] };
+        return { asked: this.turnsAsked, waits: [...this.turnWaits], beforeNumber: this.firstNumber.beforeNumber };
+    }
+    /** S7 F28: the session's first number is on screen (the flag queueTurn.ts owns); from now on F24 W1 as before. */
+    numberSet() {
+        this.firstNumber.numberSet();
     }
     afterPiece() {
         if (this.f24 === "off")
             return;
         this.sinceTurn = false;
-        this.askTurn();
+        if (this.firstNumber.isSet)
+            this.askTurn();
     }
     /** The one token: a default-priority task; until it runs no governed piece starts, and the next is pulled from it (onTurn). */
     askTurn() {
@@ -485,6 +493,8 @@ export class AnalysisGovernor {
             return;
         this.turnWait = true;
         this.turnsAsked += 1;
+        if (!this.firstNumber.isSet)
+            this.firstNumber.beforeNumber += 1;
         const t0 = this.now();
         this.post(() => {
             this.turnWait = false;

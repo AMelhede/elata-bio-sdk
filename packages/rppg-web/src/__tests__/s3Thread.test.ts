@@ -11,6 +11,7 @@ describe("S3-2 K63, superseded by S6 F24 (S6-SPEC 2: the held() wall-time window
 		expect(g.check().oneOffs?.map((o) => o.name)).toEqual(["start"]);
 		const posted: (() => void)[] = [];
 		const h = new AnalysisGovernor({ f24: "W1", postTurn: (fn) => void posted.push(fn) });
+		h.numberSet(); // S7 F28 (restated 2026-11-20): the turn after a piece is asked from the session's first number on
 		h.piece("start", 0, 200);
 		expect(h.take(200 + GOV_UNIT_MS * 10)).toBe(false);
 		posted.shift()?.();

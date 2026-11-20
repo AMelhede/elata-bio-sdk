@@ -110,9 +110,11 @@ export type GovernorCheck = {
     oneOffs?: OneOff[];
     /** S6 F24: the variant and its token waits. */
     f24?: F24Variant;
+    /** S7 F28: `beforeNumber`, turns asked before the session's first number (0 by construction). */
     turns?: {
         asked: number;
         waits: number[];
+        beforeNumber: number;
     };
     /** S2 F18: W_z5 (ms, null: no frame taken by GOV_MEASURE_MS) and slowThread; absent before the measure. */
     wz5Ms?: number | null;
@@ -129,7 +131,7 @@ export type OneOff = {
 };
 /** S2 F20: one-off spans kept (the first ones: loads happen at the start). */
 export declare const GOV_ONE_OFF_KEEP = 40;
-import { type F24Variant, type PostTurn } from "./queueTurn.js";
+import { FirstNumber, type F24Variant, type PostTurn } from "./queueTurn.js";
 export declare class AnalysisGovernor {
     private level;
     private works;
@@ -186,6 +188,8 @@ export declare class AnalysisGovernor {
     private engineFresh;
     private turnsAsked;
     private turnWaits;
+    /** S7 F28: the session's first-number flag (queueTurn.ts owns it): no turn is asked before it is set. */
+    private readonly firstNumber;
     /** S6 F24: called inside the token's own task (the session wires the frame loop's wake: the next frame is pulled from it). */
     onTurn: (() => void) | null;
     constructor(opts?: {
@@ -194,6 +198,7 @@ export declare class AnalysisGovernor {
         firstWidth?: number | null;
         f24?: F24Variant;
         postTurn?: PostTurn;
+        firstNumber?: FirstNumber;
     });
     /** Rule 3: the display's view and the time of its last run; `periodMs` the tick's period. */
     setView(run: () => void, lastAtMs: () => number | null, periodMs?: number): void;
@@ -249,7 +254,10 @@ export declare class AnalysisGovernor {
     turns(): {
         asked: number;
         waits: number[];
+        beforeNumber: number;
     };
+    /** S7 F28: the session's first number is on screen (the flag queueTurn.ts owns); from now on F24 W1 as before. */
+    numberSet(): void;
     private afterPiece;
     /** The one token: a default-priority task; until it runs no governed piece starts, and the next is pulled from it (onTurn). */
     private askTurn;
