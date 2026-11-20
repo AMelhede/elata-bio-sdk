@@ -308,6 +308,10 @@ export class FinderLadder {
             return res ?? { faceLandmarks: [] };
         }
         const a = f.latestAnswer();
+        // S8 F29: an answer taken for the first time hands on its blendshapes (the blink score) on this one frame; a kept answer
+        // never repeats them (a repeated score would stretch a blink past BLINK_MAX_MS), as the page-thread rung scores only the
+        // frames it is called on. Long-term mechanism: every rung hands on everything its finder returns (built).
+        const fresh = a != null && a.atMs !== r.answerAtMs;
         if (a && a.atMs !== r.answerAtMs) {
             r.answerAtMs = a.atMs;
             r.tooks.push(a.tookMs);
@@ -333,6 +337,8 @@ export class FinderLadder {
             return { faceLandmarks: [] };
         this.answerAt = a.atMs;
         const lm = this.found(a.landmarks);
+        if (lm && fresh && a.blendshapes?.length)
+            return { faceLandmarks: [lm], faceBlendshapes: [{ categories: a.blendshapes }] };
         return { faceLandmarks: lm ? [lm] : [] };
     }
     lost(f) {
@@ -761,8 +767,10 @@ export function asyncLadderFinder(f, opts = {}) {
         });
     };
     const drain = () => {
-        for (const r of f.take())
-            last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks: r.landmarks && r.landmarks.length ? r.landmarks : null };
+        for (const r of f.take()) {
+            const landmarks = r.landmarks && r.landmarks.length ? r.landmarks : null;
+            last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks, ...(landmarks && r.blendshapes?.length ? { blendshapes: r.blendshapes } : {}) };
+        }
     };
     const pump = () => {
         if (closed || sending || f.busy || !queued)

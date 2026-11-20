@@ -375,6 +375,7 @@ export {
 	pulseCheckCause,
 	pulseCheckColourDamaged,
 	BlinkDetector,
+	type BlinkCheck,
 	BLINK_RISE,
 	BLINK_BASE_MS,
 	BLINK_MAX_MS,

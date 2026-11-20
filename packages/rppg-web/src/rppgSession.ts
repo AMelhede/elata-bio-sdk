@@ -27,6 +27,7 @@ import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
 import { SLOW_SWITCH_RULES, SlowSwitch, type SlowSwitchRecord } from "./slowSwitch";
 import { type DeviceKindInput, type KindDefaults, kindDefaults, MESH_RULE_DEFAULTS } from "./kindDefaults";
 import {
+	type BlinkCheck,
 	PulseCheck,
 	type PulseCheckResume,
 	type PulseCheckRules,
@@ -456,6 +457,8 @@ export type RppgSelfCheck = {
 	work?: Record<string, JobWork>;
 	/** S1d F14 rule 5: governed jobs whose median is over GOV_UNIT_MS. */
 	overUnit?: string[];
+	/** S8 T20: the blink gate's record (scores, scores a second, observable and stand-down seconds, first blink); absent without the pulse check. */
+	blink?: BlinkCheck;
 };
 
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
@@ -880,6 +883,7 @@ export class RppgSession {
 			governor: gov,
 			...(this.internals.engine ? { engine: this.internals.engine } : {}),
 			...(gov?.work ? { work: gov.work, overUnit: gov.overUnit ?? [] } : {}),
+			...(this.internals.pulseCheck ? { blink: this.internals.pulseCheck.blinkCheck() } : {}),
 		};
 	}
 

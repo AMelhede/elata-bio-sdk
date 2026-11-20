@@ -844,6 +844,21 @@ export class BlinkDetector {
 			this.start = null;
 		}
 	}
+	/**
+	 * S8 F30: whether the eyes can be seen at all at t: at least BLINK_BASE_MS / BLINK_MAX_MS (4) scores lie in
+	 * (t - BLINK_BASE_MS, t]. A blink is a rise and a fall within BLINK_MAX_MS, so a sampler slower than one score per
+	 * BLINK_MAX_MS cannot hold both edges: below this rate the detector is blind, never "no blink". No new constant.
+	 */
+	observable(t: number): boolean {
+		const need = BLINK_BASE_MS / BLINK_MAX_MS;
+		let n = 0;
+		for (let i = this.scores.length - 1; i >= 0 && n < need; i--) {
+			const u = this.scores[i][0];
+			if (u <= t - BLINK_BASE_MS) break;
+			if (u <= t) n++;
+		}
+		return n >= need;
+	}
 	reset(): void {
 		this.scores = [];
 		this.start = null;
@@ -852,6 +867,20 @@ export class BlinkDetector {
 		this.seen = false;
 	}
 }
+
+/** S8 T20: the blink gate's own record for the self-check (seconds of frames since the check started, all faces). */
+export type BlinkCheck = {
+	/** Blink scores handed over. */
+	scores: number;
+	/** Scores a second of frames with a face. */
+	perS: number;
+	/** Seconds the detector could see the eyes (observable). */
+	observableS: number;
+	/** Seconds the gate stood down: rule on, no blink seen, the eyes not observable (the rate shows, F30). */
+	standDownS: number;
+	/** Seconds from the first frame to the first blink seen, or null. */
+	firstSeenS: number | null;
+};
 
 /**
  * Why a state shows no rate, the check's first blocking cause in a fixed priority (spec SPEC-reading-state.md in the
@@ -1498,6 +1527,13 @@ export class PulseCheck {
 	private held: number | null = null;
 	/** Rule blinkGate: the blinks seen since the face appeared. */
 	private blinks: BlinkDetector;
+	/** S8 T20: the gate's record across faces (never reset): frames, scores, observable and stand-down time. */
+	private blinkTally = { firstMs: null as number | null, prevMs: null as number | null, faceMs: 0, scores: 0, observableMs: 0, standDownMs: 0, firstSeenMs: null as number | null };
+	/** S8 F30: the blink gate is in force only while its own detector can see the eyes. */
+	private get blinkGateInForce(): boolean {
+		return this.rules.blinkGate && !this.blinks.seen && this.blinks.observable(this.lastBlinkT);
+	}
+	private lastBlinkT = Number.NEGATIVE_INFINITY;
 	/** Rule moreReadings (re-lock): the latest proven rate and when it was proven, or null. */
 	private lastProven: { bpm: number; t: number } | null = null;
 	/** Rule followRecent across a break: the last proven number, kept through a reset (FOLLOW_RESUME_MS). */
@@ -1666,8 +1702,11 @@ export class PulseCheck {
 		while (this.room.length && this.room[0][0] < timestampMs - WALL_KEEP_MS)
 			this.room.shift();
 		if (head !== undefined) this.headHandedOver = true;
-		if (head?.blink != null && Number.isFinite(head.blink))
+		if (head?.blink != null && Number.isFinite(head.blink)) {
 			this.blinks.push(timestampMs, head.blink);
+			this.blinkTally.scores++;
+		}
+		this.tallyBlink(timestampMs);
 		if (
 			head &&
 			Number.isFinite(head.x) &&
@@ -1903,9 +1942,11 @@ export class PulseCheck {
 		)
 			this.state.buildingBpm = null;
 		// Rule blinkGate: nothing shows until the eyes have blinked since the face appeared (a photo does not blink).
+		// S8 F30: only while the eyes are observable (4 scores in the last BLINK_BASE_MS); with no score the rate shows, as on
+		// the box path, and a rate withheld before is not carried (standing down clears it).
+		if (this.rules.blinkGate && !this.blinks.seen && !this.blinkGateInForce) this.gateHeld = null;
 		if (
-			this.rules.blinkGate &&
-			!this.blinks.seen &&
+			this.blinkGateInForce &&
 			(this.state.bpm != null || this.state.buildingBpm != null)
 		) {
 			this.gateHeld = { bpm: (this.state.bpm ?? this.state.buildingBpm) as number, t: timestampMs };
@@ -2193,7 +2234,7 @@ export class PulseCheck {
 		const s = this.tracker.step(t, band ?? [], { none, suppressBpm: suppress, capBpm, recent });
 		// Rule blinkGate: nothing shows until the eyes have blinked since the face appeared (a photo does not blink); the
 		// tracker keeps its evidence meanwhile, so the number shows the second the gate opens.
-		const waiting = this.rules.blinkGate && !this.blinks.seen && s.shown;
+		const waiting = this.blinkGateInForce && s.shown;
 		const shown = s.shown && !waiting;
 		this.state = {
 			verdict: shown ? "measured" : est ? "not-measured" : "unknown",
@@ -2329,6 +2370,32 @@ export class PulseCheck {
 	}
 
 	private evaluationCount = 0;
+
+	/** S8 T20: time each frame (capped at FACE_GONE_MS) to observable or stood down. */
+	private tallyBlink(t: number): void {
+		const b = this.blinkTally;
+		this.lastBlinkT = t;
+		b.firstMs ??= t;
+		const dt = b.prevMs != null && t > b.prevMs ? Math.min(t - b.prevMs, FACE_GONE_MS) : 0;
+		b.prevMs = t;
+		b.faceMs += dt;
+		if (this.blinks.observable(t)) b.observableMs += dt;
+		else if (this.rules.blinkGate && !this.blinks.seen) b.standDownMs += dt;
+		if (b.firstSeenMs == null && this.blinks.seen) b.firstSeenMs = t;
+	}
+
+	/** S8 T20: the blink gate's record (BlinkCheck), for the session's self-check. */
+	blinkCheck(): BlinkCheck {
+		const b = this.blinkTally;
+		const r1 = (x: number) => Math.round(x * 10) / 10;
+		return {
+			scores: b.scores,
+			perS: b.faceMs > 0 ? r1(b.scores / (b.faceMs / 1000)) : 0,
+			observableS: r1(b.observableMs / 1000),
+			standDownS: r1(b.standDownMs / 1000),
+			firstSeenS: b.firstSeenMs != null && b.firstMs != null ? r1((b.firstSeenMs - b.firstMs) / 1000) : null,
+		};
+	}
 
 	reset(): void {
 		this.tracker.reset();

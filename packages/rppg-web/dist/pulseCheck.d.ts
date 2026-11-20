@@ -600,8 +600,27 @@ export declare class BlinkDetector {
     push(t: number, score: number): void;
     /** The blink rule before smallBlinks (test.66), unchanged: one rise of BLINK_RISE that falls back within BLINK_MAX_MS. */
     private pushCapped;
+    /**
+     * S8 F30: whether the eyes can be seen at all at t: at least BLINK_BASE_MS / BLINK_MAX_MS (4) scores lie in
+     * (t - BLINK_BASE_MS, t]. A blink is a rise and a fall within BLINK_MAX_MS, so a sampler slower than one score per
+     * BLINK_MAX_MS cannot hold both edges: below this rate the detector is blind, never "no blink". No new constant.
+     */
+    observable(t: number): boolean;
     reset(): void;
 }
+/** S8 T20: the blink gate's own record for the self-check (seconds of frames since the check started, all faces). */
+export type BlinkCheck = {
+    /** Blink scores handed over. */
+    scores: number;
+    /** Scores a second of frames with a face. */
+    perS: number;
+    /** Seconds the detector could see the eyes (observable). */
+    observableS: number;
+    /** Seconds the gate stood down: rule on, no blink seen, the eyes not observable (the rate shows, F30). */
+    standDownS: number;
+    /** Seconds from the first frame to the first blink seen, or null. */
+    firstSeenS: number | null;
+};
 /**
  * Why a state shows no rate, the check's first blocking cause in a fixed priority (spec SPEC-reading-state.md in the
  * testbed, section 4), so an app's one instruction comes from what the check itself saw: no face, a flickering light
@@ -832,6 +851,11 @@ export declare class PulseCheck {
     private held;
     /** Rule blinkGate: the blinks seen since the face appeared. */
     private blinks;
+    /** S8 T20: the gate's record across faces (never reset): frames, scores, observable and stand-down time. */
+    private blinkTally;
+    /** S8 F30: the blink gate is in force only while its own detector can see the eyes. */
+    private get blinkGateInForce();
+    private lastBlinkT;
     /** Rule moreReadings (re-lock): the latest proven rate and when it was proven, or null. */
     private lastProven;
     /** Rule followRecent across a break: the last proven number, kept through a reset (FOLLOW_RESUME_MS). */
@@ -936,6 +960,10 @@ export declare class PulseCheck {
      */
     get evaluations(): number;
     private evaluationCount;
+    /** S8 T20: time each frame (capped at FACE_GONE_MS) to observable or stood down. */
+    private tallyBlink;
+    /** S8 T20: the blink gate's record (BlinkCheck), for the session's self-check. */
+    blinkCheck(): BlinkCheck;
     reset(): void;
 }
 /**

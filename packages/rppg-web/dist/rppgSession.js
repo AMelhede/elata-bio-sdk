@@ -364,6 +364,7 @@ export class RppgSession {
             governor: gov,
             ...(this.internals.engine ? { engine: this.internals.engine } : {}),
             ...(gov?.work ? { work: gov.work, overUnit: gov.overUnit ?? [] } : {}),
+            ...(this.internals.pulseCheck ? { blink: this.internals.pulseCheck.blinkCheck() } : {}),
         };
     }
     /**

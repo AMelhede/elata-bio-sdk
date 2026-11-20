@@ -9,7 +9,7 @@ import { type F24Variant } from "./queueTurn.js";
 import { type GovernorCheck, type JobWork } from "./governor.js";
 import { SlowSwitch, type SlowSwitchRecord } from "./slowSwitch.js";
 import { type DeviceKindInput, type KindDefaults } from "./kindDefaults.js";
-import { PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
+import { type BlinkCheck, PulseCheck, type PulseCheckResume, type PulseCheckRules, type PulseCheckState, type ResolvedPulseCheckRules } from "./pulseCheck.js";
 import { type PulseCheckRecording } from "./pulseCheckRecording.js";
 import { ChestMotion, type ChestSample } from "./chestBreathing.js";
 import { type PassiveOptions, type PassiveReader, type PassiveReading } from "./passiveReader.js";
@@ -362,6 +362,8 @@ export type RppgSelfCheck = {
     work?: Record<string, JobWork>;
     /** S1d F14 rule 5: governed jobs whose median is over GOV_UNIT_MS. */
     overUnit?: string[];
+    /** S8 T20: the blink gate's record (scores, scores a second, observable and stand-down seconds, first blink); absent without the pulse check. */
+    blink?: BlinkCheck;
 };
 /** HRV and breathing as `experimentalVitals` hands them over: research outputs, not measurements. */
 export type ExperimentalVitals = {

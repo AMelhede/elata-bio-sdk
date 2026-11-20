@@ -74,7 +74,8 @@ export const LADDER_GONE_ANSWERS = 2;
 export const LADDER_GONE_SPAN_MS = 1_000;
 
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
-export type FinderAnswer = { atMs: number; tookMs: number; landmarks: FaceLandmarkerPoint[] | null };
+/** S8 F29: `blendshapes`, the worker's blink and expression scores for that picture (faceFinderWorker.ts), handed on with its landmarks. */
+export type FinderAnswer = { atMs: number; tookMs: number; landmarks: FaceLandmarkerPoint[] | null; blendshapes?: { categoryName: string; score: number }[] };
 /** A rung's finder: the library's face finder surface, plus latestAnswer for one that answers later than it is asked. */
 export type LadderFinder = FaceLandmarkerLike & {
 	latestAnswer?: () => FinderAnswer | null;
@@ -373,6 +374,10 @@ export class FinderLadder implements FaceLandmarkerLike {
 			return res ?? { faceLandmarks: [] };
 		}
 		const a = f.latestAnswer();
+		// S8 F29: an answer taken for the first time hands on its blendshapes (the blink score) on this one frame; a kept answer
+		// never repeats them (a repeated score would stretch a blink past BLINK_MAX_MS), as the page-thread rung scores only the
+		// frames it is called on. Long-term mechanism: every rung hands on everything its finder returns (built).
+		const fresh = a != null && a.atMs !== r.answerAtMs;
 		if (a && a.atMs !== r.answerAtMs) {
 			r.answerAtMs = a.atMs;
 			r.tooks.push(a.tookMs);
@@ -395,6 +400,7 @@ export class FinderLadder implements FaceLandmarkerLike {
 		if (a.atMs === r.copyAnswerAtMs) return { faceLandmarks: [] };
 		this.answerAt = a.atMs;
 		const lm = this.found(a.landmarks);
+		if (lm && fresh && a.blendshapes?.length) return { faceLandmarks: [lm], faceBlendshapes: [{ categories: a.blendshapes }] } as FaceLandmarkerResult;
 		return { faceLandmarks: lm ? [lm] : [] };
 	}
 
@@ -779,7 +785,7 @@ export function mediaPipeRung(options?: LoadFaceLandmarkerOptions): LadderRung {
 export type AsyncFinderLike = {
 	readonly busy: boolean;
 	request(image: ImageBitmap | HTMLCanvasElement, atMs: number): void;
-	take(): { atMs: number; landmarks: FaceLandmarkerPoint[] | null }[];
+	take(): { atMs: number; landmarks: FaceLandmarkerPoint[] | null; blendshapes?: { categoryName: string; score: number }[] }[];
 	close(): void;
 	readonly error: string | null;
 };
@@ -808,7 +814,10 @@ export function asyncLadderFinder(f: AsyncFinderLike, opts: { now?: () => number
 		});
 	};
 	const drain = () => {
-		for (const r of f.take()) last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks: r.landmarks && r.landmarks.length ? r.landmarks : null };
+		for (const r of f.take()) {
+			const landmarks = r.landmarks && r.landmarks.length ? r.landmarks : null;
+			last = { atMs: r.atMs, tookMs: Math.max(0, now() - r.atMs), landmarks, ...(landmarks && r.blendshapes?.length ? { blendshapes: r.blendshapes } : {}) };
+		}
 	};
 	const pump = () => {
 		if (closed || sending || f.busy || !queued) return;

@@ -60,10 +60,15 @@ export declare const LADDER_SECOND_OPINION = 5000;
 export declare const LADDER_GONE_ANSWERS = 2;
 export declare const LADDER_GONE_SPAN_MS = 1000;
 /** An asynchronous rung's newest finished answer: when it was asked, how long it took, the landmarks found (null: no face). */
+/** S8 F29: `blendshapes`, the worker's blink and expression scores for that picture (faceFinderWorker.ts), handed on with its landmarks. */
 export type FinderAnswer = {
     atMs: number;
     tookMs: number;
     landmarks: FaceLandmarkerPoint[] | null;
+    blendshapes?: {
+        categoryName: string;
+        score: number;
+    }[];
 };
 /** A rung's finder: the library's face finder surface, plus latestAnswer for one that answers later than it is asked. */
 export type LadderFinder = FaceLandmarkerLike & {
@@ -244,6 +249,10 @@ export type AsyncFinderLike = {
     take(): {
         atMs: number;
         landmarks: FaceLandmarkerPoint[] | null;
+        blendshapes?: {
+            categoryName: string;
+            score: number;
+        }[];
     }[];
     close(): void;
     readonly error: string | null;
