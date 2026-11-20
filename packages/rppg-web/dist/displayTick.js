@@ -254,11 +254,19 @@ export function startDisplayTick(o) {
         if (due != null && due > 0 && due < every)
             early = set(() => { early = null; tickNow(); }, due);
     };
+    // SHIP4 F32 (DECISION-11): the regular tick is a schedule, not a delay after the last run: it keeps its due time, so a wait
+    // behind a frame job under half an interval is absorbed (the period is `every` on average); a thread later than that restarts
+    // the schedule from now (as the chained tick did), so a starved thread never gets more views than before.
+    let dueAt = null;
     const loop = () => {
         if (stopped)
             return;
         tickNow();
-        regular = set(loop, every);
+        const t = now();
+        dueAt = (dueAt ?? t) + every;
+        if (dueAt < t + every / 2)
+            dueAt = t + every;
+        regular = set(loop, dueAt - t);
     };
     loop();
     return {
