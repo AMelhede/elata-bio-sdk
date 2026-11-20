@@ -172,7 +172,7 @@ export type CreateRppgSessionOptions = Omit<DemoRunnerOptions, "onDiagnostics" |
      * takes the later frames once loaded; self-check `engine`).
      */
     governor?: boolean;
-    /** S6 F24 with `governor`: "W1" tokens around every one-time piece and yielding start steps; "W2" also deletes F23; else globalThis.__rppgF24 (the bench's ?f24=), else off. */
+    /** S6 F24 with `governor`: "W1" (the default) tokens around every one-time piece and yielding start steps; "off" only as a test's red arm. */
     f24?: F24Variant;
     /**
      * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on

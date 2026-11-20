@@ -6,7 +6,7 @@ import { defaultLastRateStore, lastReadingResume, readLastReading, readPersonalP
 import { loadFaceLandmarker } from "./mediapipeLoader.js";
 import { FinderLadder } from "./finderLadder.js";
 import { createWorkerFaceFinder } from "./faceFinderWorker.js";
-import { f24Of, turnOfQueue } from "./queueTurn.js";
+import { f24For, turnOfQueue } from "./queueTurn.js";
 import { AnalysisGovernor, GOV_FIRST_WIDTH } from "./governor.js";
 import { wireThreadLoads } from "./threadLoads.js";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload.js";
@@ -712,7 +712,7 @@ export async function createRppgSession(options) {
     };
     let pulseCheck = sessionPulseCheck(checkOptions);
     // S6 F24 item 2: every await between start steps resolves through a turn of the queue (a chain of resolved promises is one task).
-    const f24 = options.governor === true ? f24Of(options.f24 ?? globalThis.__rppgF24) : "off";
+    const f24 = f24For(options);
     const startTurn = () => (f24 !== "off" ? turnOfQueue() : Promise.resolve());
     await startTurn();
     const faceMeshResult = await resolveFaceMesh(options.faceMesh);
@@ -745,7 +745,7 @@ export async function createRppgSession(options) {
     let workerClosed = false;
     let closeWorker;
     if (options.governor === true && source instanceof MediaPipeFaceFrameSource)
-        source.governor = new AnalysisGovernor({ firstWidth: f24 === "W2" ? null : GOV_FIRST_WIDTH, f24 });
+        source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH, f24 });
     // S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
     // long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
     const govSpan = (name, t0, t1) => {

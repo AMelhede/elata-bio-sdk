@@ -31,6 +31,12 @@ export function turnOfQueue(post: PostTurn = postTurn): Promise<void> {
 	return new Promise((r) => post(() => r()));
 }
 
-/** S6 F24 variants (?f24=, globalThis.__rppgF24 or the session's `f24` option): off as S5 without the held window; W1 tokens with F23; W2 tokens, F23 deleted. */
-export type F24Variant = "off" | "W1" | "W2";
-export const f24Of = (v: unknown): F24Variant => (v === "W1" || v === "W2" ? v : "off");
+/**
+ * S6 F24 variants: W1 tokens with F23 (the default under `governor`, S6B-SPEC 3.2: evidence S6a, u-t20-1core unread 2.1 to 2.6 s
+ * before, 1.7 to 2.1 on W1, controls held); "off" (S5 without the held window) only when the session's `f24` option says so, the
+ * red arm of S6 K81 to K85. W2 (F23 deleted) and the bench's globalThis.__rppgF24 read are deleted.
+ */
+export type F24Variant = "off" | "W1";
+export const f24Of = (v: unknown): F24Variant => (v === "off" ? "off" : "W1");
+/** S6B K99: the variant a session runs: W1 under `governor` unless its `f24` option is "off"; off without the governor. */
+export const f24For = (o: { governor?: boolean; f24?: unknown }): F24Variant => (o.governor === true ? f24Of(o.f24) : "off");

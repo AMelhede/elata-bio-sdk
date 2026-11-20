@@ -19,4 +19,6 @@ export const postTurn = (fn) => {
 export function turnOfQueue(post = postTurn) {
     return new Promise((r) => post(() => r()));
 }
-export const f24Of = (v) => (v === "W1" || v === "W2" ? v : "off");
+export const f24Of = (v) => (v === "off" ? "off" : "W1");
+/** S6B K99: the variant a session runs: W1 under `governor` unless its `f24` option is "off"; off without the governor. */
+export const f24For = (o) => (o.governor === true ? f24Of(o.f24) : "off");

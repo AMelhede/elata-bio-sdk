@@ -20,7 +20,7 @@ import { loadFaceLandmarker, type FaceLandmarkerLike } from "./mediapipeLoader";
 import { FinderLadder, type LadderSelfCheck } from "./finderLadder";
 import type { FrameHealthCheck } from "./frameHealth";
 import { createWorkerFaceFinder } from "./faceFinderWorker";
-import { f24Of, turnOfQueue, type F24Variant } from "./queueTurn";
+import { f24For, turnOfQueue, type F24Variant } from "./queueTurn";
 import { AnalysisGovernor, GOV_FIRST_WIDTH, type GovernorCheck, type JobWork } from "./governor";
 import { wireThreadLoads } from "./threadLoads";
 import { preloadedEngine, takePreloadedFaceModel } from "./rppgPreload";
@@ -263,7 +263,7 @@ export type CreateRppgSessionOptions = Omit<
 	 * takes the later frames once loaded; self-check `engine`).
 	 */
 	governor?: boolean;
-	/** S6 F24 with `governor`: "W1" tokens around every one-time piece and yielding start steps; "W2" also deletes F23; else globalThis.__rppgF24 (the bench's ?f24=), else off. */
+	/** S6 F24 with `governor`: "W1" (the default) tokens around every one-time piece and yielding start steps; "off" only as a test's red arm. */
 	f24?: F24Variant;
 	/**
 	 * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
@@ -1278,7 +1278,7 @@ export async function createRppgSession(
 	let pulseCheck = sessionPulseCheck(checkOptions);
 
 	// S6 F24 item 2: every await between start steps resolves through a turn of the queue (a chain of resolved promises is one task).
-	const f24 = options.governor === true ? f24Of(options.f24 ?? (globalThis as { __rppgF24?: unknown }).__rppgF24) : "off";
+	const f24 = f24For(options);
 	const startTurn = () => (f24 !== "off" ? turnOfQueue() : Promise.resolve());
 	await startTurn();
 	const faceMeshResult = await resolveFaceMesh(options.faceMesh);
@@ -1319,7 +1319,7 @@ export async function createRppgSession(
 	// session, so a restart never leaves a second model running.
 	let workerClosed = false;
 	let closeWorker: (() => void) | undefined;
-	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: f24 === "W2" ? null : GOV_FIRST_WIDTH, f24 });
+	if (options.governor === true && source instanceof MediaPipeFaceFrameSource) source.governor = new AnalysisGovernor({ firstWidth: GOV_FIRST_WIDTH, f24 });
 	// S2 F20: one-off spans (each ladder rung's load, the worker start, the engine load) go to the governor's self-check, so a
 	// long task is named by the span it falls in. Restart and HD drop are the page's: it calls governor.oneOff itself.
 	const govSpan = (name: string, t0: number, t1: number) => {

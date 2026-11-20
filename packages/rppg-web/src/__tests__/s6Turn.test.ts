@@ -7,7 +7,7 @@ const { readFileSync } = require("fs");
 const { join } = require("path");
 import { AnalysisGovernor } from "../governor";
 import { VideoFrameLoop } from "../videoFrameLoop";
-import { turnOfQueue } from "../queueTurn";
+import { f24For, turnOfQueue } from "../queueTurn";
 
 type Ev = { at: number; prio: number; seq: number; fn: () => void };
 class PThread {
@@ -73,7 +73,7 @@ function video(th: PThread, periodMs: number, ms: number) {
 }
 
 /** The governor and the V2 loop on the fake thread; cost(k) the work of the k-th taken frame; onFrame runs at its start. */
-function run(f24: "off" | "W2", periodMs: number, ms: number, cost: (k: number) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread) => void } = {}) {
+function run(f24: "off" | "W1", periodMs: number, ms: number, cost: (k: number) => number, opts: { onFrame?: (k: number, th: PThread) => void; setup?: (th: PThread) => void } = {}) {
 	const th = new PThread();
 	const g = new AnalysisGovernor({ worker: false, now: () => th.t, firstWidth: null, f24, postTurn: (fn) => void th.post(DEFAULT, fn) });
 	const v = video(th, periodMs, ms);
@@ -102,7 +102,7 @@ function run(f24: "off" | "W2", periodMs: number, ms: number, cost: (k: number) 
 
 describe("S6 F24 a free window is a turn of the queue", () => {
 	it("S6 K82 token: frames every 66 ms, work 150 ms, frame 1 costs 1000 ms, a default task queued during frame 1 behind 1200 ms of default work: it runs before frame 2 is pulled", () => {
-		const at = (f24: "off" | "W2") => {
+		const at = (f24: "off" | "W1") => {
 			let d = -1;
 			const r = run(f24, 66, 6000, (k) => (k === 0 ? 1000 : 150), {
 				onFrame: (k, th) => {
@@ -117,9 +117,9 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 			return { d, frame2: r.taken[1] };
 		};
 		const off = at("off");
-		const on = at("W2");
+		const on = at("W1");
 		// eslint-disable-next-line no-console
-		console.log(`S6 K82 off: default task at ${off.d}, frame 2 at ${off.frame2}; W2: ${on.d}, ${on.frame2}`);
+		console.log(`S6 K82 off: default task at ${off.d}, frame 2 at ${off.frame2}; W1: ${on.d}, ${on.frame2}`);
 		expect(off.d).toBeGreaterThan(off.frame2);
 		expect(on.d).toBeLessThan(on.frame2);
 	});
@@ -148,7 +148,7 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 	it("S6 K84 fast guard: work 8 ms at 33 ms frames, one-time pieces 30 ms: the same frames at the same times as without F24, every token wait under one frame period", () => {
 		const cost = (k: number) => (k === 0 ? 30 : 8);
 		const off = run("off", 33, 4950, cost);
-		const on = run("W2", 33, 4950, cost);
+		const on = run("W1", 33, 4950, cost);
 		expect(on.taken).toEqual(off.taken);
 		expect(on.taken.length).toBeGreaterThanOrEqual(149);
 		const t = on.g.turns();
@@ -164,9 +164,9 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 			th.post(DEFAULT, f);
 		};
 		const off = run("off", 66, 20_000, () => 600, { setup: filler });
-		const on = run("W2", 66, 20_000, () => 600, { setup: filler });
+		const on = run("W1", 66, 20_000, () => 600, { setup: filler });
 		// eslint-disable-next-line no-console
-		console.log(`S6 K85 taken off ${off.taken.length} W2 ${on.taken.length} tokens ${on.g.turns().asked}`);
+		console.log(`S6 K85 taken off ${off.taken.length} W1 ${on.taken.length} tokens ${on.g.turns().asked}`);
 		expect(Math.abs(on.taken.length - off.taken.length)).toBeLessThanOrEqual(1);
 		expect(on.g.turns().asked).toBe(1);
 	});
@@ -207,5 +207,25 @@ describe("S6 F24 a free window is a turn of the queue", () => {
 		expect((gov.match(/this\.post\(/g) ?? []).length).toBe(2);
 		const q = readFileSync(join(__dirname, "../queueTurn.ts"), "utf8");
 		expect((q.match(/export const postTurn/g) ?? []).length).toBe(1);
+		// S6B ceiling: f24 values 2 (off, W1); W2 and the bench's global read deleted
+		expect(/export type F24Variant = "off" \| "W1";/.test(q)).toBe(true);
+		const ses = readFileSync(join(__dirname, "../rppgSession.ts"), "utf8");
+		expect(ses.includes("__rppgF24")).toBe(false);
+		expect(/f24 === "W2"/.test(ses)).toBe(false);
+	});
+});
+
+describe("S6B F24 W1 is the default under governor", () => {
+	it("S6B K99: a session made with { governor: true } and no f24 runs W1 and its governor asks turns (turns.asked > 0)", () => {
+		expect(f24For({ governor: true })).toBe("W1");
+		expect(f24For({ governor: true, f24: "off" })).toBe("off");
+		expect(f24For({})).toBe("off");
+		const posted: (() => void)[] = [];
+		const g = new AnalysisGovernor({ worker: false, f24: f24For({ governor: true }), postTurn: (fn) => void posted.push(fn) });
+		g.piece("start", 0, 200);
+		g.take(300);
+		expect(g.check().turns?.asked ?? 0).toBeGreaterThan(0);
+		const src = readFileSync(join(__dirname, "../rppgSession.ts"), "utf8");
+		expect(src.includes("const f24 = f24For(options);")).toBe(true);
 	});
 });
