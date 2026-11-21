@@ -237,6 +237,10 @@ importers:
         version: 5.9.3
 
   packages/rppg-web:
+    dependencies:
+      '@mediapipe/tasks-vision':
+        specifier: 0.10.18
+        version: 0.10.18
     devDependencies:
       '@elata-biosciences/ppg-web':
         specifier: workspace:*
@@ -818,6 +822,9 @@ packages:
 
   '@manypkg/get-packages@1.1.3':
     resolution: {integrity: sha512-fo+QhuU3qE/2TQMQmbVMqaQ6EWbMhi4ABWP+O4AM1NqPBuy0OrApV5LO6BrrgnhtAHS2NH6RrVk9OL181tTi8A==}
+
+  '@mediapipe/tasks-vision@0.10.18':
+    resolution: {integrity: sha512-NRIlyqhGUz1Jdgcs6YybwPRhLK6dgeGAqAMXepIczEQ7FmA/0ouFtgMO1g9SPf/HaDSO8pNVdP54dAb9s9wj/Q==}
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
@@ -2947,6 +2954,8 @@ snapshots:
       fs-extra: 8.1.0
       globby: 11.1.0
       read-yaml-file: 1.1.0
+
+  '@mediapipe/tasks-vision@0.10.18': {}
 
   '@nodelib/fs.scandir@2.1.5':
     dependencies:

@@ -48,10 +48,11 @@ export type {
 } from "./demoRunner";
 export { MediaPipeFrameSource } from "./mediaPipeFrameSource";
 export { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource";
-export { loadFaceLandmarker } from "./mediapipeLoader";
+export { DEFAULT_LANDMARKER_ASSET_BASE, GOOGLE_HOSTED_LANDMARKER, loadFaceLandmarker } from "./mediapipeLoader";
 export type {
 	FaceLandmarkerLike,
 	FaceLandmarkerResult,
+	LandmarkerAssets,
 	LoadFaceLandmarkerOptions,
 } from "./mediapipeLoader";
 export { averageGreenInROI } from "./frameSource";
