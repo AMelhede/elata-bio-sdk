@@ -438,17 +438,23 @@ fn resample_rgb_into(
     r_out.clear();
     g_out.clear();
     b_out.clear();
-    let dt_ms = 1000.0_f32 / fs.max(1.0);
-    let mut t = start_t as f32;
-    let end = end_t as f32;
+    // Times stay in 64 bits, counted from the window's start: an f32 holds 24 bits, so at a
+    // device-uptime clock past 2^30 ms (12.4 days) adding one 33 ms step changed nothing and this
+    // loop never ended. The grid is indexed, not accumulated, so it cannot drift either.
+    let dt_ms = 1000.0_f64 / f64::from(fs.max(1.0));
+    let span = (end_t - start_t) as f64;
+    if span < 0.0 {
+        return false;
+    }
+    let steps = (span / dt_ms).floor() as usize + 1;
     let mut i = 0usize;
-    let expected = ((end - t) / dt_ms).max(0.0) as usize + 2;
-    r_out.reserve(expected);
-    g_out.reserve(expected);
-    b_out.reserve(expected);
+    r_out.reserve(steps);
+    g_out.reserve(steps);
+    b_out.reserve(steps);
 
-    while t <= end {
-        while i + 1 < samples.len() && (samples[i + 1].t_ms as f32) < t {
+    for k in 0..steps {
+        let t = k as f64 * dt_ms;
+        while i + 1 < samples.len() && ((samples[i + 1].t_ms - start_t) as f64) < t {
             i += 1;
         }
         if i + 1 >= samples.len() {
@@ -456,17 +462,15 @@ fn resample_rgb_into(
         }
         let s0 = &samples[i];
         let s1 = &samples[i + 1];
-        let t0 = s0.t_ms as f32;
-        let t1 = s1.t_ms as f32;
+        let t0 = (s0.t_ms - start_t) as f64;
+        let t1 = (s1.t_ms - start_t) as f64;
         if t1 <= t0 {
-            t += dt_ms;
             continue;
         }
-        let alpha = (t - t0) / (t1 - t0);
+        let alpha = ((t - t0) / (t1 - t0)) as f32;
         r_out.push(s0.r + (s1.r - s0.r) * alpha);
         g_out.push(s0.g + (s1.g - s0.g) * alpha);
         b_out.push(s0.b + (s1.b - s0.b) * alpha);
-        t += dt_ms;
     }
     r_out.len() >= 10
 }
@@ -523,7 +527,18 @@ fn pos_from_rgb_windowed_into(
         let std_y = stddev(y_buf);
         let alpha = if std_y > 1e-6 { std_x / std_y } else { 0.0 };
         for i in 0..win_len {
-            out[start + i] += x_buf[i] + alpha * y_buf[i];
+            // push_sample (one value, e.g. the multi-ROI fuser's finished pulse) arrives as
+            // R = G = B, so X = Y and the projection would cancel it: such a sample is already a
+            // pulse and passes through as its normalised value, with the same per-window
+            // normalisation and overlap-add as before. Decided per sample, so a window mixing
+            // camera RGB with fused samples keeps both.
+            let k = start + i;
+            let pre_extracted = r[k] == g[k] && g[k] == b[k];
+            out[k] += if pre_extracted {
+                x_buf[i]
+            } else {
+                x_buf[i] - alpha * y_buf[i]
+            };
             w_buf[start + i] += 1.0;
         }
         start += step;
@@ -576,6 +591,82 @@ fn median_excluding(powers: &[f32], fmin: f32, df: f32, f0: f32, radius: isize, 
 mod tests {
     use super::*;
     use std::f32::consts::PI;
+
+    /// RMS of the colour projection for 10 s of input at 30 Hz.
+    fn projection_rms(rgb: impl Fn(f32) -> (f32, f32, f32)) -> f32 {
+        let n = 300;
+        let (mut r, mut g, mut b) = (vec![], vec![], vec![]);
+        for i in 0..n {
+            let (ri, gi, bi) = rgb(i as f32 / 30.0);
+            r.push(ri);
+            g.push(gi);
+            b.push(bi);
+        }
+        let (mut out, mut x, mut y, mut w) = (vec![], vec![], vec![], vec![]);
+        assert!(pos_from_rgb_windowed_into(
+            &r, &g, &b, &mut out, &mut x, &mut y, &mut w, 30.0, 1.6
+        ));
+        (out.iter().map(|v| v * v).sum::<f32>() / n as f32).sqrt()
+    }
+
+    /// CHROM (de Haan & Jeanne 2013) is S = X - (sd X / sd Y) * Y. A lamp scales R, G and B alike,
+    /// which moves X and Y equally, so the subtraction cancels it; adding them doubled it.
+    #[test]
+    fn projection_cancels_brightness_and_keeps_pulse_colour() {
+        let lamp = projection_rms(|t| {
+            let k = 1.0 + 0.01 * (2.0 * PI * 1.2 * t).sin();
+            (150.0 * k, 120.0 * k, 100.0 * k)
+        });
+        let pulse = projection_rms(|t| {
+            let p = (2.0 * PI * 1.2 * t).sin();
+            (
+                150.0 * (1.0 - 0.001 * p),
+                120.0 * (1.0 - 0.003 * p),
+                100.0 * (1.0 - 0.0018 * p),
+            )
+        });
+        assert!(
+            lamp < 0.1 * pulse,
+            "lamp {lamp} should cancel, pulse {pulse}"
+        );
+    }
+
+    /// The fused path (push_sample, R = G = B) must read a clean pulse at its rate across the band,
+    /// alone and after a stretch of camera RGB in the same window (DemoRunner sends RGB until the
+    /// fuser is ready). A window-level bypass read 72 bpm as 48 and 140 as none; this
+    /// reads them exactly as the shipped sign did.
+    #[test]
+    fn fused_samples_keep_their_rate() {
+        let fs = 30.0_f32;
+        // 72 to 140: where the unchanged estimator downstream reads a clean sine within 5 bpm
+        // (it reads 48 as 59, 60 as 64 and 170 as none with or without this change).
+        for &bpm in &[72.0_f32, 90.0, 110.0, 140.0] {
+            for &rgb_first_s in &[0.0_f32, 3.0] {
+                let mut p = RppgPipeline::new(fs, 10.0);
+                for i in 0..(14.0 * fs) as usize {
+                    let t = i as f32 / fs;
+                    let v = (2.0 * PI * bpm / 60.0 * t).sin();
+                    let ts = (t * 1000.0) as i64;
+                    if t < rgb_first_s {
+                        p.push_sample_rgb(
+                            ts,
+                            150.0 * (1.0 - 0.001 * v),
+                            120.0 * (1.0 - 0.003 * v),
+                            100.0 * (1.0 - 0.0018 * v),
+                            1.0,
+                        );
+                    } else {
+                        p.push_sample(ts, v);
+                    }
+                }
+                let got = p.get_metrics().bpm;
+                assert!(
+                    got.map_or(false, |b| (b - bpm).abs() <= 5.0),
+                    "true {bpm} (RGB first {rgb_first_s} s) read {got:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn mean_over_window() {
