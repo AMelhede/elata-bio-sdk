@@ -11,6 +11,8 @@ function createDiagnostics(overrides: Partial<RppgSessionDiagnostics> = {}): Rpp
   return {
     backendMode: 'wasm',
     estimationAvailable: true,
+    faceGone: false,
+    framesStopped: false,
     faceTrackingMode: 'video_frame',
     roiSource: 'fallback_roi',
     processorMethod: 'rgb_meta',
@@ -97,6 +99,35 @@ function createSessionStub(overrides: Partial<any> = {}) {
     ...overrides,
   };
 }
+
+describe('ManagedRppgSession and frames that stop', () => {
+  test('getDiagnostics().framesStopped reads the live session: a stopped camera fires no diagnostics event', async () => {
+    let stopped = false;
+    const session = createSessionStub({ framesStopped: jest.fn(() => stopped) });
+    const sessionFactory = jest.fn(async (options: CreateRppgSessionOptions) => {
+      session.attach(options);
+      return session as any;
+    });
+    const managed = new ManagedRppgSession({ video: document.createElement('video'), faceMesh: 'off' }, { sessionFactory });
+    await managed.start();
+    expect(managed.getDiagnostics()?.framesStopped).toBe(false);
+    stopped = true;
+    expect(managed.getDiagnostics()?.framesStopped).toBe(true);
+  });
+
+  test('getDiagnostics().lastSampleAgeMs reads the live session too, so it grows while no frames come', async () => {
+    let age = 10;
+    const session = createSessionStub({ runner: { sampleAgeMs: jest.fn(() => age) } });
+    const sessionFactory = jest.fn(async (options: CreateRppgSessionOptions) => {
+      session.attach(options);
+      return session as any;
+    });
+    const managed = new ManagedRppgSession({ video: document.createElement('video'), faceMesh: 'off' }, { sessionFactory });
+    await managed.start();
+    age = 5000;
+    expect(managed.getDiagnostics()?.lastSampleAgeMs).toBe(5000);
+  });
+});
 
 describe('ManagedRppgSession', () => {
   test('createManagedRppgSession auto-starts and exposes running state', async () => {

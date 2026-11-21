@@ -17,6 +17,8 @@ function createDiagnostics(
 	return {
 		backendMode: "wasm",
 		estimationAvailable: true,
+		faceGone: false,
+		framesStopped: false,
 		faceTrackingMode: "video_frame",
 		roiSource: "fallback_roi",
 		processorMethod: "rgb_meta",
@@ -119,6 +121,18 @@ describe("RppgAppAdapter", () => {
 		expect(snapshot.guidance.code).toBe("active_monitoring");
 		expect(snapshot.message).toBe("Active monitoring");
 		expect(snapshot.debug.estimationAvailable).toBe(true);
+	});
+
+	test("a face at a normal laptop distance publishes its heart rate", () => {
+		// Padded head box 0.2 of the frame width: about 60 cm from a laptop webcam. The published 0.34 framing
+		// rule held this at "Move a little closer" with no heart rate for as long as the person sat there.
+		const adapter = createRppgAppAdapter({ nowMs: () => 1000 });
+		const snapshot = adapter.getSnapshot({
+			...createSource(),
+			getLastFaceBox: () => ({ box: { x: 0.4, y: 0.3, width: 0.2, height: 0.26 }, atMs: 1000 }),
+		});
+		expect(snapshot.guidance.code).toBe("active_monitoring");
+		expect(snapshot.publishBpm).toBe(72);
 	});
 
 	test("surfaces retrying state without publishing stale data", () => {
@@ -291,5 +305,44 @@ describe("RppgAppAdapter", () => {
 		} finally {
 			jest.useRealTimers();
 		}
+	});
+});
+
+// A browser's built-in timers refuse to be called on any object but the window: Chromium throws
+// "Illegal invocation" for `o.f()` with `o = { f: setInterval }`. The monitor stored setInterval as
+// its own field and called it as a method, so createRppgAppMonitor(...).start() threw in Chromium.
+describe("createRppgAppMonitor in a browser", () => {
+	const realSet = globalThis.setInterval;
+	const realClear = globalThis.clearInterval;
+	afterEach(() => {
+		globalThis.setInterval = realSet;
+		globalThis.clearInterval = realClear;
+	});
+
+	it("starts and stops with the browser's own timers, called as the browser requires", () => {
+		const asBrowser = <T extends (...a: never[]) => unknown>(real: T) =>
+			function (this: unknown, ...args: Parameters<T>) {
+				if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+				return real.apply(globalThis, args);
+			} as unknown as T;
+		globalThis.setInterval = asBrowser(realSet);
+		globalThis.clearInterval = asBrowser(realClear);
+		const monitor = createRppgAppMonitor(createSource(), { intervalMs: 1000 });
+		expect(() => monitor.start()).not.toThrow();
+		expect(() => monitor.stop()).not.toThrow();
+	});
+
+	it("calls timers handed to the class the same way, so a browser's own timers work there too", () => {
+		const strict = <T extends (...a: never[]) => unknown>(real: T) =>
+			function (this: unknown, ...args: Parameters<T>) {
+				if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+				return real.apply(globalThis, args);
+			} as unknown as T;
+		const monitor = new RppgAppMonitor(createSource(), { intervalMs: 1000 }, {
+			setIntervalFn: strict(realSet),
+			clearIntervalFn: strict(realClear),
+		});
+		expect(() => monitor.start()).not.toThrow();
+		expect(() => monitor.stop()).not.toThrow();
 	});
 });

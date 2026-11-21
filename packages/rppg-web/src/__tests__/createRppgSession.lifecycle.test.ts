@@ -71,6 +71,7 @@ jest.mock("../demoRunner", () => ({
 }));
 
 import { createRppgSession } from "../rppgSession";
+import { DemoRunner } from "../demoRunner";
 import { loadFaceLandmarker } from "../mediapipeLoader";
 import { ensureVideoPlaying } from "../videoPlayback";
 import { MediaPipeFrameSource } from "../mediaPipeFrameSource";
@@ -82,6 +83,7 @@ const mockedEnsureVideoPlaying = ensureVideoPlaying as jest.MockedFunction<typeo
 const mockedMediaPipeFrameSource = MediaPipeFrameSource as unknown as jest.Mock;
 const mockedMediaPipeFaceFrameSource = MediaPipeFaceFrameSource as unknown as jest.Mock;
 const mockedLoadWasmBackend = loadWasmBackend as jest.MockedFunction<typeof loadWasmBackend>;
+const mockedDemoRunner = DemoRunner as unknown as jest.Mock;
 
 describe("createRppgSession lifecycle", () => {
 	beforeEach(() => {
@@ -219,5 +221,106 @@ describe("createRppgSession lifecycle", () => {
 		expect(session.getModelDiagnostics()?.modelStatus).toBe("ready");
 		await session.dispose();
 		expect(model.dispose).toHaveBeenCalledTimes(2);
+	});
+
+	// With backend "auto" (every README example), a WASM core that would not load left the session
+	// with no heart rate forever and the load error thrown away: no onError, no lastError, nothing
+	// saying which URLs were tried. A wrong bundler setup looked like a camera that sees no pulse.
+	test("backend auto: a WASM core that does not load is reported to the app, with what was tried", async () => {
+		mockedLoadWasmBackend.mockImplementationOnce(async (_importer, opts) => {
+			if (opts?.strict) throw new Error("Unable to load rPPG WASM backend. Tried: /pkg/rppg_wasm.js.");
+			return null;
+		});
+		const onError = jest.fn();
+		const session = await createRppgSession({
+			video: document.createElement("video"),
+			faceMesh: "off",
+			backend: "auto",
+			ensureVideoPlayback: false,
+			onError,
+		});
+		expect(session.backendMode).toBe("unavailable");
+		expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: "backend_init_failed", stage: "backend" }));
+		expect(session.lastError?.message).toContain("Tried: /pkg/rppg_wasm.js");
+		expect(session.getState()).toMatchObject({ status: "degraded", phase: "startup", errorCode: "backend_init_failed" });
+		await session.dispose();
+	});
+
+	test("backend auto: a WASM core that loads raises no error", async () => {
+		const onError = jest.fn();
+		const session = await createRppgSession({
+			video: document.createElement("video"),
+			faceMesh: "off",
+			backend: "auto",
+			ensureVideoPlayback: false,
+			onError,
+		});
+		expect(session.backendMode).toBe("wasm");
+		expect(onError).not.toHaveBeenCalled();
+		await session.dispose();
+	});
+
+	describe("requireFace", () => {
+		const faceMeshLoads = () =>
+			mockedLoadFaceMesh.mockResolvedValueOnce({
+				detectForVideo: jest.fn(() => ({ faceLandmarks: [] })),
+			} as any);
+		const runnerRequireFace = () => mockedDemoRunner.mock.calls[0][2].requireFace;
+		const video = () => document.createElement("video");
+
+		test("is on in face_mesh mode without an explicit roi", async () => {
+			faceMeshLoads();
+			await createRppgSession({ video: video(), faceMesh: "auto", ensureVideoPlayback: false });
+			expect(runnerRequireFace()).toBe(true);
+		});
+
+		test("is off with an explicit roi", async () => {
+			faceMeshLoads();
+			await createRppgSession({
+				video: video(),
+				faceMesh: "auto",
+				roi: { x: 0, y: 0, w: 10, h: 10 },
+				ensureVideoPlayback: false,
+			});
+			expect(runnerRequireFace()).toBe(false);
+		});
+
+		test("is off in video_frame mode, including when FaceMesh fails to load", async () => {
+			await createRppgSession({ video: video(), faceMesh: "off", ensureVideoPlayback: false });
+			mockedLoadFaceMesh.mockRejectedValueOnce(new Error("no model"));
+			await createRppgSession({ video: video(), faceMesh: "auto", ensureVideoPlayback: false });
+			expect(mockedDemoRunner.mock.calls.map((call) => call[2].requireFace)).toEqual([false, false]);
+		});
+
+		test("honours a caller's requireFace", async () => {
+			faceMeshLoads();
+			await createRppgSession({
+				video: video(),
+				faceMesh: "auto",
+				requireFace: false,
+				ensureVideoPlayback: false,
+			});
+			await createRppgSession({
+				video: video(),
+				faceMesh: "off",
+				requireFace: true,
+				ensureVideoPlayback: false,
+			});
+			expect(mockedDemoRunner.mock.calls.map((call) => call[2].requireFace)).toEqual([false, true]);
+		});
+	});
+
+	// A bad recordPulseCheckInputs length is a caller's mistake found from the options alone: it is refused
+	// before the session loads a face finder or an engine, so nothing is left running that nobody can dispose.
+	test("refuses a bad recordPulseCheckInputs length before it loads anything", async () => {
+		for (const seconds of [0, -5, Number.NaN]) {
+			await expect(
+				createRppgSession({ video: document.createElement("video"), faceMesh: "auto", recordPulseCheckInputs: { seconds } }),
+			).rejects.toThrow(RangeError);
+		}
+		expect(mockedLoadFaceMesh).not.toHaveBeenCalled();
+		expect(mockedLoadWasmBackend).not.toHaveBeenCalled();
+		expect(mockedMediaPipeFrameSource).not.toHaveBeenCalled();
+		expect(mockedMediaPipeFaceFrameSource).not.toHaveBeenCalled();
 	});
 });

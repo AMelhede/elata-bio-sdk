@@ -423,14 +423,18 @@ export class RppgAppMonitor {
 
 	start() {
 		if (this.timer) return;
-		this.timer = this.setIntervalFn(() => {
+		// Called as a plain function, not as `this.setIntervalFn(...)`: a browser's own timers throw
+		// "Illegal invocation" when called as a method of any object but the window.
+		const setIntervalFn = this.setIntervalFn;
+		this.timer = setIntervalFn(() => {
 			this.emit();
 		}, this.intervalMs);
 	}
 
 	stop() {
 		if (!this.timer) return;
-		this.clearIntervalFn(this.timer);
+		const clearIntervalFn = this.clearIntervalFn;
+		clearIntervalFn(this.timer);
 		this.timer = null;
 	}
 

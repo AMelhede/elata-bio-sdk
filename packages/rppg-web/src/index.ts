@@ -52,7 +52,6 @@ export { DEFAULT_LANDMARKER_ASSET_BASE, GOOGLE_HOSTED_LANDMARKER, loadFaceLandma
 export type {
 	FaceLandmarkerLike,
 	FaceLandmarkerResult,
-	LandmarkerAssets,
 	LoadFaceLandmarkerOptions,
 } from "./mediapipeLoader";
 export { averageGreenInROI } from "./frameSource";
@@ -282,6 +281,7 @@ export {
 	faceBoxFromLandmarks,
 	faceFramingFromBox,
 	padFaceBoxToHead,
+	PUBLISHED_FRAMING_THRESHOLDS,
 } from "./faceFraming";
 export type {
 	FaceBox,
@@ -345,3 +345,21 @@ export type {
 	CorpusComparison,
 	SessionComparison,
 } from "./replayBenchmark";
+
+// The checked heart rate: what an app shows (the display, the reading's level, the kept last reading).
+export {
+	PULSE_DISPLAY_RECOMMENDED,
+	PulseDisplay,
+	type PulseDisplayView,
+	type ReadingLevel,
+} from "./pulseDisplay";
+export type { PulseReading } from "./pulseReading";
+export type { PulseCheckState } from "./pulseCheck";
+export {
+	type KindDefaults,
+	type KindDisplayOptions,
+	kindDisplayOptions,
+	kindReadingDisplayOptions,
+} from "./kindDefaults";
+export { clearLastReading, type LastRateStore, type LastReading } from "./lastRate";
+export type { LandmarkerAssets } from "./mediapipeLoader";

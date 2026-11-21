@@ -29,10 +29,42 @@
 	},
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
+	"typesVersions": {
+		"*": {
+			"guide": [
+				"./dist/pulseGuide.d.ts"
+			],
+			"camera": [
+				"./dist/camera.d.ts"
+			],
+			"internal": [
+				"./dist/internal.d.ts"
+			],
+			"experimental": [
+				"./dist/experimental.d.ts"
+			]
+		}
+	},
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
+		},
+		"./guide": {
+			"types": "./dist/pulseGuide.d.ts",
+			"import": "./dist/pulseGuide.js"
+		},
+		"./camera": {
+			"types": "./dist/camera.d.ts",
+			"import": "./dist/camera.js"
+		},
+		"./internal": {
+			"types": "./dist/internal.d.ts",
+			"import": "./dist/internal.js"
+		},
+		"./experimental": {
+			"types": "./dist/experimental.d.ts",
+			"import": "./dist/experimental.js"
 		},
 		"./pkg/*": "./pkg/*"
 	},

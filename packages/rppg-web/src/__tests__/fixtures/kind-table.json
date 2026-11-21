@@ -1,0 +1,458 @@
+{
+	"cases": [
+		{
+			"name": "windows-chromium",
+			"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+			"env": {},
+			"kind": "windows-chromium",
+			"browser": "chromium",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": false,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 3
+			}
+		},
+		{
+			"name": "windows-firefox",
+			"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0",
+			"env": {},
+			"kind": "windows-firefox",
+			"browser": "firefox",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": false,
+				"coherentStart": false,
+				"steadyLight": false,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "android-chromium",
+			"ua": "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+			"env": {},
+			"kind": "android-chromium",
+			"browser": "chromium",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 3
+			}
+		},
+		{
+			"name": "android-firefox",
+			"ua": "Mozilla/5.0 (Android 14; Mobile; rv:120.0) Gecko/120.0 Firefox/120.0",
+			"env": {},
+			"kind": "android-firefox",
+			"browser": "firefox",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "iphone-webkit",
+			"ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+			"env": {},
+			"kind": "iphone-webkit",
+			"browser": "safari",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": false,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "ipad-webkit",
+			"ua": "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+			"env": {},
+			"kind": "ipad-webkit",
+			"browser": "safari",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "mac-chromium",
+			"ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+			"env": {},
+			"kind": "mac-chromium",
+			"browser": "chromium",
+			"landmarkEveryOther": false,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "mac-safari",
+			"ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+			"env": {},
+			"kind": "mac-safari",
+			"browser": "safari",
+			"landmarkEveryOther": false,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": false,
+				"coherentStart": false,
+				"steadyLight": false,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "mac-firefox",
+			"ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:120.0) Gecko/20100101 Firefox/120.0",
+			"env": {},
+			"kind": "mac-firefox",
+			"browser": "firefox",
+			"landmarkEveryOther": false,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "other",
+			"ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+			"env": {},
+			"kind": "other",
+			"browser": "chromium",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "extra windows-unknown",
+			"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+			"env": {},
+			"kind": "windows-unknown",
+			"browser": "unknown",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "extra windows edge",
+			"ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
+			"env": {},
+			"kind": "windows-chromium",
+			"browser": "edge",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": false,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 3
+			}
+		},
+		{
+			"name": "extra android samsung",
+			"ua": "Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/23.0 Chrome/115.0.0.0 Mobile Safari/537.36",
+			"env": {},
+			"kind": "android-chromium",
+			"browser": "samsung",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 3
+			}
+		},
+		{
+			"name": "extra iphone chrome",
+			"ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.0.0 Mobile/15E148 Safari/604.1",
+			"env": {},
+			"kind": "iphone-webkit",
+			"browser": "chrome-ios",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": false,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "extra iphone in-app",
+			"ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/23F84",
+			"env": {},
+			"kind": "iphone-webkit",
+			"browser": "ios-in-app",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": false,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": true,
+				"localSpread": true
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "extra android webview",
+			"ua": "Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36",
+			"env": {},
+			"kind": "android-chromium",
+			"browser": "android-webview",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 3
+			}
+		},
+		{
+			"name": "extra ipad desktop site",
+			"ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+			"env": {
+				"max_touch_points": 5
+			},
+			"kind": "ipad-webkit",
+			"browser": "safari",
+			"landmarkEveryOther": true,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		},
+		{
+			"name": "extra mac brave (file browser)",
+			"ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+			"env": {
+				"browser": "brave"
+			},
+			"kind": "mac-chromium",
+			"browser": "brave",
+			"landmarkEveryOther": false,
+			"rules": {
+				"screenLight": true,
+				"clearWindows": true,
+				"coherentStart": true,
+				"steadyLight": true,
+				"tracker": false,
+				"localSpread": false
+			},
+			"display": {
+				"bandBpm": 2,
+				"follow": 0.6,
+				"hystBpm": 0,
+				"medianMs": 5000,
+				"recentMs": 30000,
+				"showEveryMs": 5000,
+				"smoothS": 0
+			}
+		}
+	]
+}

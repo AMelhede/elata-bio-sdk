@@ -15,6 +15,7 @@ import {
 import {
 	analyzePulseWindow,
 	type HarmonicRelation,
+	type PulseWindowAnalysis,
 } from "./pulseAnalysis";
 import {
 	CaptureConfidenceScorer,
@@ -72,9 +73,21 @@ export type BpmResolutionResult = {
 };
 
 export type Metrics = {
-	/** Recommended display field. Final fused/calibrated BPM estimate. Null during warmup (~10s) or when backend is unavailable. */
+	/**
+	 * Through a session with the pulse check on: the reading (pulseReading.ts), the best estimate there is with its tier
+	 * (0 to 5, PulseDisplay turns it into a level), from about 8 s with a face in view; null with no face for a second, no
+	 * frames, or a failed engine. `bpm` keeps its own meaning.
+	 */
+	reading?: { bpm: number; tier: number; source: "check" | "window" | "engine" | "peak" | "argmax" | "prior"; maxBpm?: number } | null;
+	/**
+	 * Through a session: the one definition of "face in view", false when the frames stopped over a second, the engine
+	 * failed, or the face has been absent a second (FACE_GONE_RESET_MS); one lost frame is not a face gone. Apps pass it to
+	 * PulseDisplay.view, as the replay does.
+	 */
+	faceInView?: boolean;
+	/** Recommended display field. Through a session with the pulse check on (this build's default), null until the check proves a pulse and whenever it no longer backs the rate; otherwise the final fused/calibrated estimate, null during warmup (~10s). An unavailable WASM backend does not make it null: the JavaScript estimators still produce one. To tell whether the WASM backend is running, check the session's `backendMode` or the app adapter's `canPublish`, not this value. */
 	bpm?: number | null;
-	/** 0–1 confidence score. Gate your UI on this — only show BPM when above your threshold (e.g. 0.5). */
+	/** 0 to 1, the engine's own confidence in its estimate. With the pulse check on, `bpm` is already gated by the check, and this value passes through unchanged: it does not say whether `bpm` is shown. With the check off, apps commonly show `bpm` only above a threshold of their choosing. */
 	confidence: number;
 	/** 0–1 raw signal quality based on skin ratio, motion, and clipping. Low values mean the camera signal is poor regardless of algorithm state. */
 	signal_quality: number;
@@ -214,6 +227,8 @@ type Sample = {
 	clipRatio: number;
 };
 
+/** The samples the processor keeps for its window analysis (heart rate, HRV, breathing), in ms. */
+export const SAMPLE_HISTORY_MS = 45000;
 const BPM_MIN = 40;
 const BPM_MAX = 180;
 const BPM_TOLERANCE = 6;
@@ -504,6 +519,8 @@ export class RppgProcessor {
 	private readonly cameraCalibration = new MuseCalibrationModel();
 	private readonly fusion = new MuseFusionCalibrator();
 	private readonly bayesTracker: BpmBayesTracker;
+	/** Whether the window analysis estimates the breathing rate (constructor option `respiration`). */
+	private readonly respiration: boolean;
 	private readonly channelGain = new ChannelGainController();
 	private readonly chromPulse = new ChromPulseModel();
 	// Quality scalar supplied by an external multi-ROI fuser (see pushFusedSample).
@@ -518,12 +535,40 @@ export class RppgProcessor {
 	private baselineBpm: number | null = null;
 	private baselineDeviationStartMs: number | null = null;
 	private lastBayesUpdateMs: number | null = null;
+	/**
+	 * The window analysis of the samples as they stand. It is a pure function of them, so a second analysis of the
+	 * same samples (two reads with no sample between) reuses it; any change to the
+	 * samples bumps samplesVersion and the next analysis computes afresh.
+	 */
+	private windowAnalysis: { version: number; result: PulseWindowAnalysis | null } | null = null;
+	private samplesVersion = 0;
+	/**
+	 * Bumped by every input to the legacy estimate other than the samples (a Muse reading, a reset, a loaded
+	 * snapshot, the tracker switched on): with samplesVersion it keys advancedCache.
+	 */
+	private advancedInputs = 0;
+	/**
+	 * The legacy estimate (computeAdvancedMetrics) for one set of inputs. It was rerun on every getMetrics() call: a
+	 * page polling 13 to 17 times a second paid for it 3.6 times per frame (1,409 engine runs for 388 frames in
+	 * Chromium), its Bayes tracker's prior step alone 31.8% of all CPU, and since each run pushes to the rate
+	 * history the legacy output moved with the polling rate. The pulse check never reads it.
+	 */
+	private advancedCache: { samples: number; inputs: number; result: Partial<Metrics> } | null = null;
 	private totalSamplesReceived = 0;
 	private failedBackendError: Error | null = null;
 	private failedOperation: string | null = null;
 	private disposed = false;
+	/**
+	 * The engine's clock origin: each pipeline is handed times counted from its first sample, plus ENGINE_TIME_HEADROOM_MS.
+	 * The Rust engine breaks once a time passes 2^30 ms (about 12.4 days of device uptime, the clock Android gives the
+	 * frames): its 32-bit time can no longer tell 15 fps frames apart and get_metrics traps. Null until the first sample
+	 * of a pipeline.
+	 */
+	private engineOriginMs: number | null = null;
 	private readonly sampleRate: number;
 	private readonly windowSec: number;
+	/** The last enableTracker arguments, so a pipeline started afresh (resetSignal) tracks again. */
+	private trackerSettings: [number, number, number] | null = null;
 
 	constructor(
 		private backend: Backend,
@@ -532,8 +577,11 @@ export class RppgProcessor {
 		options: {
 			bpmTrackerConfig?: BpmTrackerConfigV1;
 			bpmEvidenceQualityProvider?: BpmEvidenceQualityProvider;
+			/** Estimate the breathing rate (default true); a session with the pulse check on turns it off (see PulseAnalysisOptions). */
+			respiration?: boolean;
 		} = {},
 	) {
+		this.respiration = options.respiration !== false;
 		this.sampleRate = sampleRate;
 		this.windowSec = windowSec;
 		this.bayesTracker = new BpmBayesTracker(
@@ -543,10 +591,16 @@ export class RppgProcessor {
 			options.bpmTrackerConfig,
 			options.bpmEvidenceQualityProvider,
 		);
-		this.pipeline = this.backend.newPipeline(sampleRate, windowSec);
+		this.pipeline = this.newPipeline();
+	}
+
+	private newPipeline() {
+		return this.backend.newPipeline(this.sampleRate, this.windowSec);
 	}
 
 	enableTracker(minBpm = 50, maxBpm = 160, numParticles = 150) {
+		this.advancedInputs += 1;
+		this.trackerSettings = [minBpm, maxBpm, numParticles];
 		if (this.failedBackendError || this.disposed || !this.pipeline) return;
 		if (typeof this.pipeline.enable_tracker === "function") {
 			try {
@@ -605,6 +659,7 @@ export class RppgProcessor {
 		this.disposed = true;
 		this.releasePipeline();
 		this.samples.length = 0;
+		this.samplesVersion += 1;
 		this.bpmHistory.length = 0;
 		this.resetCalibration();
 	}
@@ -613,7 +668,7 @@ export class RppgProcessor {
 		if (!Number.isFinite(timestampMs) || !Number.isFinite(intensity)) return;
 		this.assertBackendHealthy("push_sample");
 		if (typeof this.pipeline.push_sample === "function") {
-			const ts = coerceTimestamp(this.pipeline, timestampMs);
+			const ts = coerceTimestamp(this.pipeline, this.engineTime(timestampMs));
 			try {
 				this.pipeline.push_sample(ts as any, intensity);
 			} catch (error) {
@@ -675,7 +730,7 @@ export class RppgProcessor {
 		const safeSkinRatio = clampFinite(skinRatio, 1, 0, 1);
 		this.assertBackendHealthy("push_sample_rgb");
 		if (typeof this.pipeline.push_sample_rgb === "function") {
-			const ts = coerceTimestamp(this.pipeline, timestampMs);
+			const ts = coerceTimestamp(this.pipeline, this.engineTime(timestampMs));
 			try {
 				this.pipeline.push_sample_rgb(ts as any, r, g, b, safeSkinRatio);
 			} catch (error) {
@@ -695,7 +750,7 @@ export class RppgProcessor {
 		}
 		this.pushLocalSample(
 			timestampMs,
-			this.computeLocalRgbIntensity(r, g, b),
+			this.computeLocalRgbIntensity(timestampMs, r, g, b),
 			r,
 			g,
 			b,
@@ -728,7 +783,7 @@ export class RppgProcessor {
 		const safeClipRatio = clampFinite(clipRatio, 0, 0, 1);
 		this.assertBackendHealthy("push_sample_rgb_meta");
 		if (typeof this.pipeline.push_sample_rgb_meta === "function") {
-			const ts = coerceTimestamp(this.pipeline, timestampMs);
+			const ts = coerceTimestamp(this.pipeline, this.engineTime(timestampMs));
 			try {
 				this.pipeline.push_sample_rgb_meta(
 					ts as any,
@@ -764,7 +819,7 @@ export class RppgProcessor {
 		}
 		this.pushLocalSample(
 			timestampMs,
-			this.computeLocalRgbIntensity(r, g, b),
+			this.computeLocalRgbIntensity(timestampMs, r, g, b),
 			r,
 			g,
 			b,
@@ -776,9 +831,45 @@ export class RppgProcessor {
 
 	updateMuseMetrics(bpm: number | null, quality = 0, timestampMs = Date.now()) {
 		this.fusion.updateMuse(bpm, quality, timestampMs);
+		this.advancedInputs += 1;
+	}
+
+	/**
+	 * Start the signal afresh after a break in it (for example the face out of view): drop the
+	 * sample window and start the engine's pipeline anew, so the next estimate is made only from
+	 * samples after the break. A window that spans a break counts the missing time as samples, so
+	 * its sample-rate estimate, and every rate, is scaled down by the share of the window that has
+	 * samples. The signal models that carry state from sample to sample (channel gain, CHROM, the
+	 * fused-quality scalar) restart with it; calibration, the rolling baseline, the rate history
+	 * and the Bayesian tracker are kept, as are the capture-confidence scorer and the backend
+	 * failure state. No-op once disposed or failed.
+	 */
+	resetSignal() {
+		if (this.disposed || this.failedBackendError) return;
+		this.samples.length = 0;
+		this.samplesVersion += 1;
+		this.windowAnalysis = null;
+		this.channelGain.reset();
+		this.chromPulse.reset();
+		this.fusedQuality = null;
+		this.releasePipeline();
+		this.engineOriginMs = null;
+		try {
+			this.pipeline = this.newPipeline();
+		} catch (error) {
+			this.failBackend("new_pipeline", error);
+			return;
+		}
+		if (!this.trackerSettings) return;
+		try {
+			this.enableTracker(...this.trackerSettings);
+		} catch {
+			// enableTracker has recorded the backend failure; getMetrics reports it from here on.
+		}
 	}
 
 	resetCalibration() {
+		this.advancedInputs += 1;
 		this.cameraCalibration.reset();
 		this.bayesTracker.reset();
 		this.channelGain.reset();
@@ -803,6 +894,7 @@ export class RppgProcessor {
 	}
 
 	loadStateSnapshot(snapshot: unknown) {
+		this.advancedInputs += 1;
 		if (!snapshot || typeof snapshot !== "object") return;
 		const raw = snapshot as {
 			baselineBpm?: number | null;
@@ -834,10 +926,18 @@ export class RppgProcessor {
 		this.fusion.loadSnapshot(raw.fusion);
 	}
 
+	/** The heart rate and everything derived with it. Every read analyses the window afresh, as published. */
 	getMetrics(): Metrics {
 		const backendMetrics = this.readBackendMetrics();
 		if (this.failedBackendError) return backendMetrics;
-		const advanced = this.computeAdvancedMetrics(backendMetrics);
+		const cached = this.advancedCache;
+		let advanced: Partial<Metrics>;
+		if (cached != null && cached.samples === this.samplesVersion && cached.inputs === this.advancedInputs) {
+			advanced = cached.result;
+		} else {
+			advanced = this.computeAdvancedMetrics(backendMetrics);
+			this.advancedCache = { samples: this.samplesVersion, inputs: this.advancedInputs, result: advanced };
+		}
 		const metrics = { ...backendMetrics, ...advanced };
 		// In multi-ROI fusion mode the backend CHROM (and its RGB-derived quality)
 		// is bypassed — the fuser's in-band SNR is the authoritative quality.
@@ -958,18 +1058,32 @@ export class RppgProcessor {
 		return { bpm: null, confidence: 0.0, signal_quality: 0.0 };
 	}
 
+	/** A frame time on the engine's own clock (engineOriginMs). */
+	private engineTime(timestampMs: number): number {
+		if (this.engineOriginMs == null && Number.isFinite(timestampMs)) this.engineOriginMs = timestampMs - ENGINE_TIME_HEADROOM_MS;
+		return this.engineOriginMs == null ? timestampMs : timestampMs - this.engineOriginMs;
+	}
+
 	private assertBackendHealthy(operation: string) {
-		if (this.disposed || !this.pipeline) {
+		if (this.disposed) {
 			throw new Error(
 				`rPPG backend has been disposed; refusing ${operation}.`,
 			);
 		}
-		if (!this.failedBackendError) return;
-		const previousOp = this.failedOperation ?? "an earlier backend call";
-		throw new Error(
-			`rPPG backend is unavailable after a fatal error in ${previousOp}; refusing ${operation}.`,
-		);
+		// After a fatal error the pipeline is freed; say so with the first error, not as a dispose, which would hide the
+		// error that ended the engine.
+		if (this.failedBackendError) {
+			const previousOp = this.failedOperation ?? "an earlier backend call";
+			const first = this.failedBackendError instanceof Error ? this.failedBackendError.message : String(this.failedBackendError);
+			throw new Error(
+				`rPPG backend is unavailable after a fatal error in ${previousOp} (${first.slice(0, 200)}); refusing ${operation}.`,
+			);
+		}
+		if (!this.pipeline) {
+			throw new Error(`rPPG backend has no pipeline (the engine did not start); refusing ${operation}.`);
+		}
 	}
+
 
 	private failBackend(operation: string, cause: unknown) {
 		if (this.failedBackendError) return;
@@ -1010,6 +1124,7 @@ export class RppgProcessor {
 	) {
 		if (!Number.isFinite(timestampMs) || !Number.isFinite(intensity)) return;
 		this.totalSamplesReceived += 1;
+		this.samplesVersion += 1;
 		this.samples.push({
 			timestampMs,
 			intensity,
@@ -1020,18 +1135,23 @@ export class RppgProcessor {
 			motion: Number.isFinite(motion) ? motion : 0,
 			clipRatio: Number.isFinite(clipRatio) ? clipRatio : 0,
 		});
-		const maxHistoryMs = 45000;
 		while (
 			this.samples.length > 2 &&
 			this.samples[this.samples.length - 1].timestampMs -
 				this.samples[0].timestampMs >
-				maxHistoryMs
+				SAMPLE_HISTORY_MS
 		) {
 			this.samples.shift();
 		}
 	}
 
-	private computeLocalRgbIntensity(r: number, g: number, b: number): number {
+	/**
+	 * The pulse value the processor keeps for its own window analysis from one colour sample, as published: channel
+	 * gain then ChromPulseModel, whose X and Y keep an offset of about 1, so alpha's sample-to-sample wander lands in
+	 * the band; and while that model has no value (its first nine samples) or one near zero, raw green, about a
+	 * hundred grey levels beside a pulse of about 0.01, a step that stays in the 45 s window.
+	 */
+	private computeLocalRgbIntensity(timestampMs: number, r: number, g: number, b: number): number {
 		if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
 			return Number.isFinite(g) ? g : 0;
 		}
@@ -1041,6 +1161,18 @@ export class RppgProcessor {
 			return g;
 		}
 		return chrom;
+	}
+
+	/** analyzePulseWindow over the samples, computed once per set of samples (see windowAnalysis). */
+	private analyseWindow(): PulseWindowAnalysis | null {
+		const kept = this.windowAnalysis;
+		if (kept != null && kept.version === this.samplesVersion) return kept.result;
+		const result = analyzePulseWindow(this.samples, {
+			doublingRule: false,
+			respiration: this.respiration,
+		});
+		this.windowAnalysis = { version: this.samplesVersion, result };
+		return result;
 	}
 
 	private computeAdvancedMetrics(base: Metrics): Partial<Metrics> {
@@ -1056,7 +1188,7 @@ export class RppgProcessor {
 			};
 		}
 
-		const analysis = analyzePulseWindow(this.samples);
+		const analysis = this.analyseWindow();
 		if (!analysis) {
 			return {
 				calibrated_bpm: base.bpm ?? null,
@@ -1360,6 +1492,25 @@ function normalizeMetrics(raw: any): Metrics {
 	};
 }
 
+/**
+ * `metrics` with no reading in it, for a cause other than a failed backend (no face in view, an
+ * engine that stopped): every estimate and every figure describing the sample window takes its
+ * failedMetrics() value, `snr` and `bayes_ambiguity` are dropped, and `reasonCode` is appended to
+ * the reason codes. What belongs to the person or the host is kept: the rolling baseline,
+ * calibration state, the tracker configuration ids and the `capture_*` fields fed through
+ * pushCaptureFrame.
+ */
+export function withoutReading(metrics: Metrics, reasonCode: string): Metrics {
+	const { snr: _snr, bayes_ambiguity: _ambiguity, ...kept } = metrics;
+	return {
+		...kept,
+		...failedMetrics(),
+		calibration_trained: metrics.calibration_trained,
+		baseline_bpm: metrics.baseline_bpm,
+		reason_codes: [...(metrics.reason_codes ?? []), reasonCode],
+	};
+}
+
 function failedMetrics(): Metrics {
 	return {
 		bpm: null,
@@ -1390,6 +1541,9 @@ function failedMetrics(): Metrics {
 		respiration_confidence: null,
 	};
 }
+
+/** Headroom before a pipeline's first sample, so a frame slightly out of order never goes below zero. */
+const ENGINE_TIME_HEADROOM_MS = 10_000;
 
 function coerceTimestamp(pipeline: any, timestampMs: number): number | bigint {
 	if (

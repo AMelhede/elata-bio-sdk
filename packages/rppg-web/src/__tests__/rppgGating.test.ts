@@ -156,7 +156,7 @@ describe("RppgGatingController", () => {
 		const tooFar = gate.update({
 			nowMs: 100,
 			metrics: baseMetrics,
-			faceBox: { x: 0.43, y: 0.43, width: 0.14, height: 0.14 },
+			faceBox: { x: 0.47, y: 0.47, width: 0.06, height: 0.06 },
 		});
 		expect(tooFar.state).toBe("needs_position");
 		expect(tooFar.guidance.code).toBe("move_closer");
@@ -170,5 +170,36 @@ describe("RppgGatingController", () => {
 		expect(framed.state).toBe("needs_light");
 		expect(framed.guidance.code).toBe("increase_lighting");
 	});
-});
 
+	test("framingAdvice: a mis-framed face keeps its rate, with the framing message as advice; no face still blocks", () => {
+		// Measured on real webcam recordings: an off-centre face (centre up to 0.91) and a close one read with
+		// 0 wrong seconds, so as a block framing withholds right readings. Off by default: the published behaviour.
+		const metrics = {
+			bpm: 72,
+			confidence: 0.9,
+			signal_quality: 0.9,
+			motion_mean: 0.01,
+			baseline_bpm: 72,
+		};
+		const offCentre = { x: 0.7, y: 0.4, width: 0.2, height: 0.25 };
+		const blocking = new RppgGatingController().update({ nowMs: 0, metrics, faceBox: offCentre });
+		expect(blocking.state).toBe("needs_position");
+		const advice = new RppgGatingController({ framingAdvice: true }).update({ nowMs: 0, metrics, faceBox: offCentre });
+		expect(advice.state).toBe("active");
+		expect(advice.publishBpm).toBe(72);
+		expect(advice.guidance.code).toBe("center_face");
+		const noFace = new RppgGatingController({ framingAdvice: true }).update({ nowMs: 0, metrics, faceBox: null });
+		expect(noFace.state).toBe("needs_face");
+	});
+
+	test("a head too tall for the frame gets move back as advice and keeps its rate, framingAdvice or not", () => {
+		const metrics = { bpm: 72, confidence: 0.9, signal_quality: 0.9, motion_mean: 0.01, baseline_bpm: 72 };
+		const tall = { x: 0.3, y: 0.05, width: 0.42, height: 0.85 };
+		for (const framingAdvice of [false, true]) {
+			const out = new RppgGatingController({ framingAdvice }).update({ nowMs: 0, metrics, faceBox: tall });
+			expect(out.state).toBe("active");
+			expect(out.publishBpm).toBe(72);
+			expect(out.guidance.code).toBe("move_back");
+		}
+	});
+});

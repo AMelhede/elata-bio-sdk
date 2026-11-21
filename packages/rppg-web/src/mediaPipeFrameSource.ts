@@ -1,3 +1,4 @@
+import { frameAdvanceGate } from "./frameAdvance";
 import {
 	FrameSource,
 	Frame,
@@ -45,8 +46,13 @@ export class MediaPipeFrameSource implements FrameSource {
 			};
 			this.vfcHandle = (this.video as any).requestVideoFrameCallback(cb);
 		} else {
+			// A camera slower than the timer is read once per frame it presents, not once per tick (frameAdvance.ts).
+			const advanced = frameAdvanceGate(this.video);
 			this.timer = setInterval(
-				() => this.captureFrame(Date.now(), null),
+				// performance.now(), the clock requestVideoFrameCallback gives (Date.now() here froze the page).
+				() => {
+					if (advanced()) this.captureFrame(performance.now(), null);
+				},
 				interval,
 			);
 		}
@@ -90,7 +96,7 @@ export class MediaPipeFrameSource implements FrameSource {
 					? metadata.mediaTime * 1000
 					: typeof now === "number"
 						? now
-						: Date.now();
+						: performance.now();
 			const frame: Frame = {
 				data: img.data,
 				width: this.canvas.width,

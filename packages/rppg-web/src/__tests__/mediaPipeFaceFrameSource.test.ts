@@ -299,4 +299,160 @@ describe('MediaPipeFaceFrameSource edge cases', () => {
     restore();
     jest.useRealTimers();
   });
+
+  test('the timer fallback stamps frames on the same clock as requestVideoFrameCallback (performance.now)', async () => {
+    // Without requestVideoFrameCallback (Safari before 15.4, Firefox before 132) the fallback stamped frames with
+    // Date.now() (about 1.7e12 ms) while every other clock is performance.now(): in a browser the page froze.
+    jest.useFakeTimers({ now: 1_760_000_000_000 });
+    const restore = setupCanvasMock(200, 100);
+    const video = new FakeVideo(200, 100) as unknown as HTMLVideoElement;
+    const landmarker = fakeLandmarker([{}]);
+    const src = new MediaPipeFaceFrameSource(video, landmarker, 30);
+    const frames: Frame[] = [];
+    src.onFrame = (f) => frames.push(f);
+    await src.start();
+    jest.advanceTimersByTime(100);
+    await src.stop();
+    restore();
+    const perf = performance.now();
+    jest.useRealTimers();
+    expect(frames.length).toBeGreaterThan(0);
+    for (const f of frames) expect(Math.abs((f.timestampMs ?? NaN) - perf)).toBeLessThan(1000);
+    for (const call of (landmarker.detectForVideo as jest.Mock).mock.calls) expect(Math.abs(call[1] - perf)).toBeLessThan(1000);
+  });
+  test('the timer fallback reads a 7.5 fps camera once per presented frame, not once per tick', async () => {
+    // frameAdvance.ts: under the 30 Hz timer each 7.5 fps frame was read 4 times, runs heldFrames takes for an encoder.
+    jest.useFakeTimers();
+    const restore = setupCanvasMock(200, 100);
+    const video = new FakeVideo(200, 100) as any; let presented = 0; video.getVideoPlaybackQuality = () => ({ totalVideoFrames: presented });
+    const landmarker = fakeLandmarker([{}]);
+    const src = new MediaPipeFaceFrameSource(video as HTMLVideoElement, landmarker, 30);
+    await src.start();
+    for (let i = 0; i < 40; i++) { if (i % 4 === 0) presented++; jest.advanceTimersByTime(1000 / 30); }
+    const reads = (landmarker.detectForVideo as jest.Mock).mock.calls.length;
+    await src.stop(); restore(); jest.useRealTimers();
+    expect(reads).toBeGreaterThanOrEqual(9); expect(reads).toBeLessThanOrEqual(11);
+  });
+});
+
+describe('MediaPipeFaceFrameSource analysis width switch', () => {
+  const lm = [
+    { x: 0.45, y: 0.4 },
+    { x: 0.55, y: 0.4 },
+    { x: 0.5, y: 0.5 },
+  ];
+  test('a 1280x960 camera is read at 640x480 and the face finder reads that image', () => {
+    const restore = setupCanvasMock(1280, 960);
+    const video = new FakeVideo(1280, 960) as unknown as HTMLVideoElement;
+    const landmarker = fakeLandmarker([{ landmarks: lm }]);
+    const src = new MediaPipeFaceFrameSource(video, landmarker, 30);
+    (src as any).detectAndEmit(1000, { mediaTime: 0.001 });
+    const canvas = (src as any).canvas;
+    expect([canvas.width, canvas.height]).toEqual([640, 480]);
+    expect(landmarker.detectForVideo.mock.calls[0][0]).toBe(canvas);
+    restore();
+  });
+
+  });
+
+describe('MediaPipeFaceFrameSource face finder', () => {
+  const lm = [
+    { x: 0.45, y: 0.4 },
+    { x: 0.55, y: 0.4 },
+    { x: 0.5, y: 0.5 },
+  ];
+  const drive = (src: MediaPipeFaceFrameSource, frames: number, stepMs: number, startMs = 1000) => {
+    for (let i = 0; i < frames; i++) (src as any).detectAndEmit(startMs + i * stepMs, { mediaTime: (startMs + i * stepMs) / 1000 });
+  };
+
+  test('is asked on every frame with landmarkEveryOther off', () => {
+    const restore = setupCanvasMock(640, 480);
+    const video = new FakeVideo(640, 480) as unknown as HTMLVideoElement;
+    const landmarker = fakeLandmarker([{ landmarks: lm }]);
+    const src = new MediaPipeFaceFrameSource(video, landmarker, 30);
+    src.landmarkEveryOther = false;
+    drive(src, 30, 1000 / 30);
+    expect(landmarker.detectForVideo).toHaveBeenCalledTimes(30);
+    restore();
+  });
+});
+
+// Landmark reuse (speed): the face finder is most of a frame's cost, so it runs on every third frame and the
+// frames between reuse its landmarks; the pixels are still read on every frame, so the check gets every camera frame.
+describe('MediaPipeFaceFrameSource landmarkEveryOther', () => {
+  const landmarks = [
+    { x: 0.45, y: 0.4 },
+    { x: 0.55, y: 0.4 },
+    { x: 0.5, y: 0.5 },
+  ];
+  const blendshapes = [{ categoryName: 'eyeBlinkLeft', score: 0.1 }];
+  const run = (opts: { landmarkEveryOther?: boolean; stillReuse?: boolean } | undefined, results: any[], times: number[]) => {
+    const restore = setupCanvasMock(200, 100);
+    const video = new FakeVideo(200, 100) as unknown as HTMLVideoElement;
+    const lm = fakeLandmarker(results);
+    const src = new MediaPipeFaceFrameSource(video, lm, 30);
+    src.landmarkEveryOther = opts?.landmarkEveryOther ?? true;
+    src.stillReuse = opts?.stillReuse ?? false;
+    const frames: Frame[] = [];
+    src.onFrame = (f) => frames.push(f);
+    for (const t of times) (src as any).detectAndEmit(t, null);
+    restore();
+    return { frames, calls: lm.detectForVideo.mock.calls.length };
+  };
+  const ten = Array.from({ length: 10 }, (_, i) => i * 33.3);
+
+  // A face that moves 5% of its width between finder runs: never "still", so the finder keeps to every third frame.
+  const moving = Array.from({ length: 12 }, (_, i) => ({ landmarks: landmarks.map((p) => ({ x: p.x + 0.005 * i, y: p.y })), blendshapes }));
+
+  test('finds a moving face on every third frame and emits every frame with its regions', () => {
+    const { frames, calls } = run(undefined, moving, ten);
+    expect(calls).toBe(4);
+    expect(frames.length).toBe(10);
+    for (const f of frames) {
+      expect(f.landmarks).toBeDefined();
+      expect(f.roi).toBeDefined();
+    }
+    // Blink scores only from frames the finder ran on, never copied.
+    expect(frames.filter((f) => f.blendshapes).length).toBe(4);
+  });
+
+  test('with landmarkEveryOther off the face finder runs on every frame', () => {
+    expect(run({ landmarkEveryOther: false }, [{ landmarks, blendshapes }], ten).calls).toBe(10);
+  });
+
+  test('never reuses a frame without a face, nor landmarks older than LANDMARK_REUSE_MAX_MS (150 ms)', () => {
+    const noFace = run(undefined, [{}], ten);
+    expect(noFace.calls).toBe(10);
+    const slow = run(undefined, moving, [0, 160, 320, 480]);
+    expect(slow.calls).toBe(4);
+  });
+
+  test('a still face is reused for longer only while still reuse is on', () => {
+    // 75 frames at 30 a second (2.5 s), a still face. Still reuse off: every third frame, as for a moving face.
+    const frames75 = Array.from({ length: 75 }, (_, i) => i * 33.3);
+    expect(run(undefined, [{ landmarks }], frames75).calls).toBe(25);
+    // On: found at 0 and 3 (still from then), then every sixth frame.
+    expect(run({ stillReuse: true }, [{ landmarks, blendshapes }], ten).calls).toBe(3);
+  });
+});
+
+describe('the frame canvas is made for reading back', () => {
+  // Every frame is drawn and then read with getImageData. On a GPU-backed canvas (phones, laptops with a GPU) each read
+  // is a GPU-to-CPU copy; willReadFrequently keeps the canvas in memory the CPU reads (on Chromium with a GPU-backed canvas,
+  // more frames a second than without). mediaPipeFrameSource already asks for it.
+  test('the 2D context is asked for with willReadFrequently: true', () => {
+    const asked: unknown[] = [];
+    const origCreate = document.createElement.bind(document);
+    document.createElement = ((tag: string) => {
+      if (tag !== 'canvas') return origCreate(tag);
+      const c = new FakeCanvas(64, 48);
+      const get = c.getContext.bind(c);
+      (c as unknown as { getContext: (n: string, o?: unknown) => unknown }).getContext = (n: string, o?: unknown) => { asked.push(o); return get(n); };
+      return c as unknown as HTMLCanvasElement;
+    }) as typeof document.createElement;
+    try {
+      new MediaPipeFaceFrameSource(new FakeVideo(64, 48) as unknown as HTMLVideoElement, fakeLandmarker([{}]));
+    } finally { document.createElement = origCreate; }
+    expect(asked).toEqual([{ willReadFrequently: true }]);
+  });
 });

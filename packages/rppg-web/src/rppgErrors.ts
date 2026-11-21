@@ -114,7 +114,7 @@ export function normalizeRppgError(
 			message: "Face tracking failed to initialize.",
 			detail,
 			guidance:
-				"Use faceMesh: 'off' for center-box mode, or ensure FaceMesh assets load successfully.",
+				"Ensure FaceMesh assets load successfully. Without face tracking the pulse check has no face regions and shows no heart rate; faceMesh: 'off' (center-box mode) gives one only with pulseCheck: false.",
 			retryable: false,
 			terminal: false,
 		};
@@ -169,7 +169,9 @@ function formatErrorDetail(error: RppgSessionError | null): string {
 	if (!error) return "Unknown rPPG error.";
 	const message = error.message || "Unknown rPPG error.";
 	const causeMessage = formatCause(error.cause);
-	return causeMessage && causeMessage !== message
+	// A message that already carries the cause's (a WASM load failure lists the loader's message
+	// and then each URL's error) is not repeated.
+	return causeMessage && !message.includes(causeMessage)
 		? `${message} ${causeMessage}`
 		: message;
 }
