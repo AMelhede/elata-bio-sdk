@@ -47,8 +47,23 @@ export type PulseWindowAnalysis = {
 const BPM_MIN = 40;
 const BPM_MAX = 180;
 
+export type PulseAnalysisOptions = {
+	/**
+	 * The published rule that replaces the strongest rate with twice that rate (see
+	 * {@link estimateDominantBpm}). Off (false) by default.
+	 */
+	doublingRule?: boolean;
+	/**
+	 * Whether to estimate the breathing rate (default true). The session turns it off while the pulse check is on:
+	 * every read then withholds the engine's breathing and experimentalVitals reads breathing from the chest, so it
+	 * would be computed for no one, at about a tenth of the page's CPU in a browser profile.
+	 */
+	respiration?: boolean;
+};
+
 export function analyzePulseWindow(
 	samples: PulseWindowSample[],
+	options: PulseAnalysisOptions = {},
 ): PulseWindowAnalysis | null {
 	const n = samples.length;
 	if (n < 24) return null;
@@ -63,7 +78,7 @@ export function analyzePulseWindow(
 	const norm = temporalNormalize(values);
 	const snrDb = computeSignalSnrDb(norm);
 
-	const spectral = estimateDominantBpm(norm, fs, 0.7, 3.3);
+	const spectral = estimateDominantBpm(norm, fs, 0.7, 3.3, options);
 	const acf = calculateBpmViaAutocorrelation(norm, fs, spectral?.bpm ?? null);
 	const waveformProfile = computeWaveformPeriodicityProfile(norm, fs);
 
@@ -95,7 +110,7 @@ export function analyzePulseWindow(
 	// corrupts any single cue — where the old lone spectral peak either got fooled
 	// or abstained. Reuses the Hilbert beats already computed above for the RSA
 	// tachogram. See respirationAnalysis.ts.
-	const respirationResult = estimateRespiration({
+	const respirationResult = options.respiration === false ? null : estimateRespiration({
 		signal: norm,
 		sampleRate: fs,
 		ibisMs: hilbertBeats.ibisMs,
@@ -138,6 +153,7 @@ export function estimateDominantBpm(
 	sampleRate: number,
 	minHz: number,
 	maxHz: number,
+	options: PulseAnalysisOptions = {},
 ): PulseEstimatorResult | null {
 	const n = data.length;
 	if (n < 60 || sampleRate <= 0) return null;
@@ -147,13 +163,16 @@ export function estimateDominantBpm(
 	let bestBpm = 0;
 	let bestMag = 0;
 
+	// The windowed signal once per call, not once per frequency (same expression, same values).
+	const windowed = new Float64Array(n);
+	for (let i = 0; i < n; i++)
+		windowed[i] = centered[i] * (0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (n - 1)));
 	const getMagnitude = (hz: number): number => {
 		const omega = (2 * Math.PI * hz) / sampleRate;
 		let sinAcc = 0;
 		let cosAcc = 0;
 		for (let i = 0; i < n; i++) {
-			const w = 0.54 - 0.46 * Math.cos((2 * Math.PI * i) / (n - 1));
-			const val = centered[i] * w;
+			const val = windowed[i];
 			const phase = omega * i;
 			sinAcc += val * Math.sin(phase);
 			cosAcc += val * Math.cos(phase);
@@ -171,7 +190,11 @@ export function estimateDominantBpm(
 
 	if (!(bestMag > 0) || !Number.isFinite(bestBpm)) return null;
 
-	if (minHz >= 0.6 && maxHz <= 4.5) {
+	// No jump to twice the strongest rate by default: a pulse wave's own second harmonic (the
+	// dicrotic notch) routinely exceeds a third of the fundamental, so such a rule doubles
+	// correct rates (see spectralNoDoubling.test.ts). `doublingRule: true` restores the
+	// published rule exactly, for comparison.
+	if (options.doublingRule === true && minHz >= 0.6 && maxHz <= 4.5) {
 		const baseHz = bestBpm / 60;
 		const doubleHz = baseHz * 2;
 		if (doubleHz <= maxHz + 1e-6) {
@@ -555,45 +578,115 @@ export interface HilbertBeatResult {
  * the few-hundred-sample analysis windows used here. Returns the imaginary
  * part (the Hilbert transform of x); the real part reconstructs x.
  */
-function hilbertImag(x: number[]): number[] {
-	const N = x.length;
-	const Xre = new Array<number>(N).fill(0);
-	const Xim = new Array<number>(N).fill(0);
-	for (let k = 0; k < N; k++) {
-		let re = 0;
-		let im = 0;
-		for (let n = 0; n < N; n++) {
-			const a = (-2 * Math.PI * k * n) / N;
-			re += x[n] * Math.cos(a);
-			im += x[n] * Math.sin(a);
+/** In-place radix-2 FFT of length n (a power of two); `inverse` flips the sign, unscaled. */
+function fftPow2(re: Float64Array, im: Float64Array, inverse: boolean): void {
+	const n = re.length;
+	for (let i = 1, j = 0; i < n; i++) {
+		let bit = n >> 1;
+		for (; j & bit; bit >>= 1) j ^= bit;
+		j ^= bit;
+		if (i < j) {
+			let t = re[i];
+			re[i] = re[j];
+			re[j] = t;
+			t = im[i];
+			im[i] = im[j];
+			im[j] = t;
 		}
-		Xre[k] = re;
-		Xim[k] = im;
 	}
-	// Hilbert multiplier: keep DC (and Nyquist for even N) as-is, double the
-	// positive frequencies, zero the negative frequencies.
-	const h = new Array<number>(N).fill(0);
-	h[0] = 1;
-	if (N % 2 === 0) {
-		h[N / 2] = 1;
-		for (let k = 1; k < N / 2; k++) h[k] = 2;
-	} else {
-		for (let k = 1; k < (N + 1) / 2; k++) h[k] = 2;
+	for (let len = 2; len <= n; len <<= 1) {
+		const ang = ((inverse ? 2 : -2) * Math.PI) / len;
+		const half = len >> 1;
+		// Twiddles computed per index, not by recurrence, to keep rounding small.
+		const tr = new Float64Array(half);
+		const ti = new Float64Array(half);
+		for (let k = 0; k < half; k++) {
+			tr[k] = Math.cos(ang * k);
+			ti[k] = Math.sin(ang * k);
+		}
+		for (let i = 0; i < n; i += len) {
+			for (let k = 0; k < half; k++) {
+				const a = i + k;
+				const b = a + half;
+				const xr = re[b] * tr[k] - im[b] * ti[k];
+				const xi = re[b] * ti[k] + im[b] * tr[k];
+				re[b] = re[a] - xr;
+				im[b] = im[a] - xi;
+				re[a] += xr;
+				im[a] += xi;
+			}
+		}
 	}
-	for (let k = 0; k < N; k++) {
-		Xre[k] *= h[k];
-		Xim[k] *= h[k];
-	}
-	const zim = new Array<number>(N).fill(0);
+}
+
+/** The DFT of any length N (sign -1 forward, +1 inverse, unscaled), by Bluestein's chirp-z over fftPow2. */
+function dftAnyLength(xr: Float64Array, xi: Float64Array, sign: 1 | -1): [Float64Array, Float64Array] {
+	const N = xr.length;
+	let M = 1;
+	while (M < 2 * N - 1) M <<= 1;
+	const cr = new Float64Array(N);
+	const ci = new Float64Array(N);
 	for (let n = 0; n < N; n++) {
-		let im = 0;
-		for (let k = 0; k < N; k++) {
-			const a = (2 * Math.PI * k * n) / N;
-			im += Xre[k] * Math.sin(a) + Xim[k] * Math.cos(a);
-		}
-		zim[n] = im / N;
+		const a = (sign * Math.PI * ((n * n) % (2 * N))) / N;
+		cr[n] = Math.cos(a);
+		ci[n] = Math.sin(a);
 	}
-	return zim;
+	const ar = new Float64Array(M);
+	const ai = new Float64Array(M);
+	for (let n = 0; n < N; n++) {
+		ar[n] = xr[n] * cr[n] - xi[n] * ci[n];
+		ai[n] = xr[n] * ci[n] + xi[n] * cr[n];
+	}
+	const br = new Float64Array(M);
+	const bi = new Float64Array(M);
+	br[0] = cr[0];
+	bi[0] = -ci[0];
+	for (let n = 1; n < N; n++) {
+		br[n] = br[M - n] = cr[n];
+		bi[n] = bi[M - n] = -ci[n];
+	}
+	fftPow2(ar, ai, false);
+	fftPow2(br, bi, false);
+	for (let i = 0; i < M; i++) {
+		const r = ar[i] * br[i] - ai[i] * bi[i];
+		const m = ar[i] * bi[i] + ai[i] * br[i];
+		ar[i] = r;
+		ai[i] = m;
+	}
+	fftPow2(ar, ai, true);
+	const or = new Float64Array(N);
+	const oi = new Float64Array(N);
+	for (let k = 0; k < N; k++) {
+		const r = ar[k] / M;
+		const m = ai[k] / M;
+		or[k] = r * cr[k] - m * ci[k];
+		oi[k] = r * ci[k] + m * cr[k];
+	}
+	return [or, oi];
+}
+
+/**
+ * The imaginary part of the analytic signal (the Hilbert transform): DFT, keep DC (and Nyquist for
+ * even N) as is, double the positive frequencies, zero the negative ones, inverse DFT. Through an
+ * O(N log N) FFT of any length: it was a direct O(N^2) DFT, two thirds of the analysis's time at a
+ * 45 s window (66 of 94 ms), and the result equals it to about 1e-12 of the signal (pinned by a test).
+ */
+export function hilbertImag(x: number[]): number[] {
+	const N = x.length;
+	if (N === 0) return [];
+	const [Xr, Xi] = dftAnyLength(Float64Array.from(x), new Float64Array(N), -1);
+	for (let k = 0; k < N; k++) {
+		let h = 0;
+		if (k === 0) h = 1;
+		else if (N % 2 === 0 && k === N / 2) h = 1;
+		else if (k < N / 2) h = 2;
+		Xr[k] *= h;
+		Xi[k] *= h;
+	}
+	const [, zi] = dftAnyLength(Xr, Xi, 1);
+	const out = new Array<number>(N);
+	for (let n = 0; n < N; n++) out[n] = zi[n] / N;
+	return out;
 }
 
 function unwrapPhase(phase: number[]): number[] {
