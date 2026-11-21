@@ -1,8 +1,129 @@
 # @elata-biosciences/rppg-web
 
+Elata's rPPG web SDK (MIT licence): heart rate from a camera in the browser. A session shows a rate only while the
+camera shows a real pulse on a face (the pulse check), so a face with no pulse, a photo or an empty frame shows no
+number. See CHANGELOG.md for what changed and its known issues.
+
+## Install
+
+```bash
+npm install @elata-biosciences/rppg-web
+```
+
+Serve `pkg/rppg_wasm.js` and `pkg/rppg_wasm_bg.wasm` and pass `wasmJsUrl` and `wasmBinaryUrl` when the app is deployed
+under a sub-path (see Vite Config below).
+
+## Entry points and status
+
+| Entry point | What it holds | Stability |
+| --- | --- | --- |
+| `@elata-biosciences/rppg-web` | The public API: every name the root exports. | Covered: a breaking change to it needs a major release. |
+| `@elata-biosciences/rppg-web/guide` | `PulseGuide`, the one instruction to show the person. | Covered. |
+| `@elata-biosciences/rppg-web/camera` | Camera helpers (`keepScreenOn`, `watchCameraReturn`, `hdFallback`, the grey-camera switch). | Covered. |
+| `@elata-biosciences/rppg-web/internal` | The per-kind tables, the pulse check's cause and progress helpers, and recording and replay of what the check was fed. | Outside the stability promise: it may change in a minor release. |
+| `@elata-biosciences/rppg-web/experimental` | The passive reading and background frame types and limits. | Outside the stability promise: it may change in a minor release. |
+
+Pin an exact version if you import `./internal` or `./experimental`.
+
+Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`,
+`ReadingLevel`, `PulseReading` and `PulseCheckState` (what to put on screen); `kindDisplayOptions`,
+`kindReadingDisplayOptions` and the types `KindDefaults` and `KindDisplayOptions` (the per-kind display settings);
+`clearLastReading` and the types `LastRateStore` and `LastReading` (the kept last reading); `DEFAULT_LANDMARKER_ASSET_BASE`,
+`GOOGLE_HOSTED_LANDMARKER` and the type `LandmarkerAssets` (where the face landmarker loads from); and
+`PUBLISHED_FRAMING_THRESHOLDS` (the earlier framing hint).
+
+## The pulse check
+
+`pulseCheck` is on unless set to `false`. With it, `getMetrics().bpm` is the rate the check shows: a rate proven by a
+streak of windows that agree on one pulse across the forehead and both cheeks, then held while the newest windows still
+carry it. `pulseCheck: false` gives the engine's own rate, unchecked, as before this release.
+
+The check runs six rules whose defaults are set per device kind (below). They are not session options: a session reads
+its device kind and runs that kind's rules.
+
+| Rule | What it does | Default |
+| --- | --- | --- |
+| `screenLight` | A window in which one light steps on all three face regions alike (a screen showing video) is not counted toward the proof. | On, except Windows Chromium and iPhone WebKit. |
+| `clearWindows` | A building number counts only windows that clearly pick one rate. | On, except Mac Safari and Windows Firefox. |
+| `coherentStart` | A new number shows only when most window rates of the last 30 s lie near it: a pulse stays put while noise wanders. | On, except Mac Safari and Windows Firefox. |
+| `steadyLight` | A building number waits while the light on the face stepped several times in its window. | On, except Mac Safari and Windows Firefox. |
+| `tracker` | One tracker over heart-rate bins, read from every face patch, decides whether a number shows and what it is. | Off, except Windows Chromium and iPhone WebKit. |
+| `localSpread` | Each second of the line is scaled by its own spread, so a moment of head movement does not set the noise floor of the whole window. | Off, except Windows Chromium and iPhone WebKit. |
+
+## Per device kind
+
+A session reads its device kind, the operating system plus the browser engine (Windows Chromium, iPhone WebKit, Mac
+Safari, ...), from the browser, or from the `device` option. `session.getKindDefaults()` says which kind, rules and
+display were used. The display for the kind is `kindDisplayOptions(kind)`: `PULSE_DISPLAY_RECOMMENDED` with its 5 s
+median everywhere, and a 3 s smoother with a 2 bpm band in place of the median on Windows Chromium and Android Chromium.
+On every Mac the face finder runs on every frame; elsewhere the frames between finder runs reuse its landmarks.
+
+```ts
+import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+
+const session = await createRppgSession({ video });
+const display = new PulseDisplay(session.getKindDefaults()?.display ?? kindDisplayOptions());
+```
+
+## Guidance, camera helpers and the last reading
+
+```ts
+import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+import { PulseGuide } from "@elata-biosciences/rppg-web/guide";
+import { keepScreenOn, watchCameraReturn } from "@elata-biosciences/rppg-web/camera";
+
+const session = await createRppgSession({ video, pulseCheckResume: previous?.getPulseCheckResume() });
+const display = new PulseDisplay(kindDisplayOptions());
+const last = session.getLastReading(); // the person's last reading on this device
+if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs }); // shown with its age until a new number
+const guide = new PulseGuide();
+const release = keepScreenOn(navigator, document, () => {});
+const stop = watchCameraReturn(() => stream.getVideoTracks()[0], restartCamera);
+
+setInterval(() => {
+  const now = Date.now();
+  display.push(now, session.getMetrics().bpm ?? null);
+  const view = display.view(now);
+  const { text } = guide.next(now, session.getGuideInput(now), view.kind === "live");
+  render(view, text); // text is null unless the person must do something: add light, center the face, hold still
+}, 250);
+```
+
+- `PulseGuide` gives one instruction, held before it changes, shown only when the person must act and never over a
+  live number. `session.getGuideInput()` gathers what it needs.
+- `keepScreenOn`, the grey-camera switch (`isGreyFrame`, `otherCamera`), `hdFallback` and `watchCameraReturn`: keep a
+  phone awake while reading, move off an infrared camera, drop from HD when the device cannot keep up, and restart a
+  camera the browser stopped while the page was hidden.
+- `pulseCheckResume` hands a rate across a camera restart. It only gates: the number shown is always the face's own
+  reading.
+
+### What the session stores on the device
+
+With `rememberRate` (on unless `false`) the session keeps the person's last proven rate and its time, and nothing else,
+in `localStorage` on this device. It is never sent anywhere. The next session starts from it, so the first number comes
+sooner when the heart is near it, and `getLastReading()` gives it for the display. Pass `rememberRate: { store }` to
+keep it in the app's own storage (any object with `getItem` and `setItem`, and `removeItem` if it has one), or
+`rememberRate: false` to keep nothing. `clearLastReading(store?)` deletes the kept reading, for a "forget my data"
+control; it returns false when there was no storage to clear. A private window or blocked storage only means no prior.
+
+## What to put on screen
+
+`PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push
+`session.getMetrics().bpm` (or null) with the time; `view(now)` gives `measuring`, `live` (the median of the numbers
+of the last 5 s), `recent` (no new number for over 5 s, up to 10 s: show it greyed) or `last` (older: show it with its
+age, `agoS`). It changes no reading.
+
+## Recording what the check was fed, and replaying it
+
+`recordPulseCheckInputs: true` keeps what the check was fed, bounded, so the same session can be replayed offline with
+other rules (`replayPulseCheck`, on `./internal`). The format is JSON with `format: "rppg-web/pulse-check-inputs"`
+(`serializePulseCheckRecording`, `parsePulseCheckRecording`); a replay refuses another format or version.
+
+## The engine and the session
+
 TypeScript wrapper for the Elata rPPG pipeline.
 
-## What This Package Is
+### What This Package Is
 
 This package provides:
 
@@ -14,7 +135,7 @@ This package provides:
 ## When To Use It
 
 **Abstraction level: managed session.** This package owns the camera capture
-loop, WASM loading, face ROI, diagnostics, and lifecycle for you — you call
+loop, WASM loading, face ROI, diagnostics, and lifecycle for you: you call
 `createRppgSession()` and poll `getMetrics()`.
 
 Use `@elata-biosciences/rppg-web` when you want:
@@ -34,7 +155,7 @@ npm install @elata-biosciences/rppg-web
 ```
 
 **Using a local `file:` path** (monorepo or local dev)? You must build the
-WASM backend before running `pnpm install` in your app — `file:` installs copy
+WASM backend before running `pnpm install` in your app: `file:` installs copy
 whatever is on disk at the time. Run `build:wasm` first:
 
 ```bash
@@ -42,7 +163,7 @@ pnpm --dir packages/rppg-web run build:wasm  # requires Rust + wasm-bindgen
 cd your-app && pnpm install
 ```
 
-The published npm package includes pre-built `pkg/` assets — this step is only
+The published npm package includes pre-built `pkg/` assets: this step is only
 needed when working from the repo source.
 
 ## Requirements
@@ -76,29 +197,40 @@ The built assets live in `node_modules/@elata-biosciences/rppg-web/pkg/` after
 an npm install. Copy or symlink that directory into your app's `public/` folder,
 or use the import-based options below to let Vite manage the asset URLs instead.
 
+
 ### Dynamic import restriction
 
 Vite 7 blocks `import(url)` for files served from `/public`, which is where
-most projects place the `pkg/` WASM assets. **If you skip this step, the
-session will start, `backendMode` will be `"unavailable"`, and BPM will always
-be null — no error is thrown.** Two approaches to fix it:
+most projects place the `pkg/` WASM assets. **If you skip this step, the WASM
+engine does not start:** `backendMode` is `"unavailable"`, and in this build
+`onError` receives `backend_init_failed` with each URL it tried and the error
+that URL failed with. The same happens in a production build deployed under a
+sub-path (`/app/`, a GitHub Pages project site), because the default loader asks
+for the root-absolute `/pkg/rppg_wasm.js`; Options A and B below work there too.
+Two approaches to fix it:
 
-**Option A — vite-plugin-wasm (recommended)**
+**Option A: vite-plugin-wasm (recommended)**
 
 ```bash
-npm install -D vite-plugin-wasm vite-plugin-top-level-await
+npm install -D vite-plugin-wasm
 ```
 
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
 import wasm from "vite-plugin-wasm";
-import topLevelAwait from "vite-plugin-top-level-await";
 
 export default defineConfig({
-  plugins: [wasm(), topLevelAwait()],
+  plugins: [wasm()],
+  // Vite 6 only: its default build target has no top-level await, which the
+  // example below uses. Vite 7 and later need no target.
+  build: { target: "es2022" },
 });
 ```
+
+Do not add `vite-plugin-top-level-await`: with `@swc/core` 1.16.0 or later its
+production build fails ("missing field `type`") on this package, which uses
+dynamic `import()`, and with Vite 8 it does not load at all.
 
 Then import the WASM JS bundle statically and pass it as `wasmImporter`:
 
@@ -112,7 +244,7 @@ const session = await createRppgSession({
 });
 ```
 
-**Option B — explicit URL imports (no extra plugins)**
+**Option B: explicit URL imports (no extra plugins)**
 
 ```ts
 import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url";
@@ -146,7 +278,7 @@ await video.play();
 const session = await createRppgSession({
   video,
   backend: "auto",
-  faceMesh: "off",
+  faceMesh: "auto",
 });
 
 // 3. Poll for BPM
@@ -157,21 +289,28 @@ const interval = setInterval(() => {
   }
 }, 1000);
 
-// 4. Cleanup
-// clearInterval(interval);
-// await session.stop();
+// 4. Cleanup when the page goes away
+window.addEventListener("pagehide", () => {
+  clearInterval(interval);
+  void session.stop();
+});
 ```
 
-Expect a ~10 second warmup before the first BPM estimate.
+Expect 20 to 40 seconds of a still, lit face before the first BPM: the pulse
+check shows a rate only once the face regions agree on it.
 
 > **If BPM is always null:** check `session.backendMode` before assuming bad
-> signal. If it is `"unavailable"`, the WASM assets did not load — the session
-> runs gracefully but metrics will always be null. This looks identical to the
-> warmup period. See the [Vite Config](#vite-config) section above.
+> signal. If it is `"unavailable"`, the WASM assets did not load. `onError`
+> receives `backend_init_failed` with each URL that was tried and why it
+> failed, `session.lastError` holds it, and `session.getState()` reads `degraded`. The
+> pulse check does not need the WASM, so with it on its rate can still come;
+> with `pulseCheck: false` the engine falls back to its JavaScript estimators,
+> which still give a rate but are not the build's measured path. See the
+> [Vite Config](#vite-config) section above.
 
 If you need a single boolean for UI gating (e.g. "show the BPM display"),
 use `createRppgAppAdapter().canPublish` instead of polling `getMetrics()`
-directly — it handles the backend check, confidence threshold, and warmup
+directly: it handles the backend check, confidence threshold, and warmup
 window in one place.
 
 With diagnostics:
@@ -181,7 +320,7 @@ const session = await createRppgSession({
   video: videoEl,
   sampleRate: 30,
   backend: "auto",
-  faceMesh: "off",
+  faceMesh: "auto",
   onDiagnostics: (diagnostics) => {
     console.log(diagnostics.state.status, diagnostics.faceTrackingMode);
     console.log(diagnostics.framesSeen, diagnostics.totalSamplesReceived);
@@ -205,10 +344,10 @@ failing silently.
 
 | API | Use when |
 |-----|----------|
-| `createRppgSession()` | Starting point for most browser apps — handles WASM init, frame capture, ROI, diagnostics, and cleanup. |
+| `createRppgSession()` | Starting point for most browser apps: handles WASM init, frame capture, ROI, diagnostics, and cleanup. |
 | `createManagedRppgSession()` | Same as above, plus automatic restart after terminal processor failures. |
-| `createRppgAppAdapter()` | You want a single app-facing snapshot (status, BPM, `canPublish`, trace) to drive UI state — use this instead of calling `getMetrics()` yourself and writing the gating logic. |
-| `createRppgAppMonitor()` | You want the SDK to own the update loop entirely — it polls on an interval and pushes snapshots to a subscriber, so you don't write any `setInterval` + `getMetrics()` code at all. |
+| `createRppgAppAdapter()` | You want a single app-facing snapshot (status, BPM, `canPublish`, trace) to drive UI state: use this instead of calling `getMetrics()` yourself and writing the gating logic. |
+| `createRppgAppMonitor()` | You want the SDK to own the update loop entirely: it polls on an interval and pushes snapshots to a subscriber, so you don't write any `setInterval` + `getMetrics()` code at all. |
 | `RppgProcessor` / `DemoRunner` | You need custom capture orchestration or rendering that the session helpers don't cover. |
 
 If you're unsure, start with `createRppgSession()` and a `setInterval` +
@@ -254,12 +393,16 @@ and `get_metrics` or camelCase equivalents.
 - `replayBayesSession`
 - `CaptureConfidenceScorer`
 
+The framing hint (`createRppgAppAdapter`) asks a person to move closer only under 0.12 of the frame, judged against the
+frame's longer side. `createRppgAppAdapter({ gating: { framingThresholds: PUBLISHED_FRAMING_THRESHOLDS } })` restores the
+earlier thresholds.
+
 ## Capture Confidence (motion + lighting)
 
 rPPG is fragile under motion and bad lighting, and the classic failure is a
 calibration bar that silently freezes. `CaptureConfidenceScorer` turns that into
-honest UX: a 0..1 confidence in the **capture environment** — separate from the
-pulse-domain `confidence`/`signal_quality` — plus the limiting factor
+honest UX: a 0..1 confidence in the **capture environment**, separate from the
+pulse-domain `confidence`/`signal_quality`, plus the limiting factor
 (`"motion"` vs `"lighting"`) and actionable reason codes, so you can gate
 calibration and tell the user exactly what to fix.
 
@@ -267,7 +410,7 @@ calibration and tell the user exactly what to fix.
 import { CaptureConfidenceScorer } from "@elata-biosciences/rppg-web";
 
 const capture = new CaptureConfidenceScorer();
-// Per processed frame (everything optional — it degrades to what you have):
+// Per processed frame (everything optional: it degrades to what you have):
 const c = capture.push({ landmarks, faceBox, motion, clipRatio, skinRatio, meanLuma });
 // c.score, c.motion, c.lighting, c.limiting, c.reasons, c.ready
 ```
@@ -275,7 +418,7 @@ const c = capture.push({ landmarks, faceBox, motion, clipRatio, skinRatio, meanL
 Or let `RppgProcessor` carry it for you: call `proc.pushCaptureFrame(sample)` each
 frame and read the `capture_confidence` / `capture_motion` / `capture_lighting` /
 `capture_limiting` fields from `getMetrics()`. `BaselineCalibrator.push(bpm, hrv,
-quality, capture)` then gates intake on it — progress *pauses* (never retreats)
+quality, capture)` then gates intake on it: progress *pauses* (never retreats)
 with `calibrator.stallReason` naming the fix instead of leaving a frozen %.
 
 The motion half ports the open features (TI / FMX / FMY / FSM) from
@@ -321,7 +464,21 @@ sample count if you want to show a progress indicator.
 
 **FaceMesh fallback:** `faceMesh: "auto"` falls back to `video_frame` mode if
 MediaPipe fails to load. Check `diagnostics.faceTrackingMode` to see which
-mode is active — `"face_mesh"` or `"video_frame"`.
+mode is active: `"face_mesh"` or `"video_frame"`.
+
+**Face landmarker files (same origin by default):** the landmarker's files load
+from the page's own origin, `/elata-rppg/landmarker/` (`DEFAULT_LANDMARKER_ASSET_BASE`):
+`vision_bundle.mjs`, `vision_bundle.cjs` and `wasm/` from `@mediapipe/tasks-vision`
+0.10.18, and `face_landmarker.task`. Serve them there, or pass
+`landmarkerAssets: { assetBase: "/your/folder" }` to `createRppgSession`. No request goes to a third-party host unless you opt in with
+`landmarkerAssets: GOOGLE_HOSTED_LANDMARKER` (jsDelivr and Google Cloud Storage).
+If the files are missing the session falls back to `video_frame` mode.
+
+**Serving those files automatically:** `npm i -D @mediapipe/tasks-vision@0.10.18`, then run
+`npx elata-rppg-assets public` in your build (e.g. `"prebuild": "elata-rppg-assets public"`).
+It copies the bundle and WASM from `node_modules` into `public/elata-rppg/landmarker/` and
+downloads `face_landmarker.task` from Google's model URL, checked against a pinned sha256 (it
+fails on a mismatch); this package ships no model weights. Re-runs make no request once the file is in place.
 
 **Multi-ROI fusion (on by default):** in `face_mesh` mode the session runs CHROM +
 bandpass independently on the forehead and both cheeks and blends them by in-band
@@ -329,7 +486,8 @@ spectral SNR, so glare/hair/glasses-glint or partial occlusion on one region no
 longer poisons the pulse. It falls back automatically to the single aggregated-ROI
 path in `video_frame` mode or when the skin mask is off. Disable with
 `multiRoiFusion: false`. Runner diagnostics expose `lastFusionWeights` (per-region,
-SNR-driven), `lastFusedSnr`, and `lastProcessorMethod: "fused"`.
+SNR-driven), `lastFusedSnr`, and `lastProcessorMethod: "fused"`. The fuser takes one step
+per camera frame, as published.
 
 ### Versioned ROI profiles
 
@@ -357,12 +515,12 @@ The built-in profiles have deliberately narrow meanings:
 | Profile | Contract |
 |---------|----------|
 | `ELATA_FACE_YCBCR_V1_PROFILE` | Current SDK forehead/cheek geometry; default. |
-| `MCD_PROXY_INPUT_V1_PROFILE` | Frozen five-ROI geometry used by the MCD waveform proxy. |
+| `MCD_PROXY_INPUT_V1_PROFILE` | Frozen five-ROI geometry used by the waveform proxy model. |
 | `TRADELOCK_LIVE_FOREHEAD_V1_PROFILE` | Landmark-anchored forehead rectangle for TradeLock live-pipeline replay and ablation. |
 | `ELATA_YCBCR_V1_PIXEL_SAMPLER` | SDK YCbCr skin predicate and fallback semantics. |
 | `TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER` | TradeLock normalized-RGB skin predicate with center weighting. |
 
-Geometry and sampling profiles are independent because the MCD model input
+Geometry and sampling profiles are independent because the waveform model's input
 geometry and the TradeLock live forehead ROI are not the same algorithm. Keep
 the model's expected profile ID with its artifact metadata. `sampleRppgRoi()`
 emits the versioned `elata.rppg.roi-sample/v1` boundary with RGB, raw skin
@@ -436,7 +594,9 @@ clinical measurement; use `affect.ts` separately when face-derived affect is
 actually intended.
 
 Intentional `faceMesh: "off"` sessions use `video_frame` mode without being
-reported as a FaceMesh failure. If a fatal processor exception occurs,
+reported as a FaceMesh failure. With the pulse check on (the default) they show
+no heart rate, since there are no face regions to check: set `pulseCheck: false`
+as well if you turn the face finder off. If a fatal processor exception occurs,
 `session.state` switches to terminal `failed`, later metrics reads return safe
 null/zero values, and the runner stops instead of continuing to reuse the same
 backend instance.
@@ -462,7 +622,7 @@ import { createManagedRppgSession } from "@elata-biosciences/rppg-web";
 
 const managed = await createManagedRppgSession({
   video: videoEl,
-  faceMesh: "off",
+  faceMesh: "auto",
   maxRetries: 3,
   retryDelayMs: 1500,
   onStateChange: (state) => {
@@ -543,7 +703,7 @@ import {
 
 const managed = await createManagedRppgSession({
   video: videoEl,
-  faceMesh: "off",
+  faceMesh: "auto",
 });
 
 const adapter = createRppgAppAdapter();
@@ -568,7 +728,7 @@ import {
   createRppgAppMonitor,
 } from "@elata-biosciences/rppg-web";
 
-const managed = await createManagedRppgSession({ video: videoEl, faceMesh: "off" });
+const managed = await createManagedRppgSession({ video: videoEl, faceMesh: "auto" });
 const monitor = createRppgAppMonitor(managed, { intervalMs: 500 });
 
 const unsubscribe = monitor.subscribe((snapshot) => {
@@ -622,7 +782,7 @@ first. This requires Rust and `wasm-bindgen`.
 
 **Using via `file:` path (monorepo or local integration)?** Run `build:wasm`
 *before* running `pnpm install` in the consumer app. `file:` installs copy
-whatever is on disk at install time — if `pkg/` doesn't exist yet, it won't
+whatever is on disk at install time: if `pkg/` doesn't exist yet, it won't
 be included. The sequence is:
 
 ```bash

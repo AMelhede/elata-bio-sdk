@@ -1,20 +1,33 @@
-# @elata-biosciences/rppg-web — context for tools and agents
+# @elata-biosciences/rppg-web: context for tools and agents
 
 ## Role
 Browser **rPPG** (camera photoplethysmography): WASM backend, optional MediaPipe face ROI, BPM / metrics. **Primary entrypoint: `createRppgSession()`**. Higher-level UI/gating: **`createRppgAppAdapter()`**, **`createRppgAppMonitor()`**; auto-retry failures: **`createManagedRppgSession()`**. Lower-level: **`RppgProcessor`**, **`DemoRunner`**, frame sources.
 
 ## Requirements
 - **Node.js >= 20** for tooling. Browser: WebAssembly; camera via `getUserMedia` where applicable.
-- Published tarball includes **`dist/`** and **`pkg/`** (WASM). Local **`file:`** installs copy disk at install time — run `build:wasm` in the repo **before** installing if `pkg/` is missing.
+- Published tarball includes **`dist/`** and **`pkg/`** (WASM). Local **`file:`** installs copy disk at install time: run `build:wasm` in the repo **before** installing if `pkg/` is missing.
 
 ## Critical: WASM loading (especially Vite)
-Default loader fetches **`/pkg/rppg_wasm.js`** and **`.wasm`**. If the backend never loads, **`backendMode` is `"unavailable"`**, **`metrics.bpm` stays null**, and **no error may be thrown** — same symptom as warmup.
+Default loader fetches **`/pkg/rppg_wasm.js`** and **`.wasm`**. If the backend never loads (also: a build deployed under a sub-path, since these URLs are root-absolute), **`backendMode` is `"unavailable"`**, the engine falls back to its JavaScript estimators (with `pulseCheck: false` a rate still comes, off the build's measured path; with the pulse check on, its rate can still come), **`onError`** fires with code **`backend_init_failed`** (each URL tried and the error it failed with in `session.lastError.message`), and **`getState()`** reads `degraded`. With `backend: "wasm"` the session throws instead.
 
-Fixes (see README): copy `node_modules/.../rppg-web/pkg/` to **`public/pkg/`**, or use **`wasmImporter`** with a static import of `pkg/rppg_wasm.js`, or **`wasmJsUrl` / `wasmBinaryUrl`** with Vite **`?url`** imports. Vite 7 may block dynamic imports from `/public` — do not assume copying to `public/` is enough without the README patterns.
+Fixes (see README): copy `node_modules/.../rppg-web/pkg/` to **`public/pkg/`**, or use **`wasmImporter`** with a static import of `pkg/rppg_wasm.js`, or **`wasmJsUrl` / `wasmBinaryUrl`** with Vite **`?url`** imports. Vite 7 may block dynamic imports from `/public`: do not assume copying to `public/` is enough without the README patterns.
+
+## Entry points and status
+- `@elata-biosciences/rppg-web` (the public API, covered by the stability promise), `./guide` (`PulseGuide`) and `./camera` (`keepScreenOn`, `isGreyFrame`, `otherCamera`, `hdFallback`, `watchCameraReturn`): covered.
+- `./internal` (per-kind tables, `pulseCheckCause`, `pulseProgress`, recording and replay) and `./experimental` (passive reading and background frame types): outside the stability promise; they may change in a minor release.
+
+## Pulse check
+- `pulseCheck` (on unless false): `getMetrics().bpm` is a rate only while forehead and both cheeks prove one pulse; `pulseCheck: false` gives the engine's own rate, unchecked.
+- The check runs six rules, set per device kind (operating system plus browser engine, read from the browser or the `device` option), not by the app: `screenLight` (on, except Windows Chromium and iPhone WebKit), `clearWindows`, `coherentStart`, `steadyLight` (on, except Mac Safari and Windows Firefox), `tracker` and `localSpread` (off, except Windows Chromium and iPhone WebKit). `session.getKindDefaults()` gives the kind, rules and display; `getBuildSwitches()` reports the rules.
+- `PulseDisplay` with `kindDisplayOptions(kind)`: push `getMetrics().bpm` or null; `view(now)` is `measuring`, `live` (median of the last 5 s), `recent` (5 to 10 s old, greyed) or `last` (older, with `agoS`). Changes no reading.
+- `rememberRate` (on unless false) keeps the last proven rate and its time in `localStorage` on the device, never sent; `{ store }` uses the app's own storage; `clearLastReading(store?)` deletes it. `getLastReading()` gives it for `PulseDisplay.setLast`; `pulseCheckResume` hands a rate across a camera restart.
+- `recordPulseCheckInputs` (off by default; `true` or `{ seconds }`): the session keeps what the check was fed, bounded; `replayPulseCheck` on `./internal` replays it offline.
 
 ## Session behavior
-- Roughly **~10 s warmup** before first BPM; during warmup diagnostics often include **`insufficient_window`**.
+- Framing: the app adapter withholds the rate and says "Move a little closer" only while the padded face box is under **0.12** of the frame width (`DEFAULT_FRAMING_THRESHOLDS`: the face finder loses a face at about 0.10, and from 0.10 to 0.12 some faces read far less often; the earlier 0.34 held normal laptop distances at "move closer" with no number). `PUBLISHED_FRAMING_THRESHOLDS` via `gating.framingThresholds` restores the earlier thresholds. `gating.framingAdvice: true` (off by default) keeps the rate for a mis-framed face and gives the framing message as advice; no face still withholds. A head box taller than 0.8 of the frame (`maxHeight`) gets "move back" as advice only, the rate kept. The "move closer" floor is judged against the frame's longer side (`longSide`), so portrait frames (a phone held upright) are judged like landscape ones in pixels.
+- Expect **20 to 40 s** of a still, lit face before the first BPM (the pulse check shows a rate only once the face regions agree on it); meanwhile diagnostics often include **`insufficient_window`**.
 - Check **`diagnostics.state`**, **`backendMode`**, and **`faceTrackingMode`** (`face_mesh` vs `video_frame` when `faceMesh: "auto"`).
+- In `face_mesh` mode a frame with no face is dropped (`no_face`, `roiSource` null); after **1 s** with no face `getMetrics()` reports no reading (**`bpm: null`**, every estimate and window figure cleared as for a failed backend, reason `no_face`, baseline and calibration kept), and the sample window and engine pipeline restart when the face returns. `requireFace: false` restores the old centre-of-frame read.
 - ROI behavior is versioned and composable. Omit `roiGeometryProfile` and `roiPixelSampler` for existing SDK behavior. Use `MCD_PROXY_INPUT_V1_PROFILE` only for the frozen model-input geometry, `TRADELOCK_LIVE_FOREHEAD_V1_PROFILE` for live-pipeline replay, and `TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER` for TradeLock pixel-selection replay. Do not treat those two geometry profiles as interchangeable.
 - `sampleRppgRoi()` produces `elata.rppg.roi-sample/v1`, including raw and compatibility skin fractions plus geometry/sampler IDs for traceability.
 - Bayesian ambiguity penalties are off by default. Opt in with a validated `elata.rppg.bpm-tracker-config/v1`; diagnostics expose the config ID and applied penalty.

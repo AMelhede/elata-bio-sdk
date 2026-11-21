@@ -1,0 +1,43 @@
+import { PULSE_CHECK_RULE_NAMES, PulseCheck } from "../pulseCheck";
+
+// The README and llms.txt name every pulse-check rule the check has, each entry point with its stability, and no
+// version number a release would make wrong. Read from the package's own lists, so a new rule cannot be missed.
+
+// Jest provides require and __dirname; this package's tests carry no Node type declarations.
+declare const require: (id: string) => any;
+declare const __dirname: string;
+const fs = require("fs") as { readFileSync: (p: string, enc: string) => string };
+const path = require("path") as { join: (...p: string[]) => string };
+
+const readme = fs.readFileSync(path.join(__dirname, "..", "..", "README.md"), "utf8");
+const llms = fs.readFileSync(path.join(__dirname, "..", "..", "llms.txt"), "utf8");
+const pkg = require("../../package.json") as { name: string; exports: Record<string, unknown> };
+const rules = readme.slice(readme.indexOf("## The pulse check"), readme.indexOf("## Per device kind"));
+const entries = readme.slice(readme.indexOf("## Entry points and status"), readme.indexOf("## The pulse check"));
+
+describe("README and llms.txt", () => {
+	it.each([...PULSE_CHECK_RULE_NAMES])("the README's rule table has a row for %s", (name) => {
+		expect(rules).toMatch(new RegExp(`^\\| \`${name}\` \\|`, "m"));
+	});
+	it.each([...PULSE_CHECK_RULE_NAMES])("llms.txt names rule %s", (name) => {
+		expect(llms).toMatch(new RegExp(`\`${name}\``));
+	});
+	it("the rule table lists no rule the check does not have", () => {
+		const rows = [...rules.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]);
+		expect(rows.sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
+		expect(Object.keys(new PulseCheck().rules).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
+	});
+	it("every entry point package.json exports has a row, and the two outside the promise say so", () => {
+		for (const k of Object.keys(pkg.exports).filter((k) => k.startsWith("./") && !k.includes("*") && k !== "./package.json")) {
+			expect(entries).toContain(`${pkg.name}/${k.slice(2)}`);
+		}
+		for (const k of ["internal", "experimental"]) {
+			expect(entries).toMatch(new RegExp(`\`${pkg.name}/${k}\` \\|[^\\n]*Outside the stability promise`));
+		}
+	});
+	it("names no package version (the version lives in package.json and the changelog)", () => {
+		const own = /\b0\.1[4-9]\.\d+\b|\b1\.\d+\.\d+\b/;
+		expect(readme.slice(0, readme.indexOf("## The engine and the session"))).not.toMatch(own);
+		expect(llms).not.toMatch(own);
+	});
+});
