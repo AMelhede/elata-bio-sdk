@@ -63,6 +63,17 @@ describe('worker read, in the worker', () => {
 		expect(posts.map((p) => [p.msg.width, p.msg.height])).toEqual([[640, 480], [320, 240], [1280, 720]]);
 	});
 
+	test('with hdSize an HD frame keeps its size up to hdSize on its long side; a smaller frame stays at maxWidth', async () => {
+		const { scope, posts } = runWorker();
+		await scope.onmessage({ data: { active: true } });
+		await scope.onmessage({ data: { pixels: { maxWidth: 640, hdSize: 1280, check: 0 } } });
+		for (const [w, h] of [[1280, 720], [720, 1280], [1920, 1080], [960, 720]]) {
+			await scope.readNow(readable([frame(w, h)]));
+			await scope.onmessage({ data: { ack: true } });
+		}
+		expect(posts.map((p) => [p.msg.width, p.msg.height])).toEqual([[1280, 720], [720, 1280], [1280, 720], [640, 480]]);
+	});
+
 	test('while the page is busy, the next frame is read ahead and sent at the ack; one at most, later ones dropped', async () => {
 		const { scope, posts } = runWorker();
 		await scope.onmessage({ data: { active: true } });
@@ -126,6 +137,8 @@ describe('worker read, on the page', () => {
 		expect(FakeWorker.last!.posts.some((p) => 'pixels' in p)).toBe(false);
 		createBackgroundFrameFeed(track() as any, undefined, { workerReadMaxWidth: 640 });
 		expect(FakeWorker.last!.posts).toContainEqual({ pixels: { maxWidth: 640, check: WORKER_READ_CHECK_FRAMES } });
+		createBackgroundFrameFeed(track() as any, undefined, { workerReadMaxWidth: 640, workerReadHdSize: 1280 });
+		expect(FakeWorker.last!.posts).toContainEqual({ pixels: { maxWidth: 640, hdSize: 1280, check: WORKER_READ_CHECK_FRAMES } });
 	});
 
 	test('a checked frame whose bytes match the page read goes on as pixels; one that differs stops the worker read and goes on as its frame', () => {

@@ -30,22 +30,32 @@ import {
  * is synchronous, so detection happens inline in the capture loop.
  */
 /**
- * Widest frame the pipeline reads, in pixels. The pulse is the mean colour of a skin patch,
- * and camera noise in that mean falls with the square root of the pixel count, so past a few
- * thousand pixels per patch more resolution buys nothing: at 640 wide a cheek patch still
- * averages thousands of pixels, putting sensor noise far under a 0.5% pulse. Every later step
- * (skin mask, region means, fusion, the pulse check) costs time in proportion to pixels, so
- * reading a 1280x960 camera at full size cut the analysed frame rate to ~7 per second
- * (measured on a laptop webcam and a 1280x960 test feed alike).
+ * Widest frame the pipeline reads from a camera below HD, in pixels. The pulse is the mean colour of a skin patch, and
+ * every later step (skin mask, region means, fusion, the pulse check) costs time in proportion to pixels, so a camera
+ * below HD is read at 640 wide.
  */
 export const MAX_ANALYSIS_WIDTH = 640;
 
-/** Analysis frame size for a video size: same aspect, at most MAX_ANALYSIS_WIDTH wide. */
+/**
+ * An HD camera: a frame whose long side is at least this many pixels is read with its long side at this length at most,
+ * so a 1280x720 camera (or 720x1280 upright) is read at full size and a larger one scaled down to it. The face fills
+ * four times the pixels per skin patch of a 640 wide read, which reads the pulse more accurately at HD.
+ */
+export const HD_ANALYSIS_SIZE = 1280;
+
+/** The scale a frame of this size is read at: HD by its long side (HD_ANALYSIS_SIZE), else at most MAX_ANALYSIS_WIDTH wide. */
+export function analysisScale(videoWidth: number, videoHeight: number): number {
+	const long = Math.max(videoWidth, videoHeight);
+	if (long >= HD_ANALYSIS_SIZE) return Math.min(1, HD_ANALYSIS_SIZE / long);
+	return Math.min(1, MAX_ANALYSIS_WIDTH / videoWidth);
+}
+
+/** Analysis frame size for a video size: same aspect, at analysisScale. */
 export function analysisSize(
 	videoWidth: number,
 	videoHeight: number,
 ): { width: number; height: number } {
-	const scale = Math.min(1, MAX_ANALYSIS_WIDTH / videoWidth);
+	const scale = analysisScale(videoWidth, videoHeight);
 	return {
 		width: Math.max(1, Math.round(videoWidth * scale)),
 		height: Math.max(1, Math.round(videoHeight * scale)),
@@ -188,7 +198,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		if (!this.backgroundFeed) {
 			const stream = (this.video as HTMLVideoElement).srcObject as MediaStream | null;
 			const track = stream && typeof stream.getVideoTracks === "function" ? stream.getVideoTracks()[0] : undefined;
-			const workerRead = this.backgroundWorkerRead ? { workerReadMaxWidth: MAX_ANALYSIS_WIDTH } : {};
+			const workerRead = this.backgroundWorkerRead ? { workerReadMaxWidth: MAX_ANALYSIS_WIDTH, workerReadHdSize: HD_ANALYSIS_SIZE } : {};
 			this.backgroundFeed = track ? createBackgroundFrameFeed(track, this.video, workerRead) : null;
 		}
 		const feed = this.backgroundFeed;
@@ -308,7 +318,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	 */
 	public landmarkEveryOther = true;
 
-	/** Canvas size for a video size: capped at MAX_ANALYSIS_WIDTH, the face finder reading the same image. */
+	/** Canvas size for a video size (analysisSize: full size up to HD), the face finder reading the same image. */
 	private frameSize(w: number, h: number): { width: number; height: number } {
 		return analysisSize(w, h);
 	}

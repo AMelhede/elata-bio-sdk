@@ -1,4 +1,4 @@
-import { MediaPipeFaceFrameSource } from '../mediaPipeFaceFrameSource';
+import { HD_ANALYSIS_SIZE, MAX_ANALYSIS_WIDTH, MediaPipeFaceFrameSource, analysisScale, analysisSize } from '../mediaPipeFaceFrameSource';
 import { Frame } from '../frameSource';
 import { computeFusionSubRois } from '../faceRoiOverlay';
 import type { FaceLandmarkerLike, FaceLandmarkerResult } from '../mediapipeLoader';
@@ -335,25 +335,46 @@ describe('MediaPipeFaceFrameSource edge cases', () => {
   });
 });
 
-describe('MediaPipeFaceFrameSource analysis width switch', () => {
+describe('MediaPipeFaceFrameSource analysis width', () => {
   const lm = [
     { x: 0.45, y: 0.4 },
     { x: 0.55, y: 0.4 },
     { x: 0.5, y: 0.5 },
   ];
-  test('a 1280x960 camera is read at 640x480 and the face finder reads that image', () => {
-    const restore = setupCanvasMock(1280, 960);
-    const video = new FakeVideo(1280, 960) as unknown as HTMLVideoElement;
+  const canvasFor = (w: number, h: number) => {
+    const restore = setupCanvasMock(w, h);
+    const video = new FakeVideo(w, h) as unknown as HTMLVideoElement;
     const landmarker = fakeLandmarker([{ landmarks: lm }]);
     const src = new MediaPipeFaceFrameSource(video, landmarker, 30);
     (src as any).detectAndEmit(1000, { mediaTime: 0.001 });
     const canvas = (src as any).canvas;
-    expect([canvas.width, canvas.height]).toEqual([640, 480]);
-    expect(landmarker.detectForVideo.mock.calls[0][0]).toBe(canvas);
+    const finderRead = landmarker.detectForVideo.mock.calls[0][0];
     restore();
+    return { size: [canvas.width, canvas.height], finderReadsCanvas: finderRead === canvas };
+  };
+
+  test('a camera below HD is read at 640 wide at most, and the face finder reads that image', () => {
+    expect(canvasFor(960, 720)).toEqual({ size: [640, 480], finderReadsCanvas: true });
+    expect(canvasFor(640, 480)).toEqual({ size: [640, 480], finderReadsCanvas: true });
+    expect(canvasFor(1279, 720).size).toEqual([640, 360]);
   });
 
+  test('an HD camera is read at full size, upright too, and a larger one with its long side at 1280', () => {
+    expect(canvasFor(1280, 720)).toEqual({ size: [1280, 720], finderReadsCanvas: true });
+    expect(canvasFor(720, 1280)).toEqual({ size: [720, 1280], finderReadsCanvas: true });
+    expect(canvasFor(1280, 960).size).toEqual([1280, 960]);
+    expect(canvasFor(1920, 1080).size).toEqual([1280, 720]);
+    expect(canvasFor(1080, 1920).size).toEqual([720, 1280]);
   });
+
+  test('the scale follows the camera size, not the device', () => {
+    expect(analysisScale(1280, 720)).toBe(1);
+    expect(analysisScale(1920, 1080)).toBeCloseTo(HD_ANALYSIS_SIZE / 1920);
+    expect(analysisScale(960, 720)).toBeCloseTo(MAX_ANALYSIS_WIDTH / 960);
+    expect(analysisSize(480, 640)).toEqual({ width: 480, height: 640 });
+    expect(analysisSize(320, 240)).toEqual({ width: 320, height: 240 });
+  });
+});
 
 describe('MediaPipeFaceFrameSource face finder', () => {
   const lm = [

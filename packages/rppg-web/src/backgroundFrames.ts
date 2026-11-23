@@ -63,7 +63,7 @@ let active = false, inFlight = false, reader = null, clock = null, own = null, p
 // the page never waits for a read; one ready at most, later frames are dropped as before.
 const prepare = (f) => {
   try {
-    const w0 = f.displayWidth, h0 = f.displayHeight, sc = px.maxWidth > 0 ? Math.min(1, px.maxWidth / w0) : 1;
+    const w0 = f.displayWidth, h0 = f.displayHeight, long = Math.max(w0, h0), sc = px.hdSize > 0 && long >= px.hdSize ? Math.min(1, px.hdSize / long) : px.maxWidth > 0 ? Math.min(1, px.maxWidth / w0) : 1;
     const w = Math.max(1, Math.round(w0 * sc)), h = Math.max(1, Math.round(h0 * sc));
     if (!cv || cv.width !== w || cv.height !== h) { cv = new OffscreenCanvas(w, h); cx = cv.getContext('2d'); }
     cx.drawImage(f, 0, 0, w, h);
@@ -144,6 +144,8 @@ export const WORKER_READ_CHECK_FRAMES = 30;
 export interface BackgroundFrameFeedOptions {
 	/** Worker read at this width at most (MAX_ANALYSIS_WIDTH; 0: full size); left out, frames are handed over as frames. */
 	workerReadMaxWidth?: number;
+	/** With the worker read: a frame whose long side is at least this is read with its long side at this at most instead (HD_ANALYSIS_SIZE, analysisScale); left out or 0, workerReadMaxWidth for every frame. */
+	workerReadHdSize?: number;
 }
 
 export function createBackgroundFrameFeed(track: MediaStreamTrack, video?: HTMLVideoElement, options: BackgroundFrameFeedOptions = {}): BackgroundFrameFeed | null {
@@ -169,7 +171,7 @@ export function createBackgroundFrameFeed(track: MediaStreamTrack, video?: HTMLV
 			// maxBufferSize 1: a frame not yet read is replaced by the newer one, so the worker never hands over a stale frame.
 			const proc = new Proc({ track: own, maxBufferSize: 1 });
 			if (options.workerReadMaxWidth != null && typeof document !== "undefined")
-				worker.postMessage({ pixels: { maxWidth: options.workerReadMaxWidth, check: WORKER_READ_CHECK_FRAMES } });
+				worker.postMessage({ pixels: { maxWidth: options.workerReadMaxWidth, ...(options.workerReadHdSize ? { hdSize: options.workerReadHdSize } : {}), check: WORKER_READ_CHECK_FRAMES } });
 			worker.postMessage({ readable: proc.readable }, [proc.readable as unknown as Transferable]);
 		} else {
 			const clone = track.clone();
