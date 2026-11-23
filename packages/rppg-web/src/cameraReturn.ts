@@ -22,6 +22,8 @@ export function watchCameraReturn(
 	doc: VisibilityDoc = document,
 	opts: {
 		framesSeen?: () => number;
+		/** Runs on every return to a visible page, before the camera check: the display's return step (PulseDisplay.markReturn). */
+		onVisible?: () => void;
 		stallMs?: number;
 		setTimer?: (f: () => void, ms: number) => unknown;
 		clearTimer?: (h: unknown) => void;
@@ -36,6 +38,7 @@ export function watchCameraReturn(
 			pending = null;
 		}
 		if (doc.visibilityState !== "visible") return;
+		opts.onVisible?.();
 		const t = track();
 		if (!t || t.readyState === "ended") {
 			onEnded();
