@@ -15,7 +15,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { createRequire } = require("node:module");
 
 /** Must match DEFAULT_LANDMARKER_ASSET_BASE in src/mediapipeLoader.ts (a unit test checks it). */
 const ASSET_SUBDIR = path.join("elata-rppg", "landmarker");
@@ -37,29 +36,32 @@ async function fetchDownload(url) {
 	return Buffer.from(await res.arrayBuffer());
 }
 
-/** The installed @mediapipe/tasks-vision folder, resolved from `fromDir` as the app would resolve it. */
+/**
+ * The installed @mediapipe/tasks-vision folder: the first node_modules/@mediapipe/tasks-vision from `fromDir` up to the
+ * file system root, the folders Node searches for a package. Read from the file system, not through require.resolve, so
+ * the answer does not depend on the runtime that loads this file (a test runner's resolver, NODE_PATH, global folders).
+ */
 function findTasksVision(fromDir) {
-	let entry;
-	try {
-		entry = createRequire(path.join(path.resolve(fromDir), "noop.js")).resolve("@mediapipe/tasks-vision");
-	} catch {
-		throw new Error(
-			`@mediapipe/tasks-vision is not installed; run: npm i -D @mediapipe/tasks-vision@${TASKS_VISION_VERSION}`,
-		);
-	}
-	let dir = path.dirname(entry);
-	while (!fs.existsSync(path.join(dir, "package.json"))) {
+	let dir = path.resolve(fromDir);
+	for (;;) {
+		const pkg = path.join(dir, "node_modules", "@mediapipe", "tasks-vision");
+		if (fs.existsSync(path.join(pkg, "package.json"))) {
+			const { version } = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8"));
+			if (version !== TASKS_VISION_VERSION) {
+				throw new Error(
+					`@mediapipe/tasks-vision ${version} is installed; this package loads ${TASKS_VISION_VERSION}: npm i -D @mediapipe/tasks-vision@${TASKS_VISION_VERSION}`,
+				);
+			}
+			return fs.realpathSync(pkg);
+		}
 		const up = path.dirname(dir);
-		if (up === dir) throw new Error(`no package.json above ${entry}`);
+		if (up === dir) {
+			throw new Error(
+				`@mediapipe/tasks-vision is not installed; run: npm i -D @mediapipe/tasks-vision@${TASKS_VISION_VERSION}`,
+			);
+		}
 		dir = up;
 	}
-	const { version } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-	if (version !== TASKS_VISION_VERSION) {
-		throw new Error(
-			`@mediapipe/tasks-vision ${version} is installed; this package loads ${TASKS_VISION_VERSION}: npm i -D @mediapipe/tasks-vision@${TASKS_VISION_VERSION}`,
-		);
-	}
-	return dir;
 }
 
 /**
