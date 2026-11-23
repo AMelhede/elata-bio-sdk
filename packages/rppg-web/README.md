@@ -20,6 +20,8 @@ under a sub-path (see Vite Config below).
 | `@elata-biosciences/rppg-web` | The public API: every name the root exports. | Covered: a breaking change to it needs a major release. |
 | `@elata-biosciences/rppg-web/guide` | `PulseGuide`, the one instruction to show the person. | Covered. |
 | `@elata-biosciences/rppg-web/camera` | Camera helpers (`keepScreenOn`, `watchCameraReturn`, `hdFallback`, the grey-camera switch). | Covered. |
+| `@elata-biosciences/rppg-web/client` | `connect`: an app asks a host for metrics and receives readings. No engine, camera code or face finder. | Covered. |
+| `@elata-biosciences/rppg-web/host` | `createRppgHost`: the camera, engine and display behind the client. | Not covered: it may change in a minor release. |
 
 Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`,
 `ReadingLevel`, `PulseReading` and `PulseCheckState` (what to put on screen); `kindDisplayOptions`,
@@ -27,6 +29,31 @@ Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDE
 `clearLastReading` and the types `LastRateStore` and `LastReading` (the kept last reading); `DEFAULT_LANDMARKER_ASSET_BASE`,
 `GOOGLE_HOSTED_LANDMARKER` and the type `LandmarkerAssets` (where the face landmarker loads from); and
 `PUBLISHED_FRAMING_THRESHOLDS` (the earlier framing hint). The background and passive reading: `BACKGROUND_HOLD_MS`, `BACKGROUND_MAX_BURST_MS` and the types `BackgroundBurst`, `PassiveOptions` and `PassiveReading`.
+
+## Client and host
+
+An app asks for metrics through the client; the host owns the camera, the engine and the pulse check, and draws the
+camera preview and the guidance line in `mount`. Inline, both run in the app's page:
+
+```ts
+import { createRppgHost } from "@elata-biosciences/rppg-web/host";
+import { connect } from "@elata-biosciences/rppg-web/client";
+
+const host = createRppgHost({ mount: document.getElementById("camera")! });
+const elata = await connect({ inline: host });
+elata.capabilities; // { protocol: 1, kind, metrics: { heart_rate: "on", hrv: "off", eeg: "off" } }
+await elata.start(); // opens the camera; rejects with code denied, no_camera, not_supported or failed
+const off = elata.subscribe("heart_rate", (r) => show(r.value, r.state, r.ageMs));
+// later
+off();
+await elata.stop(); // the camera closes when the last client stops
+```
+
+A reading is `{ metric, value, unit, state, ageMs, level, guidance? }`: `value` is the number to show or null, `state`
+and `ageMs` say whether it is live or held and how old it is, and `guidance` is the `./guide` advice code when the person
+must act. `level` (low, medium, high or null) is for the app's own logic; the host never draws it. Every message carries
+`protocol: 1` and only numbers, strings and plain objects; a message in another protocol is refused. In an app frame,
+`connect({ appId, want: ["heart_rate"] })` takes the port the shell hands it with `host.serve(iframe, { appId })`.
 
 ## The pulse check
 

@@ -12,6 +12,7 @@ A checked heart rate, per device kind, with a stable public API.
 - The kept last reading (`rememberRate`, `LastRateStore`, `clearLastReading`): a person's own recent rate shortens the wait for the first number on the next start. It is stored in the page's localStorage unless the app passes its own store or turns it off.
 - `@elata-biosciences/rppg-web/guide` (the one instruction for this moment: light, distance, holding still) and `@elata-biosciences/rppg-web/camera` (camera helpers).
 - Recording what the check was fed and replaying it through the same code.
+- `@elata-biosciences/rppg-web/client` (`connect`, `start`, `subscribe`, `stop`: an app asks a host for metrics, with no engine or camera code of its own) and `@elata-biosciences/rppg-web/host` (`createRppgHost`: the camera, engine and display behind it, inline in the same page or over a MessagePort).
 - Face landmarker files load from the page's own origin by default; the `elata-rppg-assets` command copies them into an app.
 - The analysis size follows the camera: an HD camera (1280x720, either way up) is read at full size, a larger one with its long side at 1280, and a smaller one at up to 640 wide.
 
@@ -28,4 +29,4 @@ A checked heart rate, per device kind, with a stable public API.
 
 **Known issues**
 
-- `@elata-biosciences/rppg-web/internal` and `@elata-biosciences/rppg-web/experimental` are outside the stability promise and may change in a minor release.
+- `@elata-biosciences/rppg-web/host` is outside the stability promise and may change in a minor release.

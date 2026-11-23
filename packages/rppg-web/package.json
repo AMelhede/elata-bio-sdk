@@ -37,11 +37,11 @@
 			"camera": [
 				"./dist/camera.d.ts"
 			],
-			"internal": [
-				"./dist/internal.d.ts"
+			"client": [
+				"./dist/client.d.ts"
 			],
-			"experimental": [
-				"./dist/experimental.d.ts"
+			"host": [
+				"./dist/host.d.ts"
 			]
 		}
 	},
@@ -57,6 +57,14 @@
 		"./camera": {
 			"types": "./dist/camera.d.ts",
 			"import": "./dist/camera.js"
+		},
+		"./client": {
+			"types": "./dist/client.d.ts",
+			"import": "./dist/client.js"
+		},
+		"./host": {
+			"types": "./dist/host.d.ts",
+			"import": "./dist/host.js"
 		},
 		"./pkg/*": "./pkg/*"
 	},

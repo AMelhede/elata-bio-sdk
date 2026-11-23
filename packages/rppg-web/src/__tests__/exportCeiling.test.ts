@@ -32,6 +32,35 @@ const ADDED_TO_ROOT = [
 	"kindReadingDisplayOptions",
 ];
 
+// The client and host entries, each its own ceiling. The client's names are covered by the stability promise; the host's are not.
+const CLIENT_ENTRY = [
+	"Capabilities",
+	"ConnectOptions",
+	"InlineHost",
+	"MetricName",
+	"MetricStatus",
+	"PORT_HANDSHAKE",
+	"PROTOCOL",
+	"Reading",
+	"ReadingLevel",
+	"ReadingState",
+	"RppgClient",
+	"RppgClientError",
+	"RppgErrorCode",
+	"connect",
+];
+const HOST_ENTRY = [
+	"HostSession",
+	"InlineHost",
+	"PROTOCOL",
+	"Pipe",
+	"RppgHost",
+	"RppgHostOptions",
+	"cameraErrorCode",
+	"createRppgHost",
+	"readingOf",
+];
+
 function exportedNames(file: string): string[] {
 	const program = ts.createProgram([file], {
 		module: ts.ModuleKind.ESNext,
@@ -53,5 +82,9 @@ describe("export ceiling", () => {
 		expect(names.length).toBe(ENGINE_API + ADDED_TO_ROOT.length);
 		const readme = fs.readFileSync(path.join(src, "..", "README.md"), "utf8");
 		for (const n of ADDED_TO_ROOT) expect(readme).toContain("`" + n + "`");
+	});
+	it("the client and host entries hold exactly their listed names", () => {
+		expect(exportedNames(path.join(src, "client.ts")).sort()).toEqual([...CLIENT_ENTRY].sort());
+		expect(exportedNames(path.join(src, "host.ts")).sort()).toEqual([...HOST_ENTRY].sort());
 	});
 });
