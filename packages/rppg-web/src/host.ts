@@ -241,6 +241,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 						);
 					},
 					document,
+					{ onVisible: () => cam.display.markReturn(Date.now()) },
 				),
 			);
 		}

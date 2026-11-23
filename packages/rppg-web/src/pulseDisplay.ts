@@ -144,6 +144,20 @@ export const READING_PAUSE_ON_GAP = true;
  */
 export const READING_RETURN_RESTART_MS = 10_000;
 /**
+ * The return moment: on every visibilitychange to visible (the host's own listener) and on markReturn(), the return step runs
+ * whatever the frames did while the page was hidden and however short the gap: the number on screen becomes the last reading
+ * and the 30 s first-number clock restarts. Without it a burst that read the whole hidden span left no hole, so no return was
+ * seen and the next number came at the old number's 60 s floor (41 and 46 face-s after the return in returnMoment.test.ts).
+ * false: a return is seen from the frames only, as before. One constant.
+ */
+export const READING_RETURN_ON_VISIBLE = true;
+/**
+ * A number this display moved to the last reading at a return is labelled with its age only from this age on (counted from
+ * when it went on screen): under it the number shows as current, as a held number does. A reading stored by an earlier
+ * session (setLast) keeps its label from the first second.
+ */
+export const READING_AGE_LABEL_MS = 60_000;
+/**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
@@ -211,6 +225,8 @@ export class PulseDisplay {
 	/** With `hystBpm`: since when, and in which direction, the new number has differed by less than hystBpm, or null. */
 	private hystPending: { dir: number; sinceMs: number } | null = null;
 	private last: { bpm: number; atMs: number } | null = null;
+	/** The last reading came from a return of this session (READING_AGE_LABEL_MS), not from setLast. */
+	private lastFromReturn = false;
 	private readonly smoothS: number;
 	private readonly bandBpm: number;
 	/** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
@@ -436,6 +452,16 @@ export class PulseDisplay {
 			Number.isFinite(last.atMs)
 				? { bpm: Math.round(last.bpm), atMs: last.atMs }
 				: null;
+		this.lastFromReturn = false;
+	}
+
+	/**
+	 * The person is back on the page (the host calls it on every visibilitychange to visible; READING_RETURN_ON_VISIBLE):
+	 * the number on screen becomes the last reading and the 30 s first-number clock restarts, on the same clock as push and
+	 * view. With no number on screen, or the state machine off, nothing changes.
+	 */
+	markReturn(atMs: number): void {
+		if (READING_RETURN_ON_VISIBLE) this.onReturn(atMs, 0, true);
 	}
 
 	/**
@@ -476,9 +502,11 @@ export class PulseDisplay {
 		if (face === true) this.frameAtMs = atMs;
 	}
 
-	private onReturn(atMs: number, awayMs: number): void {
-		if (!this.machine || !this.shown || (atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS)) return;
+	private onReturn(atMs: number, awayMs: number, visible = false): void {
+		if (!this.machine || !this.shown) return;
+		if (!visible && atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS) return;
 		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
+		this.lastFromReturn = true;
 		this.restart();
 		this.shownTier = null;
 		this.forced = false;
@@ -513,7 +541,9 @@ export class PulseDisplay {
 		this.startMs ??= nowMs;
 		this.wallAtStartMs ??= nowMs;
 		this.wallAtNewMs ??= nowMs;
-		const heldOf = (h: { bpm: number; atMs: number }) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), showAge: true, ageText: formatAge(nowMs - h.atMs) });
+		// The age label: on every number that is not live, except a number from a return under READING_AGE_LABEL_MS.
+		const labelled = (h: { atMs: number }) => !(h === this.last && this.lastFromReturn && nowMs - h.atMs < READING_AGE_LABEL_MS);
+		const heldOf = (h: { bpm: number; atMs: number }) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), ...(labelled(h) ? { showAge: true, ageText: formatAge(nowMs - h.atMs) } : { showAge: false }) });
 		if (!faceInView) {
 			const h = this.shown ?? this.last;
 			const why = reason === "noFrames" ? "noFrames" : "noFace";
@@ -564,8 +594,9 @@ export class PulseDisplay {
 		}
 		const v = this.plainView(nowMs);
 		if (v.kind === "measuring") return { kind: "measuring", state: "measuring" };
-		// No number of this session yet: the last stored reading (setLast) while measuring, with its age once over the floor.
-		if (!this.shown) return { ...v, state: "measuring", ...(this.last ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
+		// No number of this session yet: the last reading while measuring, with its age (a stored one from the first second, one
+		// from a return from READING_AGE_LABEL_MS).
+		if (!this.shown) return { ...v, state: "measuring", ...(this.last && labelled(this.last) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).

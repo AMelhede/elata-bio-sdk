@@ -4,6 +4,7 @@ export {};
 import { connect } from "../client";
 import { createRppgHost, readingOf, type HostSession } from "../host";
 import { isPlainData, readMessage, type Reading } from "../protocol";
+import { PulseDisplay } from "../pulseDisplay";
 
 const flush = async () => {
 	for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -159,6 +160,32 @@ describe("the camera closes when the last client stops", () => {
 		await b.start();
 		expect(opened).toHaveBeenCalledTimes(2);
 		expect(host.cameraOpen()).toBe(true);
+	});
+});
+
+describe("the return moment on the host", () => {
+	it("a return to a visible page runs the display's return step once, from the host's one visibility listener", async () => {
+		const spy = jest.spyOn(PulseDisplay.prototype, "markReturn");
+		const setVisibility = (v: string) => {
+			Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+			document.dispatchEvent(new Event("visibilitychange"));
+		};
+		// Displays of hosts the tests above left open answer too: only this host's display is counted.
+		setVisibility("visible");
+		const earlier = new Set(spy.mock.contexts);
+		const ours = () => spy.mock.contexts.filter((c) => !earlier.has(c));
+		const { host } = setup({ bpm: 72, tier: 6 });
+		const a = await connect({ inline: host });
+		await a.start();
+		setVisibility("hidden");
+		expect(ours().length).toBe(0);
+		setVisibility("visible");
+		expect(ours().length).toBe(1);
+		await a.stop();
+		setVisibility("visible");
+		expect(ours().length).toBe(1);
+		spy.mockRestore();
+		delete (document as { visibilityState?: unknown }).visibilityState;
 	});
 });
 
