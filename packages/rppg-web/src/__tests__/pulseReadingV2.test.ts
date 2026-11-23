@@ -248,7 +248,7 @@ describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last
 		// Face time: 0..20 (20 s), then from 45 the step 44->45 is a hole; 30 s of face time at wall 55.
 		expect(first).toBe(54);
 	});
-	it("a 25 s gap after a number: PAUSED with the number and its age; on return the last number with its age, then the 30 s clock restarts on frames (READING_RETURN_RESTART_MS)", () => {
+	it("a 25 s gap after a number: PAUSED with the number and no label under 60 s; on return the last number with its age, then the 30 s clock restarts on frames (READING_RETURN_RESTART_MS)", () => {
 		expect(READING_RETURN_RESTART_MS).toBe(10_000);
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 10; t++) { d.push(t * S, t >= 8 ? 70 : null, t >= 8 ? 1 : null, t >= 8 ? 70 : null); d.view(t * S, true); }
@@ -258,9 +258,9 @@ describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last
 		let v = d.view(31 * S, false, "noFrames");
 		expect(v).toMatchObject({ kind: "measuring", state: "noFace" }); // 1 s without frames: not yet a gap
 		v = d.view(33 * S, false, "noFrames");
-		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, showAge: true } });
+		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, showAge: false } });
 		v = d.view(50 * S, false, "noFrames");
-		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, agoS: 40, ageText: "40 s ago" } });
+		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, agoS: 40, showAge: false } });
 		// Back at 56 s after 26 s away: the last number with its age; low numbers wait for 30 s of face time from the return (86 s).
 		d.push(56 * S, 80, 2, 80);
 		expect(d.view(56 * S, true)).toMatchObject({ kind: "last", bpm: 72, agoS: 46 });

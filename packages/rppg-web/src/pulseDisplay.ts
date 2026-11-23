@@ -541,8 +541,8 @@ export class PulseDisplay {
 		this.startMs ??= nowMs;
 		this.wallAtStartMs ??= nowMs;
 		this.wallAtNewMs ??= nowMs;
-		// The age label: on every number that is not live, except a number from a return under READING_AGE_LABEL_MS.
-		const labelled = (h: { atMs: number }) => !(h === this.last && this.lastFromReturn && nowMs - h.atMs < READING_AGE_LABEL_MS);
+		// The age label: on a number not live, from READING_AGE_LABEL_MS (STATEMACHINE NO FACE, owner 2026-11-17); a number stored by an earlier session keeps it from the first second.
+		const labelled = (h: { atMs: number }) => !(nowMs - h.atMs < READING_AGE_LABEL_MS && !(h === this.last && !this.lastFromReturn));
 		const heldOf = (h: { bpm: number; atMs: number }) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), ...(labelled(h) ? { showAge: true, ageText: formatAge(nowMs - h.atMs) } : { showAge: false }) });
 		if (!faceInView) {
 			const h = this.shown ?? this.last;
