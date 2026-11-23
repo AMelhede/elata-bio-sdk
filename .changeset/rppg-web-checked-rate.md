@@ -1,8 +1,8 @@
 ---
-"@elata-biosciences/rppg-web": major
+"@elata-biosciences/rppg-web": minor
 ---
 
-A checked heart rate, per device kind, with a stable public API.
+Heart rate that is checked before it is shown.
 
 **Added**
 
