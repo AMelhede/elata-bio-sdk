@@ -20,6 +20,13 @@ jest.mock("../mediaPipeFaceFrameSource", () => ({
 		this.stop = jest.fn(async () => {});
 	}),
 }));
+jest.mock("../mediaPipeFrameSource", () => ({
+	MediaPipeFrameSource: jest.fn().mockImplementation(function MediaPipeFrameSource(this: any) {
+		this.onFrame = null;
+		this.start = jest.fn(async () => {});
+		this.stop = jest.fn(async () => {});
+	}),
+}));
 jest.mock("../demoRunner", () => ({
 	DemoRunner: jest.fn().mockImplementation(function DemoRunner(this: any) {
 		this.start = jest.fn(async () => {});
@@ -43,6 +50,7 @@ import {
 	resolveDeviceKind,
 	screenLightOffByDefault,
 	trackerByDefault,
+	withholdingByDefault,
 	type DeviceClass,
 } from "../kindDefaults";
 import { PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules } from "../pulseCheck";
@@ -50,7 +58,7 @@ import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMEN
 import { createRppgSession } from "../rppgSession";
 
 // Known answer: per device kind (10 kinds and 8 corner cases of the same detection), the kind, the browser, every one
-// of the six rules, the landmark reuse and the display.
+// of the rules, the landmark reuse and the display.
 type Case = {
 	name: string;
 	ua: string;
@@ -141,11 +149,13 @@ describe("the per-kind switches", () => {
 		expect(onKinds(screenLightOffByDefault)).toEqual(["iphone-webkit", "windows-chromium"]);
 		expect(onKinds((c, b) => displaySmoothByDefault(deviceKindName(c, b)))).toEqual(["android-chromium", "windows-chromium"]);
 		expect(onKinds((c) => !landmarkEveryOtherByDefault(c))).toEqual(["mac-chromium", "mac-firefox", "mac-safari"]);
+		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-firefox", "other"]);
 	});
 });
 
 const WIN = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+const IPAD = "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const faceMesh = { detectForVideo: () => ({ faceLandmarks: [] }) } as any;
 const make = (o: Record<string, unknown>) => createRppgSession({ video: document.createElement("video"), faceMesh, autoStart: false, ...o });
 
@@ -162,6 +172,14 @@ describe("createRppgSession applies the table", () => {
 		expect([a.tracker, a.localSpread, a.screenLight]).toEqual([false, false, true]);
 		const j = await make({});
 		expect(j.getKindDefaults()?.kind).toBe(deviceKindName(resolveDeviceKind().deviceClass, resolveDeviceKind().browser));
+	});
+	it("an iPad gets the withholding rules, blinkGate only with the face mesh", async () => {
+		const withMesh = (await make({ device: { userAgent: IPAD } })).getBuildSwitches().pulseCheckRules!;
+		expect([withMesh.blinkGate, withMesh.roomLight, withMesh.lightTaint, withMesh.slowDouble, withMesh.heldFrames]).toEqual([true, true, true, true, true]);
+		const noMesh = (await make({ device: { userAgent: IPAD }, faceMesh: "off" })).getBuildSwitches().pulseCheckRules!;
+		expect([noMesh.blinkGate, noMesh.roomLight, noMesh.lightTaint, noMesh.slowDouble, noMesh.heldFrames]).toEqual([false, true, true, true, true]);
+		const android = (await make({ device: { userAgent: ANDROID } })).getBuildSwitches().pulseCheckRules!;
+		expect([android.blinkGate, android.roomLight, android.lightTaint, android.slowDouble, android.heldFrames]).toEqual([false, false, false, false, false]);
 	});
 	it("with pulseCheck: false there is no check and so no rules, whatever the table", async () => {
 		const s = await make({ device: { userAgent: WIN }, pulseCheck: false });

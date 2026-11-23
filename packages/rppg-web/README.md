@@ -38,7 +38,7 @@ Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDE
 streak of windows that agree on one pulse across the forehead and both cheeks, then held while the newest windows still
 carry it. `pulseCheck: false` gives the engine's own rate, unchecked, as before this release.
 
-The check runs six rules whose defaults are set per device kind (below). They are not session options: a session reads
+The check runs eleven rules whose defaults are set per device kind (below). They are not session options: a session reads
 its device kind and runs that kind's rules.
 
 | Rule | What it does | Default |
@@ -49,6 +49,11 @@ its device kind and runs that kind's rules.
 | `steadyLight` | A building number waits while the light on the face stepped several times in its window. | On, except Mac Safari and Windows Firefox. |
 | `tracker` | One tracker over heart-rate bins, read from every face patch, decides whether a number shows and what it is. | Off, except Windows Chromium and iPhone WebKit. |
 | `localSpread` | Each second of the line is scaled by its own spread, so a moment of head movement does not set the noise floor of the whole window. | Off, except Windows Chromium and iPhone WebKit. |
+| `blinkGate` | No rate until the eyes have blinked once since the face appeared: a photo does not blink. Needs the face mesh. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
+| `roomLight` | A rate the room in the frame's upper corners carries (a lamp) is withheld. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
+| `lightTaint` | A window whose rate the wall beside the face carries is not counted toward the proof. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
+| `slowDouble` | A line at twice a slow heart's rate (30 to 47 bpm) is withheld instead of shown as the double. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
+| `heldFrames` | A window of a picture that holds still between updates (a frozen or low-bitrate stream) is not counted. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
 
 ## Per device kind
 

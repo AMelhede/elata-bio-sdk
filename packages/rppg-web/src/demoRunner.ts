@@ -24,7 +24,7 @@ import {
 	MultiRoiRppgFuser,
 	type RoiRgbSample,
 } from "./multiRoiFusion";
-import { FRAME_BRIDGE_MS, type HeadPosition, type PulseCheck, WallTracker, headCentre, sameFaceAcrossGap, wallMissReason } from "./pulseCheck";
+import { FRAME_BRIDGE_MS, type HeadPosition, type PulseCheck, WallTracker, eyeBlink, headCentre, roomFromFrame, sameFaceAcrossGap, wallMissReason } from "./pulseCheck";
 import { RppgProcessor } from "./rppgProcessor";
 import {
 	ELATA_YCBCR_V1_PIXEL_SAMPLER,
@@ -294,8 +294,13 @@ export class DemoRunner {
 	) {
 		this.source.onFrame = this.onFrame.bind(this);
 		// The face frame source reuses a still face's landmarks for longer when a pulse check reads the frames.
-		const src = this.source as FrameSource & { stillReuse?: boolean };
+		// It waits for the check's blink gate (rule blinkGate), so the gate is never starved of blink samples.
+		const src = this.source as FrameSource & { stillReuse?: boolean; blinkGateOpen?: () => boolean };
 		if (typeof src.stillReuse === "boolean" && opts.pulseChecker) src.stillReuse = true;
+		if (typeof src.blinkGateOpen === "function" && opts.pulseChecker) {
+			const check = opts.pulseChecker;
+			src.blinkGateOpen = () => check.blinkGateOpen;
+		}
 		this.diagnostics.roiGeometryProfileId =
 			opts.roiGeometryProfile?.id ?? ELATA_FACE_YCBCR_V1_PROFILE.id;
 		this.diagnostics.roiPixelSamplerId =
@@ -596,14 +601,14 @@ export class DemoRunner {
 						: undefined,
 					// The head's position, for the headMotion rule: a rate the head's own
 					// movement keeps time with (a nod) is the movement's, not a pulse.
-					frame.landmarks ? headCentre(frame.landmarks, frame.width, frame.height) : null,
+					frame.landmarks ? withBlink(headCentre(frame.landmarks, frame.width, frame.height), eyeBlink(frame.blendshapes)) : null,
 					// The wall as the camera read it, for its brightness (darkWall): the
 					// continuous wall above carries a darker patch on at a brighter one's level.
 					wall?.raw,
-					// Recorded only, and only computed when a recording keeps it:
-					// where the wall patch sat this frame.
+					// Only computed when the check asks (a recording keeps them; rule roomLight reads the room): the room
+					// in the frame's upper corners, and where the wall patch sat this frame.
 					this.opts.pulseChecker.wantsDiagnostics
-						? { patch: wall?.patch ?? null, ...(foreheadBox ? { foreheadBox } : {}), ...(this.opts.light ? { light: { face: this.faceLight, wanted: this.lightState.level, applied: this.lightApplied } } : {}), ...(this.opts.pulseChecker.wantsFacePatches ? { facePatches: facePatchesFromFrame(frame, frame.landmarks) } : {}) }
+						? { room: roomFromFrame(frame, frame.landmarks ?? null), patch: wall?.patch ?? null, ...(foreheadBox ? { foreheadBox } : {}), ...(this.opts.light ? { light: { face: this.faceLight, wanted: this.lightState.level, applied: this.lightApplied } } : {}), ...(this.opts.pulseChecker.wantsFacePatches ? { facePatches: facePatchesFromFrame(frame, frame.landmarks) } : {}) }
 						: // Rule tracker: the patches are the check's input, so they are computed without a recording too.
 							this.opts.pulseChecker.wantsFacePatches
 							? { facePatches: facePatchesFromFrame(frame, frame.landmarks) }
@@ -943,3 +948,7 @@ function smooth01(prev: number | null, next: number, alpha: number): number {
 	return Math.max(0, Math.min(1, prev + delta * effectiveAlpha));
 }
 
+/** The head with the frame's blink score added when the landmarker gave one (HeadPosition.blink, rule blinkGate). */
+function withBlink<T extends object>(head: T | null, blink: number | null): T | (T & { blink: number }) | null {
+	return head && blink != null ? { ...head, blink } : head;
+}

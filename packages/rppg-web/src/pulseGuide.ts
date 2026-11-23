@@ -290,6 +290,9 @@ function adviceForCause(
 			return moving ? "moving" : "still";
 		case "agreeing":
 			return moving ? "moving" : "almost";
+		// Rule blinkGate: a rate is ready and waits for a blink; the person needs to do nothing new.
+		case "waitingForBlink":
+			return "almost";
 	}
 }
 

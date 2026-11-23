@@ -24,7 +24,7 @@ Heart rate that is checked before it is shown.
 
 **Removed**
 
-- The pulse check's rules are no longer a session option: they come per device kind. Six rules remain as per kind entries; the rest are always on or gone.
+- The pulse check's rules are no longer a session option: they come per device kind. Eleven rules remain as per kind entries; the rest are always on or gone.
 
 **Known issues**
 

@@ -35,6 +35,8 @@ import { FACE_PATCH_LAYOUT_ID } from "./facePatches";
 import {
 	type HeadPosition,
 	type PulseCheckFrameDiag,
+	type RoomCorner,
+	type RoomCorners,
 	PULSE_CHECK_RULE_NAMES,
 	resolvePulseCheckRules,
 	PulseCheck,
@@ -76,10 +78,11 @@ export type PulseCheckReadReason = "no_face" | "no_frames" | "processor_failed" 
  *   `wallRaw`: the wall as the camera read it, or null when not handed over. `wallMiss`: why no
  *   wall was found ("no-room", "skin"), or null. `head`: `[x, y, faceWidth]` (pixels), plus a fourth number,
  *   mouthOpen (share of face width), when the mesh gave the lips, and three more, yaw, pitch and roll in degrees
- *   (mouthOpen then written as null when absent); older recordings may carry an eighth, a blink score, which no
- *   check reads. `null` when the face mesh found no head that frame, or `false` when no head was handed over at all.
- *   Then two more: a slot older recordings filled with the room beside the face (now written null; no check reads
- *   it), and the wall patch ([x, y, w, h, pixels]), recorded only; each null when none.
+ *   (mouthOpen then written as null when absent), and an eighth, the blink score (HeadPosition.blink, 0 open to 1
+ *   shut; absent fields before it null), which rule blinkGate reads. `null` when the face mesh found no head that
+ *   frame, or `false` when no head was handed over at all. Then two more: the room (the frame's upper corners clear of
+ *   the face, roomFromFrame, as [left, right], each [r, g, b, pixels] or null; older files wrote one [r, g, b, pixels]),
+ *   which rule roomLight reads, and the wall patch ([x, y, w, h, pixels]), recorded only; each null when none.
  * - `["l", t]`: a `faceLost`.
  * - `["s", t]`: written only by builds with a slow-device switch; replay skips it.
  * - `["o", t, bpm]`: written only by older builds (a removed path); replay skips it.
@@ -96,8 +99,9 @@ export type PulseCheckInputEvent =
 			PulseCheckRgb | null,
 			WallMiss | null,
 			[number, number, number] | [number, number, number, number] | [number, number, number, number | null, number, number | null, number | null] | [number, number, number, number | null, number | null, number | null, number | null, number] | null | false,
-			// A slot older recordings filled with the room beside the face (no check reads it; written as null), then
-			// the wall patch as [x, y, w, h, pixels], recorded only. Each null when none.
+			// The room (roomFromFrame), read by rule roomLight and fed to it on replay, as [left, right], each
+			// [r, g, b, pixels] or null (older files wrote one [r, g, b, pixels]); then the wall patch as
+			// [x, y, w, h, pixels], recorded only. Each null when none.
 			([number, number, number, number] | [[number, number, number, number] | null, [number, number, number, number] | null] | null)?,
 			([number, number, number, number, number] | null)?,
 			// Only with the forehead pool: the forehead box the pool replaced (regions[0] is the pool), recorded only, so
@@ -146,6 +150,17 @@ export type PulseCheckRecording = {
 const rgb3 = (c: Rgb): PulseCheckRgb => [c.r, c.g, c.b];
 /** Six decimals: the face light is recorded only, a level of 1e-6 is far under any bar it is judged against. */
 const round6 = (v: number): number => Math.round(v * 1e6) / 1e6;
+const r7 = (v: number) => Math.round(v * 1e7) / 1e7;
+const quad = (c: RoomCorner | null): [number, number, number, number] | null => (c ? [r7(c.rgb.r), r7(c.rgb.g), r7(c.rgb.b), c.n] : null);
+const corner = (q: readonly (number | null)[] | null | undefined): RoomCorner | null =>
+	Array.isArray(q) && typeof q[0] === "number" ? { rgb: { r: q[0] as number, g: q[1] as number, b: q[2] as number }, n: q[3] as number } : null;
+/** A recorded room as the check takes it: [left, right], or an older file's one quad for both corners. */
+const roomOf = (r: unknown): RoomCorners | null => {
+	if (!Array.isArray(r)) return null;
+	if (typeof r[0] === "number") return { left: corner(r as number[]), right: null };
+	const left = corner(r[0] as number[] | null), right = corner(r[1] as number[] | null);
+	return left || right ? { left, right } : null;
+};
 /**
  * A PulseCheck that also keeps what it is fed (see the file comment). createRppgSession builds one
  * when `recordPulseCheckInputs` is set; an app that builds its own DemoRunner and RppgSession can
@@ -204,13 +219,16 @@ export class RecordingPulseCheck extends PulseCheck {
 					? false
 					: head === null
 						? null
-						: head.yawDeg != null
+						: head.blink != null
+							? [head.x, head.y, head.faceWidth, head.mouthOpen ?? null, head.yawDeg ?? null, head.pitchDeg ?? null, head.rollDeg ?? null, head.blink]
+							: head.yawDeg != null
 							? [head.x, head.y, head.faceWidth, head.mouthOpen ?? null, head.yawDeg, head.pitchDeg ?? null, head.rollDeg ?? null]
 							: head.mouthOpen != null
 								? [head.x, head.y, head.faceWidth, head.mouthOpen]
 								: [head.x, head.y, head.faceWidth],
-				// The slot older recordings used for the room, then the wall patch's rectangle and pixel count (recorded only).
-				null,
+				// The room per corner (roomFromFrame), which rule roomLight reads, to 7 decimals (roomFromFrame rounds, so the
+				// record is exactly what the check used); then the wall patch's rectangle and pixel count (recorded only).
+				diag?.room ? [quad(diag.room.left), quad(diag.room.right)] : null,
 				diag?.patch ?? null,
 			];
 		if (diag?.foreheadBox || diag?.light || this.recPatches) event.push(diag?.foreheadBox ? rgb3(diag.foreheadBox) : null);
@@ -358,17 +376,17 @@ export function replayPulseCheck(
 	const evaluations: PulseCheckReplayEvaluation[] = [];
 	for (const e of recording.events) {
 		if (e[0] === "f") {
-			const [, t, regions, wall, wallRaw, wallMiss, head] = e;
+			const [, t, regions, wall, wallRaw, wallMiss, head, room] = e;
 			const before = check.evaluations;
 			check.push(
 				t,
 				regions.map(toRgb),
 				wall ? toRgb(wall) : undefined,
 				wallMiss ?? undefined,
-				head === false ? undefined : head === null ? null : { x: head[0], y: head[1], faceWidth: head[2] },
+				head === false ? undefined : head === null ? null : { x: head[0], y: head[1], faceWidth: head[2], ...(head[7] != null ? { blink: head[7] } : {}) },
 				wallRaw ? toRgb(wallRaw) : undefined,
-				// The face patches (field [11]), which only rule tracker reads.
-				e[11] ? { facePatches: { box: e[11].slice(0, 4) as [number, number, number, number], values: Uint32Array.from(e[11].slice(4)) } } : undefined,
+				// The room, which only rule roomLight reads; the face patches (field [11]), which only rule tracker reads.
+				room || e[11] ? { ...(room ? { room: roomOf(room) } : {}), ...(e[11] ? { facePatches: { box: e[11].slice(0, 4) as [number, number, number, number], values: Uint32Array.from(e[11].slice(4)) } } : {}) } : undefined,
 			);
 			if (check.evaluations !== before) {
 				const state = check.getState();

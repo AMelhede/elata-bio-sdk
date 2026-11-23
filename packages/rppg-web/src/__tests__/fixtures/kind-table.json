@@ -13,7 +13,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -38,7 +43,12 @@
 				"coherentStart": false,
 				"steadyLight": false,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -63,7 +73,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -88,7 +103,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -113,7 +133,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -138,7 +163,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -163,7 +193,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -188,7 +223,12 @@
 				"coherentStart": false,
 				"steadyLight": false,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -213,7 +253,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -238,7 +283,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -263,7 +313,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -288,7 +343,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -313,7 +373,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -338,7 +403,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -363,7 +433,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": true,
-				"localSpread": true
+				"localSpread": true,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -388,7 +463,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
@@ -415,7 +495,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -442,7 +527,12 @@
 				"coherentStart": true,
 				"steadyLight": true,
 				"tracker": false,
-				"localSpread": false
+				"localSpread": false,
+				"blinkGate": false,
+				"roomLight": false,
+				"lightTaint": false,
+				"slowDouble": false,
+				"heldFrames": false
 			},
 			"display": {
 				"bandBpm": 2,
