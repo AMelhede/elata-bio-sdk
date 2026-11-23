@@ -165,10 +165,10 @@ describe("8. the state machine's forced rules", () => {
 		// numberFaceMs: the face time at which the newest number went on screen (for a page's record and a strict scorer).
 		expect(badAccessor).toBe(0);
 	});
-	it("no face: the last number with its age from the first second; without the best argument nothing is forced (today's display)", () => {
+	it("no face: the last number of this session with no age label under 60 s; without the best argument nothing is forced (today's display)", () => {
 		const d = new PulseDisplay();
 		d.push(10 * S, 72, 5, 72);
-		expect(d.view(25 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: 72, atMs: 10 * S, agoS: 15, showAge: true, ageText: "15 s ago" } });
+		expect(d.view(25 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: 72, atMs: 10 * S, agoS: 15, showAge: false } });
 		const p = new PulseDisplay();
 		p.push(10 * S, 72, 5);
 		for (let t = 11 * S; t <= 80 * S; t += 1000) p.push(t, null, null);
@@ -186,11 +186,11 @@ describe("8. the state machine's forced rules", () => {
 		e.push(20 * S, null, null, null);
 		expect(e.view(20 * S)).toMatchObject({ kind: "last", bpm: 72, state: "measuring", showAge: true, ageText: "20 s ago" });
 	});
-	it("case 2: no face shows the last number with its age, seconds then minutes (75 s is 1 min ago)", () => {
+	it("case 2: no face shows the last number of this session with no label under 60 s, then minutes (75 s is 1 min ago)", () => {
 		const d = new PulseDisplay();
 		d.push(10 * S, 72, 5, 72);
 		expect(d.view(70 * S, false)).toEqual({ kind: "measuring", reason: "noFace", state: "noFace", held: { bpm: 72, atMs: 10 * S, agoS: 60, showAge: true, ageText: "1 min ago" } });
-		expect(d.view(30 * S, false)).toMatchObject({ held: { bpm: 72, agoS: 20, showAge: true, ageText: "20 s ago" } });
+		expect(d.view(30 * S, false)).toMatchObject({ held: { bpm: 72, agoS: 20, showAge: false } });
 		expect(d.view(85 * S, false)).toMatchObject({ held: { agoS: 75, ageText: "1 min ago" } });
 	});
 	it("the age label: seconds under a minute, then whole minutes, hours, days, weeks, months, years (STATEMACHINE.md 0ac129d)", () => {
