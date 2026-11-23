@@ -17,7 +17,7 @@ under a sub-path (see Vite Config below).
 
 | Entry point | What it holds | Stability |
 | --- | --- | --- |
-| `@elata-biosciences/rppg-web` | The public API: every name the root exports. | Covered: a breaking change to it is listed under Breaking in the release notes, in a minor release while the major version is 0 and in a major release after that. |
+| `@elata-biosciences/rppg-web` | The public API: every name the root exports. | Covered: a breaking change to it needs a major release. |
 | `@elata-biosciences/rppg-web/guide` | `PulseGuide`, the one instruction to show the person. | Covered. |
 | `@elata-biosciences/rppg-web/camera` | Camera helpers (`keepScreenOn`, `watchCameraReturn`, `hdFallback`, the grey-camera switch). | Covered. |
 | `@elata-biosciences/rppg-web/internal` | The per-kind tables, the pulse check's cause and progress helpers, and recording and replay of what the check was fed. | Outside the stability promise: it may change in a minor release. |
