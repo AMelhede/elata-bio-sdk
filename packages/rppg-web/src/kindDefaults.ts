@@ -164,9 +164,9 @@ export function screenLightOffByDefault(cls: DeviceClass, browser?: string): boo
 }
 
 /**
- * The withholding rules (blinkGate, roomLight, lightTaint, slowDouble, heldFrames): on for iPad WebKit, Android Firefox,
+ * The withholding rules (blinkGate, roomLight, lightTaint, slowDouble, heldFrames): on for iPad WebKit, Android Firefox, Mac Chromium,
  * Mac Firefox and every other system, off for the kinds the session's defaults were tested off on (Windows Chromium and
- * Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari). blinkGate also needs the face mesh: the session
+ * Firefox, iPhone WebKit, Android Chromium and Mac Safari). blinkGate also needs the face mesh: the session
  * turns it on only with it (it reads the blink scores).
  */
 export function withholdingByDefault(cls: DeviceClass, browser?: string): boolean {
@@ -180,7 +180,6 @@ export const WITHHOLDING_OFF_KINDS: readonly string[] = Object.freeze([
 	"windows-firefox",
 	"iphone-webkit",
 	"android-chromium",
-	"mac-chromium",
 	"mac-safari",
 ]);
 

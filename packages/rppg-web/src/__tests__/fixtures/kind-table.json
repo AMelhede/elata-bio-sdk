@@ -194,11 +194,11 @@
 				"steadyLight": true,
 				"tracker": false,
 				"localSpread": false,
-				"blinkGate": false,
-				"roomLight": false,
-				"lightTaint": false,
-				"slowDouble": false,
-				"heldFrames": false
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,
@@ -528,11 +528,11 @@
 				"steadyLight": true,
 				"tracker": false,
 				"localSpread": false,
-				"blinkGate": false,
-				"roomLight": false,
-				"lightTaint": false,
-				"slowDouble": false,
-				"heldFrames": false
+				"blinkGate": true,
+				"roomLight": true,
+				"lightTaint": true,
+				"slowDouble": true,
+				"heldFrames": true
 			},
 			"display": {
 				"bandBpm": 2,

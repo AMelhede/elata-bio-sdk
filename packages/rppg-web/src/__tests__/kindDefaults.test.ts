@@ -149,7 +149,7 @@ describe("the per-kind switches", () => {
 		expect(onKinds(screenLightOffByDefault)).toEqual(["iphone-webkit", "windows-chromium"]);
 		expect(onKinds((c, b) => displaySmoothByDefault(deviceKindName(c, b)))).toEqual(["android-chromium", "windows-chromium"]);
 		expect(onKinds((c) => !landmarkEveryOtherByDefault(c))).toEqual(["mac-chromium", "mac-firefox", "mac-safari"]);
-		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-firefox", "other"]);
+		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-chromium", "mac-firefox", "other"]);
 	});
 });
 
