@@ -147,8 +147,8 @@ function openClient(pipe: Pipe, appId: string, want: MetricName[], timeoutMs: nu
 				subscribe(metric, onReading) {
 					if (capabilities.metrics[metric] !== "on")
 						throw new RppgClientError("not_supported", `the host gives no ${metric} to this client`);
-					let set = listeners.get(metric);
-					if (!set) listeners.set(metric, (set = new Set()));
+					const set = listeners.get(metric) ?? new Set<(r: Reading) => void>();
+					listeners.set(metric, set);
 					set.add(onReading);
 					return () => {
 						set.delete(onReading);
