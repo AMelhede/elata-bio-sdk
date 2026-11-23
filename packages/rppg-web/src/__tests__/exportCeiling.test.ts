@@ -1,5 +1,4 @@
-// The public API is the root's exports: the engine API plus the names the README lists as added to it. ./internal is
-// outside the stability promise and kept small. A new name raises these counts here on purpose, with its README line.
+// The public API is the root's exports: the engine API plus the names the README lists as added to it. Every name here is covered by the stability promise. A new name raises these counts here on purpose, with its README line.
 export {};
 declare const require: (id: string) => any;
 declare const __dirname: string;
@@ -9,6 +8,9 @@ const fs = require("fs") as { readFileSync: (p: string, enc: string) => string }
 
 const ENGINE_API = 248;
 const ADDED_TO_ROOT = [
+	"BACKGROUND_HOLD_MS",
+	"BACKGROUND_MAX_BURST_MS",
+	"BackgroundBurst",
 	"DEFAULT_LANDMARKER_ASSET_BASE",
 	"GOOGLE_HOSTED_LANDMARKER",
 	"KindDefaults",
@@ -16,6 +18,8 @@ const ADDED_TO_ROOT = [
 	"LandmarkerAssets",
 	"LastRateStore",
 	"LastReading",
+	"PassiveOptions",
+	"PassiveReading",
 	"PUBLISHED_FRAMING_THRESHOLDS",
 	"PULSE_DISPLAY_RECOMMENDED",
 	"PulseCheckState",
@@ -27,7 +31,6 @@ const ADDED_TO_ROOT = [
 	"kindDisplayOptions",
 	"kindReadingDisplayOptions",
 ];
-const MAX_INTERNAL = 36;
 
 function exportedNames(file: string): string[] {
 	const program = ts.createProgram([file], {
@@ -50,8 +53,5 @@ describe("export ceiling", () => {
 		expect(names.length).toBe(ENGINE_API + ADDED_TO_ROOT.length);
 		const readme = fs.readFileSync(path.join(src, "..", "README.md"), "utf8");
 		for (const n of ADDED_TO_ROOT) expect(readme).toContain("`" + n + "`");
-	});
-	it("./internal stays under its ceiling", () => {
-		expect(exportedNames(path.join(src, "internal.ts")).length).toBeLessThanOrEqual(MAX_INTERNAL);
 	});
 });

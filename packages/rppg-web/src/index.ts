@@ -363,3 +363,10 @@ export {
 } from "./kindDefaults";
 export { clearLastReading, type LastRateStore, type LastReading } from "./lastRate";
 export type { LandmarkerAssets } from "./mediapipeLoader";
+
+export {
+	BACKGROUND_HOLD_MS,
+	BACKGROUND_MAX_BURST_MS,
+	type BackgroundBurst,
+} from "./backgroundFrames";
+export { type PassiveOptions, type PassiveReading } from "./passiveReader";

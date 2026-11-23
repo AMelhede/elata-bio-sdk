@@ -20,17 +20,13 @@ under a sub-path (see Vite Config below).
 | `@elata-biosciences/rppg-web` | The public API: every name the root exports. | Covered: a breaking change to it needs a major release. |
 | `@elata-biosciences/rppg-web/guide` | `PulseGuide`, the one instruction to show the person. | Covered. |
 | `@elata-biosciences/rppg-web/camera` | Camera helpers (`keepScreenOn`, `watchCameraReturn`, `hdFallback`, the grey-camera switch). | Covered. |
-| `@elata-biosciences/rppg-web/internal` | The per-kind tables, the pulse check's cause and progress helpers, and recording and replay of what the check was fed. | Outside the stability promise: it may change in a minor release. |
-| `@elata-biosciences/rppg-web/experimental` | The passive reading and background frame types and limits. | Outside the stability promise: it may change in a minor release. |
-
-Pin an exact version if you import `./internal` or `./experimental`.
 
 Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`,
 `ReadingLevel`, `PulseReading` and `PulseCheckState` (what to put on screen); `kindDisplayOptions`,
 `kindReadingDisplayOptions` and the types `KindDefaults` and `KindDisplayOptions` (the per-kind display settings);
 `clearLastReading` and the types `LastRateStore` and `LastReading` (the kept last reading); `DEFAULT_LANDMARKER_ASSET_BASE`,
 `GOOGLE_HOSTED_LANDMARKER` and the type `LandmarkerAssets` (where the face landmarker loads from); and
-`PUBLISHED_FRAMING_THRESHOLDS` (the earlier framing hint).
+`PUBLISHED_FRAMING_THRESHOLDS` (the earlier framing hint). The background and passive reading: `BACKGROUND_HOLD_MS`, `BACKGROUND_MAX_BURST_MS` and the types `BackgroundBurst`, `PassiveOptions` and `PassiveReading`.
 
 ## The pulse check
 
@@ -121,7 +117,7 @@ age, `agoS`). It changes no reading.
 ## Recording what the check was fed, and replaying it
 
 `recordPulseCheckInputs: true` keeps what the check was fed, bounded, so the same session can be replayed offline with
-other rules (`replayPulseCheck`, on `./internal`). The format is JSON with `format: "rppg-web/pulse-check-inputs"`
+other rules. The format is JSON with `format: "rppg-web/pulse-check-inputs"`
 (`serializePulseCheckRecording`, `parsePulseCheckRecording`); a replay refuses another format or version.
 
 ## The engine and the session
