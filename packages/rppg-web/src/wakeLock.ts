@@ -21,7 +21,7 @@ export type WakeLockState =
 
 interface Sentinel {
 	release(): Promise<void>;
-	onrelease: (() => void) | null;
+	onrelease: ((ev: Event) => unknown) | null;
 }
 interface NavLike {
 	wakeLock?: { request(type: "screen"): Promise<Sentinel> };

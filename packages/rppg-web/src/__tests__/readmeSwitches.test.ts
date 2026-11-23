@@ -27,12 +27,12 @@ describe("README and llms.txt", () => {
 		expect(rows.sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
 		expect(Object.keys(new PulseCheck().rules).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
 	});
-	it("every entry point package.json exports has a row, and the two outside the promise say so", () => {
+	it("every entry point package.json exports has a row, and the one outside the promise says so", () => {
 		for (const k of Object.keys(pkg.exports).filter((k) => k.startsWith("./") && !k.includes("*") && k !== "./package.json")) {
 			expect(entries).toContain(`${pkg.name}/${k.slice(2)}`);
 		}
-		for (const k of ["internal", "experimental"]) {
-			expect(entries).toMatch(new RegExp(`\`${pkg.name}/${k}\` \\|[^\\n]*Outside the stability promise`));
+		for (const k of ["host"]) {
+			expect(entries).toMatch(new RegExp(`\`${pkg.name}/${k}\` \\|[^\\n]*Not covered`));
 		}
 	});
 	it("names no package version (the version lives in package.json and the changelog)", () => {
