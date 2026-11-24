@@ -508,6 +508,8 @@ It copies the bundle and WASM from `node_modules` into `public/elata-rppg/landma
 downloads `face_landmarker.task` from Google's model URL, checked against a pinned sha256 (it
 fails on a mismatch); this package ships no model weights. Re-runs make no request once the file is in place.
 
+**Model licence:** `face_landmarker.task` is Google's MediaPipe Face Landmarker (BlazeFace detector, Face Mesh V2 landmarks, blendshape head), licensed Apache 2.0 per Google's bundled model cards. Model card and files: <https://huggingface.co/litert-community/MediaPipe-FaceLandmarker> (byte-identical to Google's `storage.googleapis.com/mediapipe-models` file). It runs on the device and sends nothing.
+
 **Multi-ROI fusion (on by default):** in `face_mesh` mode the session runs CHROM +
 bandpass independently on the forehead and both cheeks and blends them by in-band
 spectral SNR, so glare/hair/glasses-glint or partial occlusion on one region no
