@@ -31,3 +31,5 @@ A checked heart rate, per device kind, with a stable public API.
 **Known issues**
 
 - `@elata-biosciences/rppg-web/host` is outside the stability promise and may change in a minor release.
+- On a budget Android phone at 15 fps and low resolution, the checked rate is shown for fewer seconds and misses the reference by more than before (in our gate, 71.1% to 63.6% of readings within the bar, mean error 5.2 to 6.8 bpm).
+- iPhone Safari, Mac Safari, Mac Chromium and Android were not covered by the return test; the return behaviour on those is untested.
