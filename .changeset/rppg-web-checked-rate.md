@@ -32,4 +32,4 @@ A checked heart rate, per device kind, with a stable public API.
 
 - `@elata-biosciences/rppg-web/host` is outside the stability promise and may change in a minor release.
 - On a budget Android phone at 15 fps and low resolution, the checked rate is shown for fewer seconds and misses the reference by more than before (in our gate, 71.1% to 63.6% of readings within the bar, mean error 5.2 to 6.8 bpm).
-- The return after a hidden tab (a new number within 30 s of face time) was replayed on the computer recordings and run in Windows Chromium and Firefox. Phones have no hidden-tab return to replay.
+- The return after a hidden tab (a new number within 30 s of face time) was replayed on the computer recordings and run in Windows Chromium and Firefox.
