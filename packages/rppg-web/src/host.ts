@@ -142,7 +142,10 @@ function pipePair(): { client: Pipe; host: Pipe; onClientClose: (f: () => void) 
 			if (self === 0) clientClosed?.();
 		},
 	});
-	return { client: end(0), host: end(1), onClientClose: (f) => (clientClosed = f) };
+	return { client: end(0), host: end(1), onClientClose: (f) => {
+			clientClosed = f;
+		},
+	};
 }
 
 export function createRppgHost(options: RppgHostOptions): RppgHost {

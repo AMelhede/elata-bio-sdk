@@ -369,4 +369,4 @@ export {
 	BACKGROUND_MAX_BURST_MS,
 	type BackgroundBurst,
 } from "./backgroundFrames";
-export { type PassiveOptions, type PassiveReading } from "./passiveReader";
+export type { PassiveOptions, PassiveReading } from "./passiveReader";

@@ -565,7 +565,7 @@ export function countingStreak(
  * BUILDING_MIN_SNR_DB (two dB under the proof's bar).
  */
 export function buildingRate(
-	v: {
+	vIn: {
 		verdict: string;
 		streak: number;
 		streakBpm?: number | null;
@@ -579,13 +579,10 @@ export function buildingRate(
 	/** Rule clearWindows: count only the streak's clear windows (clearStreak, clearBpm, clearSnrDb). */
 	clear = false,
 ): number | null {
-	if (clear && v.clearStreak != null)
-		v = {
-			...v,
-			streak: v.clearStreak,
-			streakBpm: v.clearBpm,
-			streakSnrDb: v.clearSnrDb,
-		};
+	const v =
+		clear && vIn.clearStreak != null
+			? { ...vIn, streak: vIn.clearStreak, streakBpm: vIn.clearBpm, streakSnrDb: vIn.clearSnrDb }
+			: vIn;
 	if (v.verdict === "measured" || withheld || v.streak < minStreak) return null;
 	if (v.streakSnrDb == null || v.streakSnrDb < BUILDING_MIN_SNR_DB) return null;
 	return v.streakBpm ?? null;
@@ -1737,13 +1734,14 @@ export class PulseCheck {
 
 	/** Rule tracker: one window into the tracker, and the shown number from it alone (replaces the streak's decision). */
 	private trackerDecides(
-		est: OwnPulseEstimate | null,
+		estIn: OwnPulseEstimate | null,
 		t: number,
 		lineAt: (ms: number) => { bpm: number; snrDb: number } | null,
 		roomLineAt: (ms: number) => { bpm: number; snrDb: number } | null,
 		wallFrames: PulseCheckState["wallFrames"],
 		windowScreenSteps: number | null,
 	): void {
+		let est = estIn;
 		// Before a full window, the window there is (TRACKER_FIRST_WINDOW_S and up), so evidence counts from the start.
 		// Rule tracker: the first TRACKER_SETTLE_S seconds after a start or reset are left out of the tracker's window until a
 		// full window fits after them (the camera's exposure and white balance settle there).
