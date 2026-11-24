@@ -30,7 +30,7 @@ export declare const PULSE_DISPLAY_HYST_HOLD_MS = 3000;
 /**
  * With `smoothS`: the number on screen changes only when the smoothed value is this far from it (bpm), then goes to it.
  * 1 bpm gave 9.4 changes a minute on recorded lab webcam sessions, 3 bpm made every change a 3 bpm jump; 2 holds a
- * steady heart (70 +- 1) still and follows a 14 bpm step within 5 bpm in 3 s (evsave specs/SPEC-L2-DISPLAY.md).
+ * steady heart (70 +- 1) still and follows a 14 bpm step within 5 bpm in 3 s.
  */
 export declare const PULSE_DISPLAY_BAND_BPM = 2;
 /**
@@ -47,7 +47,7 @@ export declare const PULSE_DISPLAY_RECENT_MS = 10000;
  */
 export declare const PULSE_DISPLAY_SHOW_EVERY_MS = 5000;
 /**
- * The display settings the received phone, laptop and Mac recordings chose (2026-10-30 and 31): a number on screen
+ * The display settings the received phone, laptop and Mac recordings chose: a number on screen
  * changes at most every 5 s (as Apple Heart Rate updates while it measures), stays greyed as recent for 30 s after the
  * newest (more seconds with a number at an unchanged error against watch readings), and moves 60% of the way to each
  * new median (fewer jumps over 5 bpm on every device, every watch reading still within the bar). An app passes it as
@@ -101,7 +101,7 @@ export declare const READING_FORCE_GAP_MS = 60000;
  */
 export declare const READING_FACE_STEP_MAX_MS = 2000;
 /**
- * The forced rules' margin (2026-11-18, r8 holes bench: 7 of 12 cells 0.1 to 0.7 face-s late): they fire when the next call
+ * The forced rules' margin (with frame holes a margin of one step fired up to 0.7 face-s late): they fire when the next call
  * could pass the bound, and the next call's length is unknown, so the margin is READING_FORCE_MARGIN_FACTOR times the longest
  * step of the last READING_FORCE_MARGIN_CALLS steps (one step alone undershoots at any jitter: 0.3 s then 1.2 s), never more
  * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time).
@@ -110,25 +110,39 @@ export declare const READING_FORCE_MARGIN_CALLS = 10;
 export declare const READING_FORCE_MARGIN_FACTOR = 1.5;
 export declare const READING_FORCE_MARGIN_MAX_MS = 5000;
 /**
- * Product rule (2026-11-17): with the state machine on, a number at level low (an unproven reading) never goes on screen as it
+ * Product rule: with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
  * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
- * false: every tier shows as it comes (the C build of 2026-11-17). One constant.
+ * false: every tier shows as it comes (the C build of). One constant.
  */
 export declare const READING_LOW_WAITS = true;
 /**
- * Frame gaps (2026-11-17, lane/lean/STALLS.md: 31 of 149 sessions have a frame gap over 10 s, 12 of the 22 attributable ones a
- * hidden page): with no frames for over READING_FACE_STEP_MAX_MS the forced clocks are paused (they count face time only) and the
+ * Frame gaps (a gap over 10 s is common, most often a hidden page): with no frames for over READING_FACE_STEP_MAX_MS the forced clocks are paused (they count face time only) and the
  * view is PAUSED with the last number and its age, never a blank. false: such a view reads NO FACE, as before. One constant.
  */
 export declare const READING_PAUSE_ON_GAP = true;
 /**
- * Return after a long gap (2026-11-17, lane/lean/GAPS-CAUSE.md: most long gaps on one Android phone were a hidden page while
- * another app was read, 30 of 33): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
- * 30 s first-number clock restarts on frames, whatever the number's age. A shorter gap resumes both clocks where they paused
- * (a number over READING_FORCE_GAP_MS old still retires, as before).
+ * Return after a long gap (most long gaps on a phone are a hidden page while another app is read): after this long without
+ * a frame with a face, the 30 s first-number clock restarts on frames. A number on screen READING_FORCE_GAP_MS old or less
+ * stays on screen, HELD and shown as current (face back is LIVE or HELD), until a new number or the
+ * restarted clock's forced one; an older number becomes the last reading with its age. A shorter gap resumes both clocks
+ * where they paused (a number over READING_FORCE_GAP_MS old still retires, as before).
  */
 export declare const READING_RETURN_RESTART_MS = 10000;
+/**
+ * The return moment: on every visibilitychange to visible (the host's own listener) and on markReturn(), the return step runs
+ * whatever the frames did while the page was hidden and however short the gap: the 30 s first-number clock restarts, and the
+ * number on screen stays HELD under READING_FORCE_GAP_MS or becomes the last reading with its age over it. Without it a burst that read the whole hidden span left no hole, so no return was
+ * seen and the next number came at the old number's 60 s floor (41 and 46 face-s after the return in returnMoment.test.ts).
+ * false: a return is seen from the frames only, as before. One constant.
+ */
+export declare const READING_RETURN_ON_VISIBLE = true;
+/**
+ * A number this display moved to the last reading at a return is labelled with its age only from this age on (counted from
+ * when it went on screen): under it the number shows as current, as a held number does. A reading stored by an earlier
+ * session (setLast) keeps its label from the first second.
+ */
+export declare const READING_AGE_LABEL_MS = 60000;
 /**
  * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
@@ -137,7 +151,7 @@ export declare const READING_RETURN_RESTART_MS = 10000;
 export declare const READING_LOW_STEADY_MS = 0;
 /**
  * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
- * face time (STATEMACHINE.md, QUEUE 2026-11-17), so a hidden page or a stalled camera never counts; kept as a switch for the
+ * face time, so a hidden page or a stalled camera never counts; kept as a switch for the
  * bench's wall-time cells (K8).
  */
 export declare const READING_FORCE_ON_WALL = false;
@@ -153,7 +167,7 @@ export declare const READING_LOW_STEADY_BPM = 3;
  */
 export declare function formatAge(ageMs: number): string;
 /**
- * Where the number on screen came from (SPEC-R7 chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
+ * Where the number on screen came from (fallback chain): the reading's own source (links 1 to 3), "last" (link 4: the last number
  * this display showed, or the stored last reading), null when unknown. No generic number exists (the
  * population rate was deleted, never a constant).
  */
@@ -207,6 +221,8 @@ export declare class PulseDisplay {
     /** With `hystBpm`: since when, and in which direction, the new number has differed by less than hystBpm, or null. */
     private hystPending;
     private last;
+    /** The last reading came from a return of this session (READING_AGE_LABEL_MS), not from setLast. */
+    private lastFromReturn;
     private readonly smoothS;
     private readonly bandBpm;
     /** With `smoothS`: the smoothed number and the time of the push that set it, or null before the first number. */
@@ -237,6 +253,12 @@ export declare class PulseDisplay {
     private frameAtMs;
     private faceAtStartMs;
     private faceAtNewMs;
+    /**
+     * A number kept on screen through a return (READING_RETURN_RESTART_MS, the return moment): the restarted first-number
+     * clock also forces a new one, and the kept number retires with its age once over READING_FORCE_GAP_MS old. Cleared by
+     * the next new number.
+     */
+    private heldThroughReturn;
     /** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
     private wallAtStartMs;
     private wallAtNewMs;
@@ -247,8 +269,8 @@ export declare class PulseDisplay {
      */
     /**
      * `follow`: at each refresh the shown number moves this share of the way from the number on screen to the new median
-     * (1, the default, goes straight there). A smoothed number, as wearables show: with 0.6 on received recordings and a
-     * public lab set with a finger sensor (2026-10-31) updates over 5 bpm fell from 23% to 10% on a Mac, 6% to 2% on laptops, 7% to 0% on
+     * (1, the default, goes straight there). A smoothed number, as wearables show: with 0.6 on real recordings and a
+     * public lab set with a finger sensor updates over 5 bpm fell from 23% to 10% on a Mac, 6% to 2% on laptops, 7% to 0% on
      * phones and 10.8% to 6.0% in the lab, every watch reference staying within the bar and lab within-bar 80.8% to 80.4%.
      * A number older than PULSE_DISPLAY_FOLLOW_FRESH_MS is not followed from: the median shows as it is.
      */
@@ -290,7 +312,7 @@ export declare class PulseDisplay {
      * by the wall time it covers, whatever the frame rate (the page pushes on every read; repeats of one number compose to
      * one pull over the same time). The number on screen moves to the smoothed value, rounded, once that is `bandBpm` or
      * more away from it. A number more than PULSE_DISPLAY_FOLLOW_FRESH_MS after the one before starts afresh. Replayed
-     * per read on received recordings (2026-11-12, smoothS 3, bandBpm 2): changes a minute 4.4 to 3.0 on Windows Chromium
+     * per read on real recordings (smoothS 3, bandBpm 2): changes a minute 4.4 to 3.0 on Windows Chromium
      * and 2.9 to 2.4 on Android Chromium at the same references within the bar; lab MAE 2.61 to 2.42 bpm.
      */
     private pushSmooth;
@@ -309,6 +331,12 @@ export declare class PulseDisplay {
         atMs: number;
     } | null): void;
     /**
+     * The person is back on the page (the host calls it on every visibilitychange to visible; READING_RETURN_ON_VISIBLE):
+     * the 30 s first-number clock restarts and the number on screen stays HELD under READING_FORCE_GAP_MS (over it, the last
+     * reading with its age), on the same clock as push and view. With no number on screen, or the state machine off, nothing changes.
+     */
+    markReturn(atMs: number): void;
+    /**
      * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
      * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
      */
@@ -320,6 +348,8 @@ export declare class PulseDisplay {
      */
     private tick;
     private onReturn;
+    /** The number on screen becomes the last reading, labelled with its age (READING_AGE_LABEL_MS); the screen measures again. */
+    private retire;
     /** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
     private steadyAdd;
     /** Rule S: the run has lasted READING_LOW_STEADY_MS of face time with no hole inside. */

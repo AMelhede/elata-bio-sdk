@@ -15,6 +15,7 @@ export function watchCameraReturn(track, onEnded, doc = document, opts = {}) {
         }
         if (doc.visibilityState !== "visible")
             return;
+        opts.onVisible?.();
         const t = track();
         if (!t || t.readyState === "ended") {
             onEnded();

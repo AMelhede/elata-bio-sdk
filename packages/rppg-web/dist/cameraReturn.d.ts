@@ -13,6 +13,8 @@ type VisibilityDoc = Pick<Document, "addEventListener" | "removeEventListener" |
 export declare const CAMERA_RETURN_STALL_MS = 6000;
 export declare function watchCameraReturn(track: () => Pick<MediaStreamTrack, "readyState"> | null | undefined, onEnded: () => void, doc?: VisibilityDoc, opts?: {
     framesSeen?: () => number;
+    /** Runs on every return to a visible page, before the camera check: the display's return step (PulseDisplay.markReturn). */
+    onVisible?: () => void;
     stallMs?: number;
     setTimer?: (f: () => void, ms: number) => unknown;
     clearTimer?: (h: unknown) => void;
