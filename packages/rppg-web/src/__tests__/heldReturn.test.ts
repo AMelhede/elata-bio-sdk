@@ -1,6 +1,6 @@
 import { PulseDisplay } from "../pulseDisplay";
 
-// Face back after a face loss (STATEMACHINE.md HELD and NO FACE rows): a number of this session 60 s old or less is
+// Face back after a face loss (the HELD and NO FACE states): a number of this session 60 s old or less is
 // current, HELD with no age label; an older one is the last reading with its age. The calls are the testbed page's own
 // (one push and one view a second, the page's display options and kind cuts), on the pattern of a received Android
 // Chromium file: a live 65 at 18 to 23 s, no face from 24 s, frames still coming.

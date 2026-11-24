@@ -140,7 +140,7 @@ export const READING_PAUSE_ON_GAP = true;
 /**
  * Return after a long gap (most long gaps on a phone are a hidden page while another app is read): after this long without
  * a frame with a face, the 30 s first-number clock restarts on frames. A number on screen READING_FORCE_GAP_MS old or less
- * stays on screen, HELD and shown as current (STATEMACHINE HELD: face back is LIVE or HELD), until a new number or the
+ * stays on screen, HELD and shown as current (face back is LIVE or HELD), until a new number or the
  * restarted clock's forced one; an older number becomes the last reading with its age. A shorter gap resumes both clocks
  * where they paused (a number over READING_FORCE_GAP_MS old still retires, as before).
  */
@@ -518,7 +518,7 @@ export class PulseDisplay {
 		// The first-number clock restarts either way, so a fresh number comes by READING_FORCE_FIRST_MS of face time after the return.
 		this.faceAtStartMs = this.faceMs;
 		this.wallAtStartMs = atMs;
-		// A number READING_FORCE_GAP_MS old or less is current (STATEMACHINE HELD): it stays on screen, no age label.
+		// A number READING_FORCE_GAP_MS old or less is current (HELD): it stays on screen, no age label.
 		if (current) {
 			this.heldThroughReturn = true;
 			return;
@@ -564,7 +564,7 @@ export class PulseDisplay {
 		this.startMs ??= nowMs;
 		this.wallAtStartMs ??= nowMs;
 		this.wallAtNewMs ??= nowMs;
-		// The age label: on a number not live, from READING_AGE_LABEL_MS (STATEMACHINE NO FACE, owner 2026-11-17); a number stored by an earlier session keeps it from the first second.
+		// The age label: on a number not live, from READING_AGE_LABEL_MS (NO FACE); a number stored by an earlier session keeps it from the first second.
 		const labelled = (h: { atMs: number }) => !(nowMs - h.atMs < READING_AGE_LABEL_MS && !(h === this.last && !this.lastFromReturn));
 		const heldOf = (h: { bpm: number; atMs: number }) => ({ bpm: h.bpm, atMs: h.atMs, agoS: Math.round((nowMs - h.atMs) / 1000), ...(labelled(h) ? { showAge: true, ageText: formatAge(nowMs - h.atMs) } : { showAge: false }) });
 		if (!faceInView) {
@@ -575,7 +575,7 @@ export class PulseDisplay {
 				return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h) } : { kind: "measuring", reason: why, state: "paused" };
 			return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
 		}
-		// A number kept through a return retires with its age once over READING_FORCE_GAP_MS old (STATEMACHINE: over 60 s a number shows its age).
+		// A number kept through a return retires with its age once over READING_FORCE_GAP_MS old (over 60 s a number shows its age).
 		if (this.heldThroughReturn && this.shown && nowMs - this.shown.atMs > READING_FORCE_GAP_MS) this.retire();
 		const b = this.best;
 		const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
@@ -625,7 +625,7 @@ export class PulseDisplay {
 		if (!this.shown) return { ...v, state: "measuring", ...(this.last && labelled(this.last) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
-		// A held number under READING_FORCE_GAP_MS shows as current, no age label (STATEMACHINE.md HELD); the age is in the view (agoS).
+		// A held number under READING_FORCE_GAP_MS shows as current, no age label (HELD); the age is in the view (agoS).
 		return { ...v, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };
 	}
 
