@@ -16,7 +16,7 @@ A checked heart rate, per device kind, with a stable public API.
 - `Reading.faceMs` (optional): the face-in-view milliseconds the host has counted since the camera opened, for a bar toward the first number.
 - Face landmarker files load from the page's own origin by default; the `elata-rppg-assets` command copies them into an app.
 - The analysis size follows the camera: an HD camera (1280x720, either way up) is read at full size, a larger one with its long side at 1280, and a smaller one at up to 640 wide.
-- The return moment: back on the page (the host's visibility listener, or `PulseDisplay.markReturn()`), the number on screen becomes the last reading and a new number comes within 30 s of face time; a number from a return carries no age label under 60 s, while a reading stored by an earlier session keeps its label.
+- The return moment: back on the page (the host's visibility listener, or `PulseDisplay.markReturn()`) or with the face back after 10 s or more, a new number comes within 30 s of face time; until then a number of this session 60 s old or less stays on screen as current (state `held`, no age label), and an older one becomes the last reading with its age. A reading stored by an earlier session keeps its label.
 
 **Breaking**
 

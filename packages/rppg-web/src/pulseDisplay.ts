@@ -138,15 +138,17 @@ export const READING_LOW_WAITS = true;
  */
 export const READING_PAUSE_ON_GAP = true;
 /**
- * Return after a long gap (most long gaps on a phone are a hidden page while another app is read): after this long without a frame with a face, the number on screen becomes the last reading with its age and the
- * 30 s first-number clock restarts on frames, whatever the number's age. A shorter gap resumes both clocks where they paused
- * (a number over READING_FORCE_GAP_MS old still retires, as before).
+ * Return after a long gap (most long gaps on a phone are a hidden page while another app is read): after this long without
+ * a frame with a face, the 30 s first-number clock restarts on frames. A number on screen READING_FORCE_GAP_MS old or less
+ * stays on screen, HELD and shown as current (STATEMACHINE HELD: face back is LIVE or HELD), until a new number or the
+ * restarted clock's forced one; an older number becomes the last reading with its age. A shorter gap resumes both clocks
+ * where they paused (a number over READING_FORCE_GAP_MS old still retires, as before).
  */
 export const READING_RETURN_RESTART_MS = 10_000;
 /**
  * The return moment: on every visibilitychange to visible (the host's own listener) and on markReturn(), the return step runs
- * whatever the frames did while the page was hidden and however short the gap: the number on screen becomes the last reading
- * and the 30 s first-number clock restarts. Without it a burst that read the whole hidden span left no hole, so no return was
+ * whatever the frames did while the page was hidden and however short the gap: the 30 s first-number clock restarts, and the
+ * number on screen stays HELD under READING_FORCE_GAP_MS or becomes the last reading with its age over it. Without it a burst that read the whole hidden span left no hole, so no return was
  * seen and the next number came at the old number's 60 s floor (41 and 46 face-s after the return in returnMoment.test.ts).
  * false: a return is seen from the frames only, as before. One constant.
  */
@@ -257,6 +259,12 @@ export class PulseDisplay {
 	private frameAtMs: number | null = null;
 	private faceAtStartMs = 0;
 	private faceAtNewMs = 0;
+	/**
+	 * A number kept on screen through a return (READING_RETURN_RESTART_MS, the return moment): the restarted first-number
+	 * clock also forces a new one, and the kept number retires with its age once over READING_FORCE_GAP_MS old. Cleared by
+	 * the next new number.
+	 */
+	private heldThroughReturn = false;
 	/** READING_FORCE_ON_WALL: the wall time at the first-number clock's start and at the newest number (null before the first call). */
 	private wallAtStartMs: number | null = null;
 	private wallAtNewMs: number | null = null;
@@ -367,6 +375,7 @@ export class PulseDisplay {
 		this.shownSource = source ?? null;
 		this.faceAtNewMs = this.faceMs;
 		this.wallAtNewMs = atMs;
+		this.heldThroughReturn = false;
 		if (this.smoothS > 0) {
 			this.pushSmooth(atMs, bpm);
 			if (this.shown) this.lastShownBpm = this.shown.bpm;
@@ -457,8 +466,8 @@ export class PulseDisplay {
 
 	/**
 	 * The person is back on the page (the host calls it on every visibilitychange to visible; READING_RETURN_ON_VISIBLE):
-	 * the number on screen becomes the last reading and the 30 s first-number clock restarts, on the same clock as push and
-	 * view. With no number on screen, or the state machine off, nothing changes.
+	 * the 30 s first-number clock restarts and the number on screen stays HELD under READING_FORCE_GAP_MS (over it, the last
+	 * reading with its age), on the same clock as push and view. With no number on screen, or the state machine off, nothing changes.
 	 */
 	markReturn(atMs: number): void {
 		if (READING_RETURN_ON_VISIBLE) this.onReturn(atMs, 0, true);
@@ -504,14 +513,28 @@ export class PulseDisplay {
 
 	private onReturn(atMs: number, awayMs: number, visible = false): void {
 		if (!this.machine || !this.shown) return;
-		if (!visible && atMs - this.shown.atMs <= READING_FORCE_GAP_MS && awayMs < READING_RETURN_RESTART_MS) return;
+		const current = atMs - this.shown.atMs <= READING_FORCE_GAP_MS;
+		if (!visible && current && awayMs < READING_RETURN_RESTART_MS) return;
+		// The first-number clock restarts either way, so a fresh number comes by READING_FORCE_FIRST_MS of face time after the return.
+		this.faceAtStartMs = this.faceMs;
+		this.wallAtStartMs = atMs;
+		// A number READING_FORCE_GAP_MS old or less is current (STATEMACHINE HELD): it stays on screen, no age label.
+		if (current) {
+			this.heldThroughReturn = true;
+			return;
+		}
+		this.retire();
+	}
+
+	/** The number on screen becomes the last reading, labelled with its age (READING_AGE_LABEL_MS); the screen measures again. */
+	private retire(): void {
+		if (!this.shown) return;
 		this.last = { bpm: this.shown.bpm, atMs: this.shown.atMs };
 		this.lastFromReturn = true;
 		this.restart();
 		this.shownTier = null;
 		this.forced = false;
-		this.faceAtStartMs = this.faceMs;
-		this.wallAtStartMs = atMs;
+		this.heldThroughReturn = false;
 	}
 
 	/** Rule S: a best joins the steady run; one more than READING_LOW_STEADY_BPM from it ends the run before it. */
@@ -552,6 +575,8 @@ export class PulseDisplay {
 				return h ? { kind: "measuring", reason: why, state: "paused", held: heldOf(h) } : { kind: "measuring", reason: why, state: "paused" };
 			return h ? { kind: "measuring", reason: why, state: "noFace", held: heldOf(h) } : { kind: "measuring", reason: why, state: "noFace" };
 		}
+		// A number kept through a return retires with its age once over READING_FORCE_GAP_MS old (STATEMACHINE: over 60 s a number shows its age).
+		if (this.heldThroughReturn && this.shown && nowMs - this.shown.atMs > READING_FORCE_GAP_MS) this.retire();
 		const b = this.best;
 		const fresh = b != null && nowMs - b.atMs <= PULSE_DISPLAY_LIVE_MS && (this.shown == null || b.atMs > this.shown.atMs);
 		// Both clocks run on face time (READING_FACE_STEP_MAX_MS): a camera that stops is not a face in view. G3: after a return
@@ -566,7 +591,7 @@ export class PulseDisplay {
 		const due =
 			this.shown == null
 				? faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallFirst || wallGap
-				: faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap;
+				: faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || wallGap || (this.heldThroughReturn && (faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || wallFirst));
 		if (due) {
 			// A due number is the most accurate one the signal gives, the first link that exists:
 			// the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
@@ -590,6 +615,7 @@ export class PulseDisplay {
 				this.forced = true;
 				this.faceAtNewMs = this.faceMs;
 				this.wallAtNewMs = nowMs;
+				this.heldThroughReturn = false;
 			}
 		}
 		const v = this.plainView(nowMs);
