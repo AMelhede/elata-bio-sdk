@@ -33,6 +33,12 @@ export type Reading = {
 	level: ReadingLevel | null;
 	/** The instruction for the person (a `./guide` advice code), present only when the person must act. */
 	guidance?: Advice;
+	/**
+	 * Face-in-view milliseconds the host has counted since the camera opened: only the time between ticks with a face in
+	 * view counts, and a gap of more than 1500 ms between two ticks counts nothing. It never decreases while the camera is
+	 * open and starts again from 0 when the camera is opened again. An app can draw a bar toward the first number from it.
+	 */
+	faceMs?: number;
 };
 
 /** What the host gives this client, answered to its hello. */

@@ -77,8 +77,8 @@ describe("inline host: client contract", () => {
 		await flush();
 		expect(got.length).toBe(4);
 		const r = got[got.length - 1];
-		expect(Object.keys(r).sort()).toEqual(["ageMs", "level", "metric", "state", "unit", "value"]);
-		expect(r).toEqual({ metric: "heart_rate", value: 72, unit: "bpm", state: "live", ageMs: 0, level: "high" });
+		expect(Object.keys(r).sort()).toEqual(["ageMs", "faceMs", "level", "metric", "state", "unit", "value"]);
+		expect(r).toEqual({ metric: "heart_rate", value: 72, unit: "bpm", state: "live", ageMs: 0, level: "high", faceMs: 750 });
 		await c.stop();
 	});
 
@@ -231,6 +231,75 @@ describe("level is a field only", () => {
 		expect(mount.querySelector("[data-rppg-guide]")?.textContent).toBe("Center your face");
 		expect(got[got.length - 1].guidance).toBe("no_face");
 		expect(got[got.length - 1].value).toBeNull();
+	});
+});
+
+describe("faceMs: face-in-view time counted by the host", () => {
+	async function started(script: { bpm: number | null; tier: number; face?: boolean }) {
+		const t = setup(script);
+		const c = await connect({ inline: t.host });
+		const got: Reading[] = [];
+		c.subscribe("heart_rate", (r) => got.push(r));
+		await c.start();
+		const step = async (ms: number) => {
+			jest.advanceTimersByTime(ms);
+			await flush();
+		};
+		return { ...t, c, got, step, last: () => got[got.length - 1].faceMs };
+	}
+
+	it("counts only the time between ticks with a face in view", async () => {
+		const script = { bpm: null as number | null, tier: 0, face: true };
+		const { got, step, last, c } = await started(script);
+		await step(250);
+		expect(last()).toBe(0);
+		await step(1000);
+		expect(last()).toBe(1000);
+		script.face = false;
+		await step(2000);
+		expect(last()).toBe(1000);
+		script.face = true;
+		await step(500);
+		expect(last()).toBe(1500);
+		for (const r of got) expect(typeof r.faceMs).toBe("number");
+		await c.stop();
+	});
+
+	it("a gap of more than 1500 ms between two ticks counts nothing", async () => {
+		const { step, last, c } = await started({ bpm: 72, tier: 6 });
+		await step(1000);
+		expect(last()).toBe(750);
+		jest.setSystemTime(Date.now() + 2000);
+		await step(250);
+		expect(last()).toBe(750);
+		await step(250);
+		expect(last()).toBe(1000);
+		await c.stop();
+	});
+
+	it("never decreases while the camera is open and starts again from 0 when it is opened again", async () => {
+		const script = { bpm: 72 as number | null, tier: 6, face: true };
+		const { host, got, step, c } = await started(script);
+		for (let i = 0; i < 40; i++) {
+			script.face = i % 3 !== 0;
+			if (i % 7 === 0) jest.setSystemTime(Date.now() + 1600);
+			await step(250);
+		}
+		const seen = got.map((r) => r.faceMs as number);
+		for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
+		expect(seen[seen.length - 1]).toBeGreaterThan(0);
+		await c.stop();
+		expect(host.cameraOpen()).toBe(false);
+		script.face = true;
+		const b = await connect({ inline: host });
+		const again: Reading[] = [];
+		b.subscribe("heart_rate", (r) => again.push(r));
+		await b.start();
+		await step(250);
+		expect(again[0].faceMs).toBe(0);
+		await step(500);
+		expect(again[again.length - 1].faceMs).toBe(500);
+		await b.stop();
 	});
 });
 

@@ -95,6 +95,29 @@ describe("client contract", () => {
 		expect(() => c.subscribe("hrv", () => {})).toThrow(expect.objectContaining({ code: "not_supported" }));
 	});
 
+	it("a reading with faceMs is delivered with it unchanged", async () => {
+		const h = normalHost();
+		const c = await connect({ inline: h.host });
+		const got: Reading[] = [];
+		c.subscribe("heart_rate", (r) => got.push(r));
+		const withFace: Reading = { ...READING, value: null, state: "measuring", level: null, faceMs: 12_250 };
+		h.reply({ protocol: 1, type: "reading", reading: withFace });
+		await flush();
+		expect(got).toEqual([withFace]);
+		expect(got[0].faceMs).toBe(12_250);
+	});
+
+	it("a reading without faceMs is still accepted", async () => {
+		const h = normalHost();
+		const c = await connect({ inline: h.host });
+		const got: Reading[] = [];
+		c.subscribe("heart_rate", (r) => got.push(r));
+		h.reply({ protocol: 1, type: "reading", reading: READING });
+		await flush();
+		expect(got).toEqual([READING]);
+		expect("faceMs" in got[0]).toBe(false);
+	});
+
 	it("a reading carrying binary data is dropped", async () => {
 		const h = normalHost();
 		const c = await connect({ inline: h.host });

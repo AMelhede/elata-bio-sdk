@@ -71,7 +71,14 @@ type Camera = {
 	display: PulseDisplay;
 	guide: PulseGuide;
 	release: (() => void)[];
+	/** Face-in-view milliseconds counted since this camera opened (Reading.faceMs). */
+	faceMs: number;
+	/** The time of the last tick, or null before the first. */
+	lastTickMs: number | null;
 };
+
+/** The longest gap between two ticks that still counts toward faceMs. */
+const FACE_GAP_MS = 1500;
 
 /** The reading of `view` at `nowMs`. `guidance` is the advice code when the person must act, else left out. */
 export function readingOf(view: PulseDisplayView, nowMs: number, guidance: Advice | null): Reading {
@@ -174,10 +181,13 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const m = cam.session.getMetrics();
 		const rd = m.reading ?? null;
 		cam.display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+		const gapMs = cam.lastTickMs == null ? 0 : now - cam.lastTickMs;
+		if (gapMs > 0 && gapMs <= FACE_GAP_MS && m.faceInView !== false) cam.faceMs += gapMs;
+		cam.lastTickMs = now;
 		const view = cam.display.view(now, m.faceInView ?? true);
 		const g = cam.guide.next(now, cam.session.getGuideInput(now), view.kind === "live");
 		cam.guideLine.textContent = g.text ?? "";
-		const reading = readingOf(view, now, g.text != null ? g.advice : null);
+		const reading: Reading = { ...readingOf(view, now, g.text != null ? g.advice : null), faceMs: cam.faceMs };
 		for (const c of conns) if (c.started && c.on.has("heart_rate")) c.pipe.post({ protocol: PROTOCOL, type: "reading", reading });
 	};
 
@@ -226,7 +236,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindDisplayOptions(kind));
 		const last = session.getLastReading();
 		if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs });
-		const cam: Camera = { stream, video, guideLine, session, display, guide: new PulseGuide(), release: [] };
+		const cam: Camera = { stream, video, guideLine, session, display, guide: new PulseGuide(), release: [], faceMs: 0, lastTickMs: null };
 		if (typeof navigator !== "undefined" && typeof document !== "undefined") {
 			cam.release.push(keepScreenOn(navigator, document, () => {}));
 			cam.release.push(

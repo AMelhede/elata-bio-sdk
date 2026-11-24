@@ -49,11 +49,20 @@ off();
 await elata.stop(); // the camera closes when the last client stops
 ```
 
-A reading is `{ metric, value, unit, state, ageMs, level, guidance? }`: `value` is the number to show or null, `state`
+A reading is `{ metric, value, unit, state, ageMs, level, guidance?, faceMs? }`: `value` is the number to show or null, `state`
 and `ageMs` say whether it is live or held and how old it is, and `guidance` is the `./guide` advice code when the person
 must act. `level` (low, medium, high or null) is for the app's own logic; the host never draws it. Every message carries
 `protocol: 1` and only numbers, strings and plain objects; a message in another protocol is refused. In an app frame,
 `connect({ appId, want: ["heart_rate"] })` takes the port the shell hands it with `host.serve(iframe, { appId })`.
+
+`faceMs` (optional) is the face-in-view time in milliseconds the host has counted since the camera opened; it never
+decreases while the camera is open, so an app can draw a bar toward the first number from it:
+
+```ts
+elata.subscribe("heart_rate", (r) => {
+	if (r.value == null && r.faceMs != null) drawBar(Math.min(1, r.faceMs / 30000));
+});
+```
 
 ## The pulse check
 
