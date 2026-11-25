@@ -259,6 +259,9 @@ export class PulseDisplay {
 	private frameAtMs: number | null = null;
 	private faceAtStartMs = 0;
 	private faceAtNewMs = 0;
+	/** faceFrom: the moment the camera's first frame was there, credited as face time at the first call with a face (null: none pending). */
+	private faceFromMs: number | null = null;
+	private firstCallMs: number | null = null;
 	/**
 	 * A number kept on screen through a return (READING_RETURN_RESTART_MS, the return moment): the restarted first-number
 	 * clock also forces a new one, and the kept number retires with its age once over READING_FORCE_GAP_MS old. Cleared by
@@ -465,6 +468,19 @@ export class PulseDisplay {
 	}
 
 	/**
+	 * The moment the camera's first frame was there, on the same clock as push and view, before the first call. The face
+	 * clock starts from it: if the first call that says whether a face is in view says yes, the time from `atMs` to the
+	 * first call counts as face time. The start-up between them (face finder and engine loading, the first detection) is
+	 * the device's wait, not the person's, so the forced first number comes by READING_FORCE_FIRST_MS from the first frame
+	 * on every device, however slow its start-up. A first call with no face credits nothing (no face time is claimed
+	 * unseen). A no-op once a call has been made.
+	 */
+	faceFrom(atMs: number): void {
+		if (this.tickMs != null || !Number.isFinite(atMs)) return;
+		this.faceFromMs = atMs;
+	}
+
+	/**
 	 * The person is back on the page (the host calls it on every visibilitychange to visible; READING_RETURN_ON_VISIBLE):
 	 * the 30 s first-number clock restarts and the number on screen stays HELD under READING_FORCE_GAP_MS (over it, the last
 	 * reading with its age), on the same clock as push and view. With no number on screen, or the state machine off, nothing changes.
@@ -490,6 +506,16 @@ export class PulseDisplay {
 	 * becomes the last reading with its age and the first-number clock restarts, as at a session start.
 	 */
 	private tick(atMs: number, face: boolean | null): void {
+		this.firstCallMs ??= atMs;
+		if (this.faceFromMs != null && face != null) {
+			// faceFrom: the start-up before the first call is face time when the first face verdict is a face.
+			if (face && this.firstCallMs > this.faceFromMs) {
+				this.faceMs += this.firstCallMs - this.faceFromMs;
+				this.wallAtStartMs ??= this.faceFromMs;
+				this.wallAtNewMs ??= this.faceFromMs;
+			}
+			this.faceFromMs = null;
+		}
 		const step = this.tickMs == null ? null : atMs - this.tickMs;
 		const steady = step != null && step >= 0 && step <= READING_FACE_STEP_MAX_MS;
 		if (face !== false && this.tickFace && steady && step != null) this.faceMs += step;
@@ -686,6 +712,8 @@ export class PulseDisplay {
 
 	reset(): void {
 		this.faceMs = 0;
+		this.faceFromMs = null;
+		this.firstCallMs = null;
 		this.steps = [];
 		this.tickMs = null;
 		this.tickFace = true;

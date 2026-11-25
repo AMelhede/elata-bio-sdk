@@ -71,8 +71,10 @@ type Camera = {
 	display: PulseDisplay;
 	guide: PulseGuide;
 	release: (() => void)[];
-	/** Face-in-view milliseconds counted since this camera opened (Reading.faceMs). */
+	/** Face-in-view milliseconds counted since this camera opened (Reading.faceMs), from its first frame (firstFrameMs). */
 	faceMs: number;
+	/** When the camera's first frame was there (loadeddata), or null if unknown; credited as face time at the first tick with a face. */
+	firstFrameMs: number | null;
 	/** The time of the last tick, or null before the first. */
 	lastTickMs: number | null;
 };
@@ -181,8 +183,10 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const m = cam.session.getMetrics();
 		const rd = m.reading ?? null;
 		cam.display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
-		const gapMs = cam.lastTickMs == null ? 0 : now - cam.lastTickMs;
-		if (gapMs > 0 && gapMs <= FACE_GAP_MS && m.faceInView !== false) cam.faceMs += gapMs;
+		// The first tick: the start-up since the camera's first frame is face time when a face is in view (PulseDisplay.faceFrom).
+		const gapMs = cam.lastTickMs == null ? (cam.firstFrameMs != null && m.faceInView !== false ? Math.max(0, now - cam.firstFrameMs) : 0) : now - cam.lastTickMs;
+		const startup = cam.lastTickMs == null;
+		if (gapMs > 0 && (startup || gapMs <= FACE_GAP_MS) && m.faceInView !== false) cam.faceMs += gapMs;
 		cam.lastTickMs = now;
 		const view = cam.display.view(now, m.faceInView ?? true);
 		const g = cam.guide.next(now, cam.session.getGuideInput(now), view.kind === "live");
@@ -211,6 +215,13 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		video.muted = true;
 		video.autoplay = true;
 		video.setAttribute("playsinline", "");
+		// The face clock starts at the camera's first frame, not when the face finder and engine are ready (their loading
+		// is the device's start-up, not the person's wait): the forced first number comes by 30 s from this moment.
+		const frame: { atMs: number | null } = { atMs: null };
+		const onFrame = () => {
+			frame.atMs ??= Date.now();
+		};
+		video.addEventListener("loadeddata", onFrame, { once: true });
 		video.srcObject = stream;
 		const guideLine = document.createElement("p");
 		guideLine.setAttribute("data-rppg-guide", "");
@@ -218,6 +229,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		let session: HostSession | null = null;
 		try {
 			await Promise.resolve(video.play()).catch(() => {});
+			if (video.readyState >= 2) onFrame();
 			session = await buildSession({
 				video,
 				wasmJsUrl: options.assets?.wasmJsUrl,
@@ -234,9 +246,11 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		}
 		const kd = session.getKindDefaults();
 		const display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindDisplayOptions(kind));
+		video.removeEventListener("loadeddata", onFrame);
+		if (frame.atMs != null) display.faceFrom(frame.atMs);
 		const last = session.getLastReading();
 		if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs });
-		const cam: Camera = { stream, video, guideLine, session, display, guide: new PulseGuide(), release: [], faceMs: 0, lastTickMs: null };
+		const cam: Camera = { stream, video, guideLine, session, display, guide: new PulseGuide(), release: [], faceMs: 0, firstFrameMs: frame.atMs, lastTickMs: null };
 		if (typeof navigator !== "undefined" && typeof document !== "undefined") {
 			cam.release.push(keepScreenOn(navigator, document, () => {}));
 			cam.release.push(
