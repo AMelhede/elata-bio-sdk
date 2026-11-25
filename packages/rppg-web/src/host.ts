@@ -35,8 +35,8 @@ export type HostSession = Pick<RppgSession, "start" | "dispose" | "getMetrics" |
 export type RppgHostOptions = {
 	/** Where the host draws the camera preview and the guidance line. */
 	mount: HTMLElement;
-	/** Where the engine and the face finder load from. */
-	assets?: { wasmJsUrl?: string; wasmBinaryUrl?: string; landmarker?: LoadFaceLandmarkerOptions };
+	/** Where the engine and the face finder load from; `nowebgl` is the WebGL-free face finder's folder, used only without WebGL. */
+	assets?: { wasmJsUrl?: string; wasmBinaryUrl?: string; landmarker?: LoadFaceLandmarkerOptions; nowebgl?: { assetBase?: string } };
 	/** The metrics this host gives, ["heart_rate"] by default (the only one it measures). */
 	metrics?: MetricName[];
 	/** How often a reading goes to the clients, 250 ms by default. */
@@ -235,6 +235,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 				wasmJsUrl: options.assets?.wasmJsUrl,
 				wasmBinaryUrl: options.assets?.wasmBinaryUrl,
 				landmarkerAssets: options.assets?.landmarker,
+				...(options.assets?.nowebgl ? { noWebglAssets: options.assets.nowebgl } : {}),
 			});
 			await session.start();
 		} catch (e) {

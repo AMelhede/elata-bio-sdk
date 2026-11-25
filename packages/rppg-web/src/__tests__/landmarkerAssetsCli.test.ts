@@ -1,4 +1,5 @@
 import { DEFAULT_LANDMARKER_ASSET_BASE, GOOGLE_HOSTED_LANDMARKER, LANDMARKER_MODEL_FILE } from "../mediapipeLoader";
+import { DEFAULT_NOWEBGL_ASSET_BASE, NOWEBGL_FILES } from "../boxFinder";
 
 // The asset installer (bin/elata-rppg-assets.cjs) puts the landmarker's files where the session loads
 // them by default. No real network here: the downloader is a stub.
@@ -88,6 +89,47 @@ describe("elata-rppg-assets", () => {
 		const old = fakeApp("0.10.14");
 		await expect(cli.installLandmarkerAssets(path.join(old, "public"), { fromDir: old, download })).rejects.toThrow(/0\.10\.14 is installed/);
 		expect(download).not.toHaveBeenCalled();
+	});
+
+	it("the no-WebGL folder stays in sync with the finder's default folder and file names", () => {
+		expect(`/${cli.NOWEBGL_SUBDIR.split(path.sep).join("/")}`).toBe(DEFAULT_NOWEBGL_ASSET_BASE);
+		expect([...cli.ORT_FILES, cli.BOX_MODEL_FILE]).toEqual([...NOWEBGL_FILES]);
+		expect(cli.BOX_MODEL_SHA256).toMatch(/^[0-9a-f]{64}$/);
+	});
+
+	it("without onnxruntime-web the no-WebGL folder is skipped and nothing is fetched for it", async () => {
+		const app = fakeApp();
+		const download = jest.fn(async () => MODEL);
+		const r = await cli.installLandmarkerAssets(path.join(app, "public"), { fromDir: app, download, expectedSha256: sha(MODEL) });
+		expect(r.nowebgl).toBeNull();
+		expect(download).toHaveBeenCalledTimes(1);
+		expect(download).toHaveBeenCalledWith(cli.MODEL_URL);
+		expect(fs.existsSync(path.join(app, "public", "elata-rppg", "nowebgl"))).toBe(false);
+	});
+
+	it("with onnxruntime-web the runtime is copied and the box model fetched once, checked by its hash", async () => {
+		const app = fakeApp();
+		const ort = path.join(app, "node_modules", "onnxruntime-web");
+		fs.mkdirSync(path.join(ort, "dist"), { recursive: true });
+		fs.writeFileSync(path.join(ort, "package.json"), JSON.stringify({ name: "onnxruntime-web", version: cli.ORT_VERSION }));
+		for (const f of cli.ORT_FILES) fs.writeFileSync(path.join(ort, "dist", f), `stub ${f}`);
+		const BOX = Buffer.from("stub box model");
+		const download = jest.fn(async (url: string) => (url === cli.BOX_MODEL_URL ? BOX : MODEL));
+		const opts = { fromDir: app, download, expectedSha256: sha(MODEL), expectedBoxSha256: sha(BOX) };
+		const first = await cli.installLandmarkerAssets(path.join(app, "public"), opts);
+		const dir = path.join(app, "public", "elata-rppg", "nowebgl");
+		expect(first.nowebgl.dir).toBe(dir);
+		expect(first.nowebgl.copied).toEqual(cli.ORT_FILES);
+		expect(first.nowebgl.downloaded).toBe(true);
+		expect(fs.readFileSync(path.join(dir, cli.BOX_MODEL_FILE)).equals(BOX)).toBe(true);
+		const second = await cli.installLandmarkerAssets(path.join(app, "public"), opts);
+		expect(second.nowebgl.copied).toEqual([]);
+		expect(second.nowebgl.downloaded).toBe(false);
+		expect(download).toHaveBeenCalledTimes(2);
+		await expect(
+			cli.installNoWebglAssets(path.join(app, "other"), { fromDir: app, download: async () => Buffer.from("tampered") }),
+		).rejects.toThrow(/sha256 mismatch/);
+		expect(fs.existsSync(path.join(app, "other", "elata-rppg", "nowebgl", cli.BOX_MODEL_FILE))).toBe(false);
 	});
 
 	it("needs a public folder", async () => {

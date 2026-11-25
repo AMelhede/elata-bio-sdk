@@ -68,6 +68,7 @@ export function meter(
 export type Advice =
 	| "no_camera"
 	| "no_face"
+	| "no_face_finder"
 	| "backlit"
 	| "night_light"
 	| "more_light"
@@ -81,6 +82,8 @@ export type Advice =
 export const ADVICE_TEXT: Record<Advice, string> = {
 	no_camera: "Starting camera",
 	no_face: "No face in view",
+	no_face_finder:
+		"This browser cannot track your face here. Turn on hardware acceleration in its settings, or use another browser or your phone",
 	backlit: "Light is behind you. Turn to face it",
 	night_light: "Turn off night light",
 	brighter_screen: "Turn screen brightness all the way up",
@@ -95,6 +98,7 @@ export const ADVICE_TEXT: Record<Advice, string> = {
 export function needsYou(a: Advice): boolean {
 	return (
 		a === "no_face" ||
+		a === "no_face_finder" ||
 		a === "backlit" ||
 		a === "night_light" ||
 		a === "brighter_screen" ||
@@ -123,6 +127,8 @@ export interface CoachInput {
 	readonly exposureKnown?: boolean;
 	/** Red clipped on LIGHT_CLIP_MAX or more of the face (lightLevel.ts faceRedClip): more light can only make it worse. */
 	readonly burnt?: boolean;
+	/** No face finder can run in this browser (no WebGL and the WebGL-free finder did not load): no face is ever found. */
+	readonly noFaceFinder?: boolean;
 }
 
 /** A camera starved of light: its exposure (Chrome exposureTime, 100 microsecond units) is a frame long at 30 fps or more. */
@@ -216,6 +222,8 @@ export function adviceFor(s: CoachInput): Advice {
 function adviceUnburnt(s: CoachInput): Advice {
 	if (s.hasNumber) return "still";
 	if (!s.light) return "no_camera";
+	// No face can be found here whatever the person does: say why, not where to put the face.
+	if (!s.faceFound && s.noFaceFinder === true) return "no_face_finder";
 	const { face, centre, room } = s.light;
 	if (
 		!s.faceFound &&

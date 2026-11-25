@@ -189,6 +189,30 @@ describe("the return moment on the host", () => {
 	});
 });
 
+describe("the no-WebGL finder's folder", () => {
+	it("assets.nowebgl reaches the session as noWebglAssets; without it the session gets no such option", async () => {
+		for (const nowebgl of [{ assetBase: "/static/nw" }, undefined]) {
+			const mount = document.createElement("div");
+			document.body.append(mount);
+			const seen: Record<string, unknown>[] = [];
+			const host = createRppgHost({
+				mount,
+				openCamera: async () => fakeStream().stream,
+				assets: nowebgl ? { nowebgl } : {},
+				createSession: async (o) => {
+					seen.push(o as unknown as Record<string, unknown>);
+					return fakeSession({ bpm: null, tier: 0 }) as unknown as HostSession;
+				},
+			});
+			const c = await connect({ inline: host });
+			await c.start();
+			expect(seen[0].noWebglAssets).toEqual(nowebgl);
+			expect("noWebglAssets" in seen[0]).toBe(nowebgl != null);
+			await c.stop();
+		}
+	});
+});
+
 describe("protocol version on the host", () => {
 	it("a hello in another protocol is refused with code protocol and gets no welcome", async () => {
 		const { host } = setup({ bpm: 72, tier: 6 });

@@ -517,6 +517,18 @@ It copies the bundle and WASM from `node_modules` into `public/elata-rppg/landma
 downloads `face_landmarker.task` from Google's model URL, checked against a pinned sha256 (it
 fails on a mismatch); this package ships no model weights. Re-runs make no request once the file is in place.
 
+**Browsers with no WebGL (no extra request elsewhere):** the landmarker needs WebGL. With `faceMesh: "auto"` the
+session asks for a WebGL context first; when there is none (hardware acceleration off, a blocklisted GPU, some
+virtual machines) it loads a WebGL-free face box finder instead, from the page's own origin, `/elata-rppg/nowebgl/`
+(pass `noWebglAssets: { assetBase: "/your/folder" }` to `createRppgSession`, or `assets.nowebgl` to
+`createRppgHost`). With WebGL nothing changes and that folder is never requested. To serve it, also
+`npm i -D onnxruntime-web@1.31.1` before `elata-rppg-assets`: it then copies `ort.wasm.min.mjs`,
+`ort-wasm-simd-threaded.mjs` and `ort-wasm-simd-threaded.wasm` from it and downloads `ultraface-rfb-320.onnx`
+(UltraFace RFB-320, MIT, from the ONNX model zoo, pinned sha256): about 16 MB, 5 MB gzipped, fetched only by a
+browser with no WebGL. Without onnxruntime-web the command skips that folder. On the box finder blinks are not
+checked (a box has no eyes). If the box finder cannot load, `getGuideInput()` carries `noFaceFinder: true` and the
+guide's advice is `no_face_finder` ("This browser cannot track your face here. ..."), the reading's `guidance` too.
+
 **Model licence:** `face_landmarker.task` is Google's MediaPipe Face Landmarker (BlazeFace detector, Face Mesh V2 landmarks, blendshape head), licensed Apache 2.0 per Google's bundled model cards. Model card and files: <https://huggingface.co/litert-community/MediaPipe-FaceLandmarker> (byte-identical to Google's `storage.googleapis.com/mediapipe-models` file). It runs on the device and sends nothing.
 
 **Multi-ROI fusion (on by default):** in `face_mesh` mode the session runs CHROM +

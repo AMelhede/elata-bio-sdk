@@ -16,6 +16,8 @@ import {
 	writeLastReading,
 } from "./lastRate";
 import { loadFaceLandmarker, type FaceLandmarkerLike, type LoadFaceLandmarkerOptions } from "./mediapipeLoader";
+import { loadBoxFinder } from "./boxFinder";
+import { faceFinderFor, probeWebgl } from "./webglProbe";
 import { type DeviceKindInput, type KindDefaults, kindDefaults } from "./kindDefaults";
 import {
 	PulseCheck,
@@ -254,7 +256,9 @@ export type CreateRppgSessionOptions = Omit<
 	 *   Falls back to `"off"` (video_frame mode) silently if MediaPipe fails to
 	 *   load. Check `diagnostics.faceTrackingMode` to confirm which mode is
 	 *   active: `"face_mesh"` means MediaPipe loaded; `"video_frame"` means it
-	 *   fell back.
+	 *   fell back. With no WebGL in the browser (the landmarker cannot run there) it loads a WebGL-free face
+	 *   box finder from `noWebglAssets` instead; if that cannot load either, the guide input says so
+	 *   (`noFaceFinder`, advice `no_face_finder`).
 	 * - A `FaceLandmarkerLike` instance — bring your own pre-loaded FaceLandmarker.
 	 */
 	faceMesh?: FaceLandmarkerLike | "auto" | "off";
@@ -264,6 +268,11 @@ export type CreateRppgSessionOptions = Omit<
 	 * GOOGLE_HOSTED_LANDMARKER to opt in to Google's hosts.
 	 */
 	landmarkerAssets?: LoadFaceLandmarkerOptions;
+	/**
+	 * Where the WebGL-free face finder's files are loaded from (with `faceMesh: "auto"`, only in a browser with no
+	 * WebGL). Default: the page's own origin, "/elata-rppg/nowebgl" (the elata-rppg-assets command fills it).
+	 */
+	noWebglAssets?: { assetBase?: string };
 	ensureVideoPlayback?: boolean;
 	videoPlaybackTimeoutMs?: number;
 	enableTracker?:
@@ -321,6 +330,8 @@ type SessionInternals = {
 	waveformController?: WaveformReconstructionController;
 	/** Run once when the session is disposed. */
 	onDispose?: () => void;
+	/** No face finder can run here: no WebGL and the WebGL-free finder did not load (the guide's noFaceFinder). */
+	noFaceFinder?: boolean;
 	pulseCheck?: PulseCheck | null;
 	/** With `passive`, the passive reader fed from the pulse check. */
 	passive?: PassiveReader | null;
@@ -530,6 +541,7 @@ export class RppgSession {
 			exposureKnown: exposure != null,
 			burnt: (this.light().faceRedClip ?? 0) >= LIGHT_CLIP_MAX,
 			searchingMs: this.searchSince == null ? 0 : nowMs - this.searchSince,
+			...(this.internals.noFaceFinder ? { noFaceFinder: true } : {}),
 		};
 	}
 
@@ -892,10 +904,11 @@ export async function createRppgSession(
 	};
 	let pulseCheck = sessionPulseCheck(checkOptions);
 
-	const faceMeshResult = await resolveFaceMesh(options.faceMesh, options.landmarkerAssets);
+	const faceMeshResult = await resolveFaceMesh(options.faceMesh, options.landmarkerAssets, options.noWebglAssets);
 	if (faceMeshResult.error) pendingErrors.push(faceMeshResult.error);
-	// Rebuilt before any frame, so nothing is lost: without the mesh blinkGate would withhold every rate.
-	if (pulseCheck && faceMeshResult.faceMesh && kind.rules.blinkGate)
+	// Rebuilt before any frame, so nothing is lost: without the mesh blinkGate would withhold every rate. The box finder
+	// gives no eyes, so on its path blinkGate stays off.
+	if (pulseCheck && faceMeshResult.faceMesh && kind.rules.blinkGate && faceMeshResult.finder !== "box")
 		pulseCheck = sessionPulseCheck({ ...checkOptions, rules: kind.rules });
 	// Passive readings made (option backgroundEveryMs reads it to know a burst's reading stood).
 	let passiveMade = 0;
@@ -1044,6 +1057,7 @@ export async function createRppgSession(
 			light: options.light === true && pulseCheck != null,
 			backendDegraded: backendResult.mode !== "wasm",
 			faceTrackingDegraded: faceMeshResult.error != null,
+			noFaceFinder: faceMeshResult.noFaceFinder,
 			waveformController,
 			beforeStart: async () => {
 				await waveformController?.init();
@@ -1096,12 +1110,20 @@ export function sessionPulseCheck(
 	return new PulseCheck(opts);
 }
 
+/**
+ * The face finder for these options. "auto": the landmarker, unless the browser gives no WebGL context (webglProbe.ts):
+ * then the WebGL-free box finder (boxFinder.ts) from `noWebglAssets`; if it cannot load, the landmarker as before, a
+ * face_mesh_init_failed error saying why, and noFaceFinder so the guide tells the person this browser cannot track a face.
+ */
 async function resolveFaceMesh(
 	faceMeshOption: CreateRppgSessionOptions["faceMesh"],
 	landmarkerAssets?: LoadFaceLandmarkerOptions,
+	noWebglAssets?: { assetBase?: string },
 ): Promise<{
 	faceMesh: FaceLandmarkerLike | null;
 	error: RppgSessionError | null;
+	finder?: "landmarks" | "box";
+	noFaceFinder?: boolean;
 }> {
 	if (faceMeshOption && faceMeshOption !== "auto" && faceMeshOption !== "off") {
 		return { faceMesh: faceMeshOption, error: null };
@@ -1110,13 +1132,30 @@ async function resolveFaceMesh(
 		return { faceMesh: null, error: null };
 	}
 
+	const disabled = typeof window !== "undefined" && (window as { __ELATA_DISABLE_FACEMESH?: unknown }).__ELATA_DISABLE_FACEMESH;
+	let boxError: RppgSessionError | null = null;
+	if (!disabled && faceFinderFor(probeWebgl()) === "box") {
+		try {
+			return { faceMesh: await loadBoxFinder(noWebglAssets), error: null, finder: "box" };
+		} catch (cause) {
+			boxError = {
+				code: "face_mesh_init_failed",
+				stage: "face_mesh",
+				message: `No WebGL here, and the WebGL-free face finder did not load: ${cause instanceof Error ? cause.message : String(cause)}`.slice(0, 300),
+				timestampMs: Date.now(),
+				cause,
+			};
+		}
+	}
+
 	try {
 		const faceMesh = await loadFaceLandmarker(landmarkerAssets);
-		return { faceMesh, error: null };
+		return boxError ? { faceMesh, error: boxError, noFaceFinder: true } : { faceMesh, error: null };
 	} catch (cause) {
 		return {
+			...(boxError ? { noFaceFinder: true } : {}),
 			faceMesh: null,
-			error: {
+			error: boxError ?? {
 				code: "face_mesh_init_failed",
 				stage: "face_mesh",
 				message:
