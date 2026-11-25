@@ -181,6 +181,26 @@ assert.equal(snapshot.normalizedError?.code, "backend_unavailable");
 const normalized = normalizeRppgError(null, diagnostics);
 assert.equal(normalized?.code, "backend_unavailable");
 
+const root = await import("@elata-biosciences/rppg-web");
+assert.equal(root.serializePulseCheckRecording, undefined);
+assert.equal(root.parsePulseCheckRecording, undefined);
+const host = await import("@elata-biosciences/rppg-web/host");
+const recording = {
+  format: "rppg-web/pulse-check-inputs",
+  version: 1,
+  rules: {},
+  seconds: 300,
+  dropped: 0,
+  events: [["s", NaN], ["s", -0], ["s", Infinity], ["s", -Infinity], ["s", 1.5]],
+};
+const back = host.parsePulseCheckRecording(host.serializePulseCheckRecording(recording));
+assert.ok(Number.isNaN(back.events[0][1]));
+assert.ok(Object.is(back.events[1][1], -0));
+assert.equal(back.events[2][1], Infinity);
+assert.equal(back.events[3][1], -Infinity);
+assert.equal(back.events[4][1], 1.5);
+assert.throws(() => host.parsePulseCheckRecording("{\\"format\\":\\"other\\"}"));
+
 console.log("[rppg-web] Consumer Node smoke passed.");
 `,
 	);

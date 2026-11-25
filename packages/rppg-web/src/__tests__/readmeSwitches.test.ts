@@ -40,4 +40,13 @@ describe("README and llms.txt", () => {
 		expect(readme.slice(0, readme.indexOf("## The engine and the session"))).not.toMatch(own);
 		expect(llms).not.toMatch(own);
 	});
+	it("every entry point the README or llms.txt names is one package.json exports", () => {
+		const doors = new Set(Object.keys(pkg.exports));
+		for (const text of [readme, llms]) {
+			for (const m of text.matchAll(/@elata-biosciences\/rppg-web\/([a-z][\w-]*)/g)) {
+				if (m[1] === "pkg") continue;
+				expect(doors.has(`./${m[1]}`)).toBe(true);
+			}
+		}
+	});
 });

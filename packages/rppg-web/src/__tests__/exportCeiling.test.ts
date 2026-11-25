@@ -54,11 +54,14 @@ const HOST_ENTRY = [
 	"InlineHost",
 	"PROTOCOL",
 	"Pipe",
+	"PulseCheckRecording",
 	"RppgHost",
 	"RppgHostOptions",
 	"cameraErrorCode",
 	"createRppgHost",
+	"parsePulseCheckRecording",
 	"readingOf",
+	"serializePulseCheckRecording",
 ];
 
 function exportedNames(file: string): string[] {

@@ -23,7 +23,7 @@ under a sub-path (see Vite Config below).
 | `@elata-biosciences/rppg-web/guide` | `PulseGuide`, the one instruction to show the person. | Covered. |
 | `@elata-biosciences/rppg-web/camera` | Camera helpers (`keepScreenOn`, `watchCameraReturn`, `hdFallback`, the grey-camera switch). | Covered. |
 | `@elata-biosciences/rppg-web/client` | `connect`: an app asks a host for metrics and receives readings. No engine, camera code or face finder. | Covered. |
-| `@elata-biosciences/rppg-web/host` | `createRppgHost`: the camera, engine and display behind the client. | Not covered: it may change in a minor release. |
+| `@elata-biosciences/rppg-web/host` | `createRppgHost`: the camera, engine and display behind the client, and the recording writer and reader (`serializePulseCheckRecording`, `parsePulseCheckRecording`). | Not covered: it may change in a minor release. |
 
 Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`,
 `ReadingLevel`, `PulseReading` and `PulseCheckState` (what to put on screen); `kindDisplayOptions`,
@@ -154,9 +154,11 @@ age, `agoS`). It changes no reading.
 
 ## Recording what the check was fed, and replaying it
 
-`recordPulseCheckInputs: true` keeps what the check was fed, bounded, so the same session can be replayed offline with
-other rules. The format is JSON with `format: "rppg-web/pulse-check-inputs"`
-(`serializePulseCheckRecording`, `parsePulseCheckRecording`); a replay refuses another format or version.
+`recordPulseCheckInputs: true` keeps what the check was fed, bounded. The format is JSON with
+`format: "rppg-web/pulse-check-inputs"`. Write and read it with `serializePulseCheckRecording` and
+`parsePulseCheckRecording`, imported from `@elata-biosciences/rppg-web/host` (plain `JSON.stringify` loses `NaN` and
+`-0`); a parse refuses another format or version. The format carries its own `version` and is not covered by the stability
+promise.
 
 ## The engine and the session
 

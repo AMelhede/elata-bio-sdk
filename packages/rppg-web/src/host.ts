@@ -28,6 +28,7 @@ import { type Advice, PulseGuide } from "./pulseGuide";
 import { type CreateRppgSessionOptions, createRppgSession, type RppgSession } from "./rppgSession";
 
 export { PROTOCOL, type Pipe, type InlineHost } from "./protocol";
+export { serializePulseCheckRecording, parsePulseCheckRecording, type PulseCheckRecording } from "./pulseCheckRecording";
 
 /** What the host uses of a session. */
 export type HostSession = Pick<RppgSession, "start" | "dispose" | "getMetrics" | "getGuideInput" | "getLastReading" | "getKindDefaults">;
