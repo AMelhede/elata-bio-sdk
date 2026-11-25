@@ -49,4 +49,8 @@ describe("README and llms.txt", () => {
 			}
 		}
 	});
+	it("names the face-time counter an app draws a first-number bar from, on both doors", () => {
+		expect(readme).toMatch(/`faceMs`/);
+		expect(readme).toMatch(/`display\.faceTimeMs\(\)`/);
+	});
 });

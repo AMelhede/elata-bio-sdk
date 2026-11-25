@@ -150,7 +150,9 @@ control; it returns false when there was no storage to clear. A private window o
 `PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push
 `session.getMetrics().bpm` (or null) with the time; `view(now)` gives `measuring`, `live` (the median of the numbers
 of the last 5 s), `recent` (no new number for over 5 s, up to 10 s: show it greyed) or `last` (older: show it with its
-age, `agoS`). It changes no reading.
+age, `agoS`). It changes no reading. `display.faceTimeMs()` is the face-in-view time the display has counted, in
+milliseconds (the same clock as `faceMs` on `./client`): an app that wants a bar toward the first number draws it from
+that, or from nothing, as it likes.
 
 ## Recording what the check was fed, and replaying it
 
