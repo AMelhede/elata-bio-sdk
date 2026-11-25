@@ -132,7 +132,7 @@ describe("the face finder by WebGL", () => {
 		for (let t = 500; t <= 5000; t += 500) g = guide.next(t, lit, false);
 		expect(g.advice).toBe("no_face_finder");
 		expect(g.text).toBe(ADVICE_TEXT.no_face_finder);
-		expect(g.text).toMatch(/Use a different browser to read your face/);
+		expect(g.text).toMatch(/Use a different browser to get a reading/);
 		expect(g.text).not.toBe(ADVICE_TEXT.no_face);
 		await s.dispose();
 	});

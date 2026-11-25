@@ -529,7 +529,7 @@ virtual machines) it loads a WebGL-free face box finder instead, from the page's
 (UltraFace RFB-320, MIT, from the ONNX model zoo, pinned sha256): about 16 MB, 5 MB gzipped, fetched only by a
 browser with no WebGL. Without onnxruntime-web the command skips that folder. On the box finder blinks are not
 checked (a box has no eyes). If the box finder cannot load, `getGuideInput()` carries `noFaceFinder: true` and the
-guide's advice is `no_face_finder` ("Use a different browser to read your face"), the reading's `guidance` too.
+guide's advice is `no_face_finder` ("Use a different browser to get a reading"), the reading's `guidance` too.
 
 **Model licence:** `face_landmarker.task` is Google's MediaPipe Face Landmarker (BlazeFace detector, Face Mesh V2 landmarks, blendshape head), licensed Apache 2.0 per Google's bundled model cards. Model card and files: <https://huggingface.co/litert-community/MediaPipe-FaceLandmarker> (byte-identical to Google's `storage.googleapis.com/mediapipe-models` file). It runs on the device and sends nothing.
 
