@@ -72,4 +72,14 @@ describe("README and llms.txt", () => {
 		expect(readme).not.toMatch(/initEegWasm/);
 		expect(readme).not.toMatch(/create-elata-demo/);
 	});
+	it("states the true limits: first number about 30 s and never before 25 s, best passed in the sample, 24 h last reading, no lockstep claim, repo-only files named", () => {
+		expect(readme).toMatch(/about 30 s of face time \(never before 25 s\)/);
+		expect(readme).toMatch(/display\.push\(now, rd\?\.bpm \?\? null, rd\?\.tier \?\? null, rd\?\.bpm \?\? null/);
+		expect(readme).toMatch(/null when it is over 24 h old/);
+		expect(llms).toMatch(/null when it is over 24 h old/);
+		expect(readme).not.toMatch(/tested in\s+lockstep/);
+		expect(readme).toMatch(/not in the package/);
+		expect(readme).not.toMatch(/none older than a year/);
+		expect(llms).not.toMatch(/none older than a year/);
+	});
 });

@@ -1,8 +1,8 @@
 # @elata-biosciences/rppg-web
 
 Elata's rPPG web SDK (MIT licence): heart rate from a camera in the browser. A session shows a rate only while the
-camera shows a real pulse on a face (the pulse check), so a face with no pulse, a photo or an empty frame is held back from a rate by the pulse check. The display's first
-number is the one exception: at 30 s of face time it shows the best estimate it has, so a photo can show a number then.
+camera shows a real pulse on a face (the pulse check), so on the kinds where the pulse check runs (see the per-kind table) a face with no pulse, a photo or an empty frame is held back from a rate. The display's first
+number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best` to `display.push` (the host does; see the sample below).
 
 ## Install
 
@@ -113,7 +113,7 @@ import { keepScreenOn, watchCameraReturn } from "@elata-biosciences/rppg-web/cam
 
 const session = await createRppgSession({ video, pulseCheckResume: previous?.getPulseCheckResume() });
 const display = new PulseDisplay(kindDisplayOptions());
-const last = session.getLastReading(); // the person's last reading on this device
+const last = session.getLastReading(); // the person's last reading on this device (null when it is over 24 h old)
 if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs }); // shown with its age until a new number
 const guide = new PulseGuide();
 const release = keepScreenOn(navigator, document, () => {});
@@ -121,7 +121,9 @@ const stop = watchCameraReturn(() => stream.getVideoTracks()[0], restartCamera);
 
 setInterval(() => {
   const now = Date.now();
-  display.push(now, session.getMetrics().bpm ?? null);
+  const m = session.getMetrics();
+  const rd = m.reading ?? null;
+  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null); // `best` (4th) turns on the first number at about 30 s of face time
   const view = display.view(now);
   const { text } = guide.next(now, session.getGuideInput(now), view.kind === "live");
   render(view, text); // text is null unless the person must do something: add light, center the face, hold still
@@ -138,7 +140,7 @@ setInterval(() => {
 
 ### What the session stores on the device
 
-With `rememberRate` (on unless `false`) the session keeps the person's proven rate of each recent session (up to 400 sessions, none older than a year; each is a rate and its time, and nothing else),
+With `rememberRate` (on unless `false`) the session keeps the person's proven rate of each recent session (up to 400 sessions; a rate older than a year is never used, though it stays stored until newer sessions push it out; each entry is a rate and the times it was taken, and nothing else),
 in `localStorage` on this device. It is never sent anywhere. The next session starts from it, so the first number comes
 sooner when the heart is near it, and `getLastReading()` gives it for the display. Pass `rememberRate: { store }` to
 keep it in the app's own storage (any object with `getItem` and `setItem`, and `removeItem` if it has one), or
@@ -148,8 +150,7 @@ control; it returns false when there was no storage to clear. A private window o
 ## What to put on screen
 
 `PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push
-`session.getMetrics().bpm` (or null) with the time; `view(now)` gives `measuring`, `live` (the median of the numbers
-of the last 5 s), `recent` (no new number for over 5 s, up to 10 s: show it greyed) or `last` (older: show it with its
+`session.getMetrics().bpm` (or null) with the time; `view(now)` gives `measuring`, `live` (the median of the recent numbers, smoothed and changing at most every few seconds with `kindDisplayOptions`), `recent` (no new number for over 5 s, up to 10 s for a bare `PulseDisplay` and up to 30 s with `kindDisplayOptions`: show it greyed) or `last` (older: show it with its
 age, `agoS`). It changes no reading. `display.faceTimeMs()` is the face-in-view time the display has counted, in
 milliseconds (the same clock as `faceMs` on `./client`): an app that wants a bar toward the first number draws it from
 that, or from nothing, as it likes.
@@ -645,7 +646,7 @@ respiration features without assigning labels. Pass those features to
 `createPhysiologyInterpreter()` only if generic `baseline`, `activated`, or
 `recovering` states are useful to your app. Its `activationScore` is
 physiology-derived evidence, not facial affect, emotional valence, stress, or a
-clinical measurement; use `affect.ts` separately when face-derived affect is
+clinical measurement; use the `affect` module (exported from the root) separately when face-derived affect is
 actually intended.
 
 Intentional `faceMesh: "off"` sessions use `video_frame` mode without being
@@ -820,9 +821,9 @@ need custom lifecycle or rendering behavior.
 
 ## Version Compatibility
 
-`@elata-biosciences/rppg-web` and `@elata-biosciences/eeg-web` are tested in
-lockstep in this repo. Prefer matching package versions unless release notes
-say otherwise.
+`@elata-biosciences/rppg-web` and `@elata-biosciences/eeg-web` are separate
+packages with their own versions. Use the published version of each; their
+release notes say which versions work together.
 
 ## Build And Dev Notes
 
@@ -886,11 +887,11 @@ page can also run `replayBayesSession()` on it and render the result.
 
 ## Package Layout
 
-- `src/*.ts`: source edited in this repo
+- `src/*.ts`: source edited in the repository (not in the package)
 - `dist/*.js`: emitted runtime files
 - `dist/*.d.ts`: emitted type declarations
 - `pkg/*`: packaged WASM runtime assets
-- `demo/*`: demo-only files
+- `demo/*`: demo-only files in the repository (not in the package)
 
 ## Troubleshooting
 
