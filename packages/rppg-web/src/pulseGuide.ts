@@ -83,7 +83,7 @@ export const ADVICE_TEXT: Record<Advice, string> = {
 	no_camera: "Starting camera",
 	no_face: "No face in view",
 	no_face_finder:
-		"This browser cannot track your face here. Turn on hardware acceleration in its settings, or use another browser or your phone",
+		"Use a different browser to read your face",
 	backlit: "Light is behind you. Turn to face it",
 	night_light: "Turn off night light",
 	brighter_screen: "Turn screen brightness all the way up",
