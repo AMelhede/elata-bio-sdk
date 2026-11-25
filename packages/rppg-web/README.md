@@ -211,6 +211,7 @@ needed when working from the repo source.
 
 - Node.js `>= 20` for builds, tests, and demos
 - modern browser with WebAssembly support for the default backend
+- TypeScript 5.7 or newer when you use the type declarations (checked with 5.9 under `node16` and `bundler` resolution)
 - optional MediaPipe FaceMesh for face-ROI demo helpers
 
 **Building the WASM backend from source** (not needed when installing from npm):
