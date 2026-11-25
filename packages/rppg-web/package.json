@@ -66,6 +66,7 @@
 			"types": "./dist/host.d.ts",
 			"import": "./dist/host.js"
 		},
+		"./package.json": "./package.json",
 		"./pkg/*": "./pkg/*"
 	},
 	"files": [

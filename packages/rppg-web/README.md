@@ -10,6 +10,8 @@ number. See CHANGELOG.md for what changed and its known issues.
 npm install @elata-biosciences/rppg-web
 ```
 
+The package is ESM only: use `import`, not `require`.
+
 Serve `pkg/rppg_wasm.js` and `pkg/rppg_wasm_bg.wasm` and pass `wasmJsUrl` and `wasmBinaryUrl` when the app is deployed
 under a sub-path (see Vite Config below).
 
