@@ -1,4 +1,5 @@
 import { PULSE_CHECK_RULE_NAMES, PulseCheck } from "../pulseCheck";
+import { WITHHOLDING_OFF_KINDS } from "../kindDefaults";
 
 // The README and llms.txt name every pulse-check rule the check has, each entry point with its stability, and no
 // version number a release would make wrong. Read from the package's own lists, so a new rule cannot be missed.
@@ -52,5 +53,23 @@ describe("README and llms.txt", () => {
 	it("names the face-time counter an app draws a first-number bar from, on both doors", () => {
 		expect(readme).toMatch(/`faceMs`/);
 		expect(readme).toMatch(/`display\.faceTimeMs\(\)`/);
+	});
+	it("the withholding rules are off for exactly the kinds the code turns them off for, and on for every other kind", () => {
+		const names: Record<string, string> = { "windows-chromium": "Windows Chromium", "windows-firefox": "Firefox", "iphone-webkit": "iPhone WebKit", "android-chromium": "Android Chromium", "mac-safari": "Mac Safari" };
+		for (const k of WITHHOLDING_OFF_KINDS) expect(names[k]).toBeDefined();
+		expect(WITHHOLDING_OFF_KINDS.length).toBe(5);
+		expect(readme).toMatch(/off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari\./);
+		expect(readme).not.toMatch(/off for[^|]*Mac Chromium/);
+		expect(llms).not.toMatch(/the six other kinds/);
+	});
+	it("states what the device keeps: up to 400 sessions, and that a photo can show a first number at 30 s", () => {
+		expect(readme).toMatch(/up to 400 sessions/);
+		expect(readme).not.toMatch(/and nothing else,\nin `localStorage`/);
+		expect(readme).toMatch(/a photo can show a number then/);
+	});
+	it("points to no file or helper the package does not ship", () => {
+		expect(readme).not.toMatch(/CHANGELOG\.md/);
+		expect(readme).not.toMatch(/initEegWasm/);
+		expect(readme).not.toMatch(/create-elata-demo/);
 	});
 });

@@ -1,8 +1,8 @@
 # @elata-biosciences/rppg-web
 
 Elata's rPPG web SDK (MIT licence): heart rate from a camera in the browser. A session shows a rate only while the
-camera shows a real pulse on a face (the pulse check), so a face with no pulse, a photo or an empty frame shows no
-number. See CHANGELOG.md for what changed and its known issues.
+camera shows a real pulse on a face (the pulse check), so a face with no pulse, a photo or an empty frame is held back from a rate by the pulse check. The display's first
+number is the one exception: at 30 s of face time it shows the best estimate it has, so a photo can show a number then.
 
 ## Install
 
@@ -83,11 +83,11 @@ its device kind and runs that kind's rules.
 | `steadyLight` | A building number waits while the light on the face stepped several times in its window. | On, except Mac Safari and Windows Firefox. |
 | `tracker` | One tracker over heart-rate bins, read from every face patch, decides whether a number shows and what it is. | Off, except Windows Chromium and iPhone WebKit. |
 | `localSpread` | Each second of the line is scaled by its own spread, so a moment of head movement does not set the noise floor of the whole window. | Off, except Windows Chromium and iPhone WebKit. |
-| `blinkGate` | No rate until the eyes have blinked once since the face appeared: a photo does not blink. Needs the face mesh. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
-| `roomLight` | A rate the room in the frame's upper corners carries (a lamp) is withheld. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
-| `lightTaint` | A window whose rate the wall beside the face carries is not counted toward the proof. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
-| `slowDouble` | A line at twice a slow heart's rate (30 to 47 bpm) is withheld instead of shown as the double. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
-| `heldFrames` | A window of a picture that holds still between updates (a frozen or low-bitrate stream) is not counted. | On for iPad WebKit, Android Firefox, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium, Mac Chromium and Mac Safari. |
+| `blinkGate` | No rate until the eyes have blinked once since the face appeared: a photo does not blink. Needs the face mesh. | On for iPad WebKit, Android Firefox, Mac Chromium, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
+| `roomLight` | A rate the room in the frame's upper corners carries (a lamp) is withheld. | On for iPad WebKit, Android Firefox, Mac Chromium, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
+| `lightTaint` | A window whose rate the wall beside the face carries is not counted toward the proof. | On for iPad WebKit, Android Firefox, Mac Chromium, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
+| `slowDouble` | A line at twice a slow heart's rate (30 to 47 bpm) is withheld instead of shown as the double. | On for iPad WebKit, Android Firefox, Mac Chromium, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
+| `heldFrames` | A window of a picture that holds still between updates (a frozen or low-bitrate stream) is not counted. | On for iPad WebKit, Android Firefox, Mac Chromium, Mac Firefox and every other system; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
 
 ## Per device kind
 
@@ -138,7 +138,7 @@ setInterval(() => {
 
 ### What the session stores on the device
 
-With `rememberRate` (on unless `false`) the session keeps the person's last proven rate and its time, and nothing else,
+With `rememberRate` (on unless `false`) the session keeps the person's proven rate of each recent session (up to 400 sessions, none older than a year; each is a rate and its time, and nothing else),
 in `localStorage` on this device. It is never sent anywhere. The next session starts from it, so the first number comes
 sooner when the heart is near it, and `getLastReading()` gives it for the display. Pass `rememberRate: { store }` to
 keep it in the app's own storage (any object with `getItem` and `setItem`, and `removeItem` if it has one), or
@@ -186,9 +186,6 @@ Use `@elata-biosciences/rppg-web` when you want:
 - browser-side rPPG processing with a managed camera session
 - packaged WASM backend loading without wiring the low-level runtime yourself
 - built-in diagnostics, graceful degradation, and lifecycle management
-
-If you are evaluating the SDK for the first time, start with the
-`create-elata-demo` rPPG template before integrating manually.
 
 ## Install
 
@@ -900,9 +897,7 @@ page can also run `replayBayesSession()` on it and render the result.
 - If `session.backendMode` is `unavailable`, make sure your app is serving the packaged `pkg/rppg_wasm.js` and `.wasm` assets.
 - If you see "backend pipeline has no push_sample API", make sure you are using `createRppgSession()` or a backend created through the normalized wrappers rather than constructing generated bindings directly.
 - If you hit `wasmrppgpipeline_new`, make sure the underlying WASM module was initialized before creating low-level pipelines and prefer the package helpers over raw generated constructors.
-- If you see deprecated init warnings, route startup through `initEegWasm()` instead of calling generated init exports with raw strings, URLs, or buffers.
 - If camera access fails, verify that the page has permission to use `getUserMedia` and that the browser supports the required APIs.
-- If you want a known-good starting point, scaffold the `rppg-demo` template with `create-elata-demo` and compare your setup against it.
 
 ## Release Notes
 
