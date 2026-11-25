@@ -95,7 +95,7 @@ export function levelOf(tier: number, cuts: Readonly<LevelCuts> = UNCALIBRATED_L
  * The display's state machine (copy of live heart-rate apps on watches and rings), on when
  * the caller passes the best current estimate with each push: MEASURING until the first number, LIVE while numbers are
  * fresh, HELD with the last number shown as current until a new one (forced at READING_FORCE_GAP_MS), NO FACE with
- * "Show your face" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
+ * "No face in view" and the last number. `showAge` true asks the app to label the age (`ageText`): on every number that
  * is not live, from the first second (the last stored reading while measuring, the last number with no face); never
  * while a face is in view (LIVE, HELD: the forced number keeps every number under READING_FORCE_GAP_MS). The stored
  * reading is the session's rememberRate (localStorage on the device only, off with rememberRate false), via setLast.

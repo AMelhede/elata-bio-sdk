@@ -80,7 +80,7 @@ export type Advice =
 /** The words for each instruction: what to do, in a few plain words. */
 export const ADVICE_TEXT: Record<Advice, string> = {
 	no_camera: "Starting camera",
-	no_face: "Center your face",
+	no_face: "No face in view",
 	backlit: "Light is behind you. Turn to face it",
 	night_light: "Turn off night light",
 	brighter_screen: "Turn screen brightness all the way up",

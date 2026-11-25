@@ -18,6 +18,10 @@ A checked heart rate, per device kind, with a stable public API.
 - The analysis size follows the camera: an HD camera (1280x720, either way up) is read at full size, a larger one with its long side at 1280, and a smaller one at up to 640 wide.
 - The return moment: back on the page (the host's visibility listener, or `PulseDisplay.markReturn()`) or with the face back after 10 s or more, a new number comes within 30 s of face time; until then a number of this session 60 s old or less stays on screen as current (state `held`, no age label), and an older one becomes the last reading with its age. A reading stored by an earlier session keeps its label.
 
+**Changed**
+
+- With no face in view the guide line reads "No face in view" (advice `no_face`); it read "Center your face".
+
 **Breaking**
 
 - With the pulse check on, the session shows no heart rate until the check has proven one, and none without a face. An app that sets `faceMesh: "off"` must also set `pulseCheck: false` to get a rate.

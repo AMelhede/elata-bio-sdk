@@ -228,9 +228,34 @@ describe("level is a field only", () => {
 		await c.start();
 		jest.advanceTimersByTime(5000);
 		await flush();
-		expect(mount.querySelector("[data-rppg-guide]")?.textContent).toBe("Center your face");
+		expect(mount.querySelector("[data-rppg-guide]")?.textContent).toBe("No face in view");
 		expect(got[got.length - 1].guidance).toBe("no_face");
 		expect(got[got.length - 1].value).toBeNull();
+	});
+
+	it("face gone for 5 s after a number: state noFace, the line says No face in view, the last number stays, no age", async () => {
+		const script: { bpm: number | null; tier: number; face?: boolean } = { bpm: 72, tier: 6, face: true };
+		const { host, mount } = setup(script);
+		const c = await connect({ inline: host });
+		const got: Reading[] = [];
+		c.subscribe("heart_rate", (r) => got.push(r));
+		await c.start();
+		jest.advanceTimersByTime(10_000);
+		await flush();
+		expect(got[got.length - 1].value).toBe(72);
+		expect(got[got.length - 1].state).toBe("live");
+		script.bpm = null;
+		script.face = false;
+		jest.advanceTimersByTime(5000);
+		await flush();
+		const r = got[got.length - 1];
+		expect(r.state).toBe("noFace");
+		expect(r.value).toBe(72);
+		expect(r.ageMs).toBeLessThan(60_000);
+		expect(r.guidance).toBe("no_face");
+		expect(mount.querySelector("[data-rppg-guide]")?.textContent).toBe("No face in view");
+		expect(mount.textContent ?? "").not.toMatch(/ago|Center your face|Show your face/);
+		await c.stop();
 	});
 });
 
