@@ -33,7 +33,7 @@ const timer = setInterval(() => {
   document.getElementById("hr")!.textContent =
     v.kind === "measuring"
       ? v.reason === "noFace"
-        ? `No face in view${v.held ? `, last ${Math.round(v.held.bpm)} bpm${v.held.showAge ? ` (${v.held.ageText})` : ""}` : ""}`
+        ? `No face in view${v.held ? `. Your last reading: ${Math.round(v.held.bpm)} bpm${v.held.showAge ? ` (${v.held.ageText})` : ""}` : ""}`
         : "Measuring"
       : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : ""}`; // an age only on a number over 60 s old
 }, 250);

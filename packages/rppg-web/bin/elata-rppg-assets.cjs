@@ -105,7 +105,7 @@ async function installNoWebglAssets(publicDir, options = {}) {
 	const log = options.log ?? (() => {});
 	const src = findOrt(options.fromDir ?? process.cwd(), log);
 	if (!src) {
-		log(`no-WebGL face finder skipped: onnxruntime-web ${ORT_VERSION} is not installed (npm i -D onnxruntime-web@${ORT_VERSION} to add it)`);
+		log(`optional no-WebGL face finder not added (the main face finder is set up and works in every browser with WebGL). To also cover browsers with no WebGL: npm i -D onnxruntime-web@${ORT_VERSION}, then run this command again`);
 		return null;
 	}
 	const out = path.resolve(publicDir, NOWEBGL_SUBDIR);
