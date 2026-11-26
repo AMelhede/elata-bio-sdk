@@ -11,7 +11,7 @@ Elata's rPPG web SDK (MIT licence): contactless heart rate from a webcam or phon
 ```ts
 import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url";
 import rppgWasmBinaryUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url";
-import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+import { createRppgSession, kindReadingDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
 
 const video = document.querySelector("video")!; // muted, playsInline
 video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -22,7 +22,8 @@ const session = await createRppgSession({
   wasmBinaryUrl: rppgWasmBinaryUrl,
   onError: (e) => console.error(e.code, e.message),
 });
-const display = new PulseDisplay(session.getKindDefaults()?.display ?? kindDisplayOptions());
+const kd = session.getKindDefaults();
+const display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions());
 const timer = setInterval(() => {
   const now = Date.now();
   const m = session.getMetrics();
@@ -151,21 +152,23 @@ median everywhere, and a 3 s smoother with a 2 bpm band in place of the median o
 On every Mac the face finder runs on every frame; elsewhere the frames between finder runs reuse its landmarks.
 
 ```ts
-import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+import { createRppgSession, kindReadingDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
 
 const session = await createRppgSession({ video });
-const display = new PulseDisplay(session.getKindDefaults()?.display ?? kindDisplayOptions());
+const kd = session.getKindDefaults();
+const display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions());
 ```
 
 ## Guidance, camera helpers and the last reading
 
 ```ts
-import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+import { createRppgSession, kindReadingDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
 import { PulseGuide } from "@elata-biosciences/rppg-web/guide";
 import { keepScreenOn, watchCameraReturn } from "@elata-biosciences/rppg-web/camera";
 
 const session = await createRppgSession({ video, pulseCheckResume: previous?.getPulseCheckResume() });
-const display = new PulseDisplay(kindDisplayOptions());
+const kd = session.getKindDefaults();
+const display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions());
 const last = session.getLastReading(); // the person's last reading on this device (null when it is over 24 h old)
 if (last) display.setLast({ bpm: last.bpm, atMs: last.atEpochMs }); // shown with its age until a new number
 const guide = new PulseGuide();
@@ -177,7 +180,7 @@ setInterval(() => {
   const m = session.getMetrics();
   const rd = m.reading ?? null;
   display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null); // `best` (4th) turns on the first number at about 30 s of face time
-  const view = display.view(now);
+  const view = display.view(now, m.faceInView);
   const { text } = guide.next(now, session.getGuideInput(now), view.kind === "live");
   render(view, text); // text is null unless the person must do something: add light, center the face, hold still
 }, 250);
