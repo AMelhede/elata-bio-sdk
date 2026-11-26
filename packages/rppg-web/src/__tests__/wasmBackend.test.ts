@@ -1,3 +1,5 @@
+declare const require: (id: string) => any;
+declare const __dirname: string;
 import { loadWasmBackend } from '../wasmBackend';
 
 test('loadWasmBackend finds and returns a backend when bundle is present', async () => {
@@ -93,6 +95,28 @@ test('loadWasmBackend honors explicit jsUrl and binaryUrl options', async () => 
 
   expect(importer).toHaveBeenCalledTimes(1);
   expect(importer).toHaveBeenCalledWith('/assets/custom-rppg.js');
-  expect(initSpy).toHaveBeenCalledWith('/assets/custom-rppg.wasm');
+  // The object form: wasm-bindgen's init warns on every load when handed the URL positionally.
+  expect(initSpy).toHaveBeenCalledWith({ module_or_path: '/assets/custom-rppg.wasm' });
+  expect(Object.getPrototypeOf(initSpy.mock.calls[0][0])).toBe(Object.prototype);
   expect(backend).not.toBeNull();
+});
+
+test('the pinned wasm-bindgen init takes { module_or_path } and warns only for the positional form', () => {
+  const fs = require('fs') as { readFileSync: (p: string, enc: string) => string };
+  const path = require('path') as { join: (...p: string[]) => string };
+  const glue = fs.readFileSync(path.join(__dirname, '..', '..', 'pkg', 'rppg_wasm.js'), 'utf8');
+  const init = glue.slice(glue.indexOf('async function __wbg_init_once(module_or_path)'));
+  expect(init).toContain('if (Object.getPrototypeOf(module_or_path) === Object.prototype) {');
+  expect(init).toContain('({module_or_path} = module_or_path)');
+  expect(init).toContain('using deprecated parameters for the initialization function');
+});
+
+test('without binaryUrl init is called with no argument, as before', async () => {
+  const initSpy = jest.fn(async (..._args: unknown[]) => undefined);
+  await loadWasmBackend(async () => ({
+    default: initSpy,
+    WasmRppgPipeline: class { push_sample() {} get_metrics() { return { bpm: null, confidence: 0, signal_quality: 0 }; } },
+  }));
+  expect(initSpy).toHaveBeenCalledTimes(1);
+  expect(initSpy.mock.calls[0]).toEqual([]);
 });

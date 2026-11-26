@@ -115,10 +115,11 @@ export async function loadWasmBackend(
 	for (const url of candidates) {
 		try {
 			const mod: WasmModule = await importer(url);
-			// wasm-bindgen bundles export a default init function; call it before using constructors.
+			// wasm-bindgen bundles export a default init function; call it before using constructors. The URL goes in
+			// the object form: handed positionally, the init prints a deprecation warning on every load.
 			if (typeof mod.default === "function") {
 				if (options.binaryUrl) {
-					await mod.default(options.binaryUrl);
+					await mod.default({ module_or_path: options.binaryUrl });
 				} else {
 					await mod.default();
 				}
