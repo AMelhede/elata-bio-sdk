@@ -5,7 +5,7 @@ Elata's rPPG web SDK (MIT licence): contactless heart rate from a webcam or phon
 ## Quickstart (humans and AI agents start here)
 
 1. Install the package and the face finder it needs: `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
-2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, and the page sits on "Measuring" with no error on screen.
+2. Copy the face finder files into your public folder (needs the network once, it downloads the face finder model; nothing is fetched when the page runs): `npx elata-rppg-assets public` (put it in `"prebuild"` too). Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, and the page sits on "Measuring" with no error on screen.
 3. Start a session and draw what `PulseDisplay` says (Vite 7 or later shown; on Vite 6 or earlier add the `build.target` line under Vite Config below; other bundlers: same section):
 
 ```ts
@@ -31,7 +31,7 @@ const timer = setInterval(() => {
   display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
   const v = display.view(now, m.faceInView);
   document.getElementById("hr")!.textContent =
-    v.kind === "measuring" ? "Measuring" : `${Math.round(v.bpm)} bpm${v.kind === "last" ? ` (${v.agoS}s ago)` : ""}`;
+    v.kind === "measuring" ? "Measuring" : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : ""}`; // an age only on a number over 60 s old
 }, 250);
 export async function stop() {
   clearInterval(timer);
@@ -39,7 +39,7 @@ export async function stop() {
 }
 ```
 
-Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"` and the screen reads "Measuring" until a still, lit face has been in view for about 20 to 40 s. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
+The page needs only `<video muted playsinline width="640" height="480"></video>` and `<p id="hr"></p>`. Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"` and the screen reads "Measuring" until a still, lit face has been in view for about 20 to 40 s. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
 
 Do not:
 - show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.
