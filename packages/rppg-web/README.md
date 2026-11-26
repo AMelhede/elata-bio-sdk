@@ -65,7 +65,7 @@ npm install @elata-biosciences/rppg-web
 pnpm add @elata-biosciences/rppg-web
 ```
 
-The package is ESM only. It needs a browser with WebAssembly and `getUserMedia`, and Node.js 20 or later for builds. The type declarations need TypeScript 5.7 or newer (checked with 5.9 under `node16` and `bundler` resolution); the WASM declarations carry their own `esnext.disposable` reference, so `skipLibCheck: false` works with any `lib`.
+The package is ESM only: `require()` is refused, and CommonJS code loads it with `await import("@elata-biosciences/rppg-web")`. It needs a browser with WebAssembly and `getUserMedia`, and Node.js 20 or later for builds. The type declarations need TypeScript 5.7 or newer (checked with 5.9 under `node16` and `bundler` resolution); the WASM declarations carry their own `esnext.disposable` reference, so `skipLibCheck: false` works with any `lib`.
 
 The npm package ships `dist/` and the built WASM in `pkg/`. From a clone of the repository (`src/` and `demo/` are not in the package), run `pnpm --dir packages/rppg-web run build:wasm` (Rust and `wasm-bindgen-cli`) and `pnpm --dir packages/rppg-web build` first; an app that installs it through a `file:` path copies only what is on disk at install time.
 
