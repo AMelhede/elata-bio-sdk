@@ -138,7 +138,7 @@ describe("CaptureConfidenceScorer", () => {
 	it("detects sustained head translation as a motion limit", () => {
 		const scorer = new CaptureConfidenceScorer();
 		let last = scorer.push({ landmarks: squareLandmarks(0), ...goodLighting });
-		// Shift the whole face ~0.03/frame in x — well past faceMotionBadAt.
+		// Shift the whole face ~0.03/frame in x, well past faceMotionBadAt.
 		for (let i = 1; i <= 14; i++) {
 			last = scorer.push({
 				landmarks: squareLandmarks(i * 0.03, 0),

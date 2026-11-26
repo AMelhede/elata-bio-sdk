@@ -53,7 +53,7 @@ describe("BaselineCalibrator", () => {
 	it("returns a trimmed-median baseline", () => {
 		const c = new BaselineCalibrator();
 		for (let i = 0; i < 20; i++) c.push(70, 45);
-		c.push(200, 45); // extreme — should be rejected as an outlier anyway
+		c.push(200, 45); // extreme, should be rejected as an outlier anyway
 		const r = c.result();
 		expect(r.bpm).toBe(70);
 		expect(r.hrv).toBe(45);

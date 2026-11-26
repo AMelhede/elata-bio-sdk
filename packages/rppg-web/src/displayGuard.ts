@@ -2,8 +2,8 @@
  * No-reference display guard for the camera BPM readout.
  *
  * When there is no external reference lock (no headband / finger-count pairing),
- * the displayed BPM can jump to a harmonic — the half-rate sub-harmonic or the
- * double-rate harmonic — of the true pulse. This guard inspects the candidate
+ * the displayed BPM can jump to a harmonic, the half-rate sub-harmonic or the
+ * double-rate harmonic, of the true pulse. This guard inspects the candidate
  * against the independent estimators (instant peaks, autocorrelation, spectral)
  * and the Bayes tracker, and either lets the candidate through or snaps it back
  * to a stable / corroborated value.
@@ -176,7 +176,7 @@ export const applyNoReferenceDisplayGuard = (options: {
 	}
 
 	// A jump is not "unsupported" when two independent frequency-domain
-	// estimators (ACF + spectral) agree on a plausible rate near the candidate —
+	// estimators (ACF + spectral) agree on a plausible rate near the candidate -
 	// even with no reference lock. countNear's tight ±12 window often fails to
 	// credit this (ACF ~110 and spectral ~90 can both be the right octave yet sit
 	// >12 apart), so a correct octave recovery (peaks/tracker pulled up to ~105

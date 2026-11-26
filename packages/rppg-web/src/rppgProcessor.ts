@@ -117,7 +117,7 @@ export type Metrics = {
 	winning_sources?: BpmEvidenceSource[];
 	/** Whether harmonic aliasing was detected in the frequency spectrum. */
 	alias_flag?: boolean;
-	/** Bayesian tracker output — temporally smoothed BPM with continuity across frames. */
+	/** Bayesian tracker output, temporally smoothed BPM with continuity across frames. */
 	bayes_bpm?: number | null;
 	/** Confidence of the Bayesian tracker output. */
 	bayes_confidence?: number;
@@ -136,7 +136,7 @@ export type Metrics = {
 	baseline_bpm?: number | null;
 	/** Current BPM delta from the rolling baseline. Positive = elevated above resting rate. */
 	baseline_delta?: number | null;
-	/** Heart rate variability (RMSSD in ms). Experimental — requires sufficient window length. */
+	/** Heart rate variability (RMSSD in ms). Experimental, requires sufficient window length. */
 	hrv_rmssd?: number | null;
 	/** Estimated respiration rate (breaths/min) derived from the rPPG waveform. Experimental. */
 	respiration_rate?: number | null;
@@ -622,7 +622,7 @@ export class RppgProcessor {
 	/**
 	 * Feed one frame's capture cues (motion + lighting). Returns the current
 	 * capture-confidence result, which is also folded into `getMetrics()` as the
-	 * `capture_*` fields. Optional and independent of the RGB/pulse path — hosts
+	 * `capture_*` fields. Optional and independent of the RGB/pulse path, hosts
 	 * that don't call this simply get no `capture_*` metrics. Pass `config` on
 	 * the first call to tune the scorer.
 	 */
@@ -702,7 +702,7 @@ export class RppgProcessor {
 	 * ({@link MultiRoiRppgFuser}). The fuser already ran CHROM + bandpass per face
 	 * region and blended them by in-band spectral SNR, so we feed the fused pulse
 	 * through the intensity path for spectral BPM/HRV and carry the fuser's
-	 * `fusedSnr` as the quality scalar — the backend's RGB-derived signal_quality
+	 * `fusedSnr` as the quality scalar, the backend's RGB-derived signal_quality
 	 * doesn't apply once its CHROM stage is bypassed.
 	 */
 	pushFusedSample(timestampMs: number, fusedValue: number, fusedSnr: number) {
@@ -940,7 +940,7 @@ export class RppgProcessor {
 		}
 		const metrics = { ...backendMetrics, ...advanced };
 		// In multi-ROI fusion mode the backend CHROM (and its RGB-derived quality)
-		// is bypassed — the fuser's in-band SNR is the authoritative quality.
+		// is bypassed, the fuser's in-band SNR is the authoritative quality.
 		if (this.fusedQuality != null) metrics.signal_quality = this.fusedQuality;
 		if (this.lastCapture != null) {
 			metrics.capture_confidence = this.lastCapture.score;

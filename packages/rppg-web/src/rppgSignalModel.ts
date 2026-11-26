@@ -190,7 +190,7 @@ export function computeSignalSnrDb(values: number[]): number {
 // `Bandpass` is a stateful streaming filter (one sample in, one out) for
 // frame-by-frame pipelines such as multi-ROI fusion; `zeroPhaseBandpass` runs
 // the same cascade forward then backward over an entire buffer so it adds no
-// net phase delay — essential when the filtered signal feeds beat-timing/HRV,
+// net phase delay, essential when the filtered signal feeds beat-timing/HRV,
 // where a frequency-dependent group delay would bias inter-beat intervals.
 //
 // The biquad coefficient math mirrors the private filter in rppgProcessor's
@@ -312,7 +312,7 @@ export class Bandpass {
 /**
  * Zero-phase bandpass via forward-backward filtering (filtfilt). Filtering
  * twice in opposite directions cancels the phase response, so beat timing is
- * not shifted by the filter — at the cost of being offline (whole-buffer).
+ * not shifted by the filter, at the cost of being offline (whole-buffer).
  */
 export function zeroPhaseBandpass(
 	values: number[],

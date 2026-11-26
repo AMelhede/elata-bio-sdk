@@ -31,7 +31,7 @@ function makeFrameFromPixels(width: number, height: number, pixels: [number, num
 
 // Typical skin-tone RGB that passes YCbCr skin check (cb ∈ [77,127], cr ∈ [133,173])
 const SKIN_PIXEL: [number, number, number, number] = [200, 150, 120, 255];
-// Blue pixel — clearly outside the skin mask thresholds
+// Blue pixel, clearly outside the skin mask thresholds
 const NON_SKIN_PIXEL: [number, number, number, number] = [0, 0, 255, 255];
 
 describe('averageGreenInROI', () => {

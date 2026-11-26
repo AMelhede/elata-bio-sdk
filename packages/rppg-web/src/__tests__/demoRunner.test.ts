@@ -365,7 +365,7 @@ describe('DemoRunner ROI smoothing', () => {
     frame2.roi = { x: 42, y: 42, w: 20, h: 20 };
     src.emit(frame2);
 
-    // Both frames should produce calls — the ROI is smoothed between them
+    // Both frames should produce calls, the ROI is smoothed between them
     expect(proc.pushSampleRgbMeta).toHaveBeenCalledTimes(2);
     await runner.stop();
   });

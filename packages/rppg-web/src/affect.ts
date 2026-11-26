@@ -6,7 +6,7 @@
 //! more valid arousal cue. So valence comes from the face and arousal is taken
 //! primarily from physiology, each gated by its own confidence. The fused
 //! valence-arousal is mapped to a single emotional-state label via Russell's
-//! circumplex — the recommended value to display, rather than a face-only
+//! circumplex, the recommended value to display, rather than a face-only
 //! discrete expression classifier.
 //!
 //! `blendshapeValenceArousal` consumes MediaPipe-style blendshape categories
@@ -57,7 +57,7 @@ export function blendshapeValenceArousal(
 	const valence = clampSigned(positive - negative);
 
 	// Face arousal: overall expressive activation (any high-energy AU), regardless
-	// of sign. Deliberately conservative — the face under-reports arousal.
+	// of sign. Deliberately conservative, the face under-reports arousal.
 	const eyeWide = avg("eyeWideLeft", "eyeWideRight");
 	const browInnerUp = pick("browInnerUp");
 	const jawOpen = pick("jawOpen");

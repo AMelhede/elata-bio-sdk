@@ -40,7 +40,7 @@ describe("RppgGatingController", () => {
 		expect(r2.state).toBe("motion_hold");
 		expect(r2.publishBpm).toBe(72);
 
-		// Still within hold window — remain holding.
+		// Still within hold window, remain holding.
 		const r3 = gate.update({
 			nowMs: t0 + 1500,
 			metrics: {
@@ -55,7 +55,7 @@ describe("RppgGatingController", () => {
 		expect(r3.holding).toBe(true);
 		expect(r3.publishBpm).toBe(72);
 
-		// Past hold window and motion low — should resume.
+		// Past hold window and motion low, should resume.
 		const r4 = gate.update({
 			nowMs: t0 + 2200,
 			metrics: {

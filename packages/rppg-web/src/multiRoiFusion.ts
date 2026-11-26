@@ -18,7 +18,7 @@ export type FusionProjection = "pos" | "chrom";
  * glint, or partial occlusion on any one ROI no longer poisons the estimate.
  *
  * Per-ROI CHROM is self-normalizing (it divides by each channel's temporal
- * mean), so the raw skin-masked ROI averages can be fed directly — no shared
+ * mean), so the raw skin-masked ROI averages can be fed directly, no shared
  * AGC across regions, which would be incorrect.
  */
 
@@ -47,7 +47,7 @@ export interface MultiRoiFusionResult {
 	/** Per-ROI in-band spectral SNR (linear) from the last weight update. */
 	snr: Record<FusionRoiName, number>;
 	/**
-	 * In-band spectral SNR (linear) of the *fused* signal — the quality scalar
+	 * In-band spectral SNR (linear) of the *fused* signal, the quality scalar
 	 * that should gate HR/HRV display. ~1 means no usable pulse.
 	 */
 	fusedSnr: number;
@@ -199,7 +199,7 @@ export class MultiRoiRppgFuser {
 		if (total > 0) {
 			for (const roi of FUSION_ROIS) target[roi] = raw[roi] / total;
 		} else {
-			// No region has a usable peak yet — fall back to equal weighting.
+			// No region has a usable peak yet, fall back to equal weighting.
 			for (const roi of FUSION_ROIS) target[roi] = 1 / FUSION_ROIS.length;
 		}
 

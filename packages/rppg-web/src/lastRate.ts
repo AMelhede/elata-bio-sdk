@@ -11,7 +11,7 @@ export const LAST_RATE_KEY = "elata-rppg:last-rate";
 
 /**
  * How old the kept rate may be: 24 h. Recorded sessions handed the same person's previous session on the same device
- * (test-page phone and laptop recordings): extra early numbers within 5 bpm or 10% of the next proven number
+ * (recorded phone and laptop sessions): extra early numbers within 5 bpm or 10% of the next proven number
  * 177 of 186 at under 24 h, none over 10; older than a day too few sessions to judge, so not used.
  */
 export const LAST_RATE_MAX_AGE_MS = 24 * 3_600_000;

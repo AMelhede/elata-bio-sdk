@@ -2,18 +2,18 @@
  * Monotonic baseline calibration.
  *
  * Captures a stable resting baseline (bpm + HRV) from a stream of per-frame
- * readings without the progress ever retreating — the failure mode of a
+ * readings without the progress ever retreating, the failure mode of a
  * settle-style ring that *backs off* when the signal gets jittery, which reads
  * as the percentage going backwards and is disturbing to watch.
  *
  *   - progress = acceptedSamples / neededSamples, so it only ever climbs;
  *   - a jittery / out-of-range frame is *rejected* (doesn't add), never
- *     subtracted — progress pauses instead of retreating;
+ *     subtracted, progress pauses instead of retreating;
  *   - early-exit once the recent samples converge (low stdDev) → jump to 100%;
  *   - the final baseline is a trimmed median (drop the tails).
  *
  * Pure and frame-driven: push one reading per poll. The caller owns the gating
- * (only push when a face is in frame with a good signal — see the gating /
+ * (only push when a face is in frame with a good signal, see the gating /
  * framing helpers) and any UI smoothing; this class makes no assumptions about
  * poll cadence, the DOM, or a rendering layer.
  */
@@ -33,7 +33,7 @@ export interface BaselineCalibratorConfig {
 	trimFraction: number;
 	/**
 	 * When a per-push capture confidence is supplied, readings below this score
-	 * are rejected — progress *pauses* (it never retreats) instead of folding a
+	 * are rejected, progress *pauses* (it never retreats) instead of folding a
 	 * motion/lighting-corrupted reading into the baseline. The reason is exposed
 	 * via {@link BaselineCalibrator.stallReason} so the UI can say what to fix
 	 * rather than leave the user staring at a frozen percentage.
@@ -105,7 +105,7 @@ export class BaselineCalibrator {
 	}
 
 	/**
-	 * Offer one reading (with its 0..1 signal quality). Outliers are rejected —
+	 * Offer one reading (with its 0..1 signal quality). Outliers are rejected -
 	 * they don't advance progress and they count against the confidence score.
 	 *
 	 * When `capture` is supplied and its `score` is below
@@ -134,7 +134,7 @@ export class BaselineCalibrator {
 			if (Math.abs(bpm - avg) > this.cfg.outlierBpm) {
 				this.rejectStreak += 1;
 				this.rejected += 1;
-				// A bad early average can wedge us — if we keep rejecting before
+				// A bad early average can wedge us, if we keep rejecting before
 				// we've really started, drop what we have and re-seed.
 				if (
 					this.bpm.length < this.cfg.minForStability &&
@@ -165,7 +165,7 @@ export class BaselineCalibrator {
 	/**
 	 * Why progress is currently paused due to poor capture, or null when the
 	 * most recent reading was not capture-gated. Drives actionable UI (e.g.
-	 * "Too much motion — hold still" / "Increase lighting").
+	 * "Too much motion, hold still" / "Increase lighting").
 	 */
 	get stallReason(): CalibrationStall | null {
 		return this.lastStall;

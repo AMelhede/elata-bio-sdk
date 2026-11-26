@@ -76,7 +76,7 @@ export type LevelCuts = { high: number | null; medium: number | null };
 export const UNCALIBRATED_LEVEL_CUTS: Readonly<LevelCuts> = Object.freeze({ high: 5, medium: 3 });
 
 /**
- * Level v2 (SPEC-READING-2): the cuts of a kind with fewer than 5 proven references of its own, and of any unknown kind: the
+ * Level v2: the cuts of a kind with fewer than 5 proven references of its own, and of any unknown kind: the
  * pooled cuts without high (a proven number is medium, a window line low). No kind is high without 5 of its own.
  */
 export const UNTESTED_LEVEL_CUTS: Readonly<LevelCuts> = Object.freeze({ high: null, medium: 4 });
@@ -111,7 +111,7 @@ export const READING_FORCE_FIRST_MS = 30_000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export const READING_FORCE_GAP_MS = 60_000;
 /**
- * The two forced rules count face time (SPEC-READING-2 section 3): only the time in which a frame with a face reached the check.
+ * The two forced rules count face time: only the time in which a frame with a face reached the check.
  * Each push carrying the best estimate and each view with a face adds the step since the call before when it is this long or
  * shorter; a longer step is a hole in the frames (a slow or stalled camera, a hidden page) and adds nothing. No frame is no face.
  */
@@ -160,7 +160,7 @@ export const READING_RETURN_ON_VISIBLE = true;
  */
 export const READING_AGE_LABEL_MS = 60_000;
 /**
- * Rule S (SPEC-READING-3, candidate only): with low numbers waiting, a low best still shows early, at level low and not forced,
+ * Rule S: with low numbers waiting, a low best still shows early, at level low and not forced,
  * once every best over the last READING_LOW_STEADY_MS of face time is within READING_LOW_STEADY_BPM of it and no hole lies
  * inside. 0: off (every low number waits for the forced points).
  */
@@ -168,12 +168,12 @@ export const READING_LOW_STEADY_MS = 0;
 /**
  * The two forced bounds on wall time as well as face time, whichever comes first. Off: the bar is 30 s and 60 s of
  * face time, so a hidden page or a stalled camera never counts; kept as a switch for the
- * bench's wall-time cells (K8).
+ * bench's wall-time cells.
  */
 export const READING_FORCE_ON_WALL = false;
 /**
  * The same reading rule: when a number is due and no fresh estimate exists (after a gap, or the engine has no rate), the newest best
- * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces G1's wait for a fresh run).
+ * estimate is shown whatever its age, at the lowest level, rather than nothing (it replaces the earlier wait for a fresh run).
  */
 export const READING_FORCE_ANY_BEST = true;
 export const READING_LOW_STEADY_BPM = 3;
@@ -530,7 +530,7 @@ export class PulseDisplay {
 			this.steadyFromMs = null;
 		}
 		if (face === true && this.tickMs != null && (!this.tickFace || !steady)) this.onReturn(atMs, this.frameAtMs == null ? 0 : atMs - this.frameAtMs);
-		// A push after a hole is a return too (SPEC-READING-3 G3): the view that follows it at the same moment sees no step.
+		// A push after a hole is a return too: the view that follows it at the same moment sees no step.
 		else if (face == null && step != null && !steady) this.onReturn(atMs, step);
 		this.tickMs = atMs;
 		if (face != null) this.tickFace = face;

@@ -7,13 +7,13 @@ import type {
 
 /**
  * Captures a live rPPG session into the {@link ReplayDebugSession} format that
- * `replayBayesSession` and the replay benchmark consume — closing the loop:
+ * `replayBayesSession` and the replay benchmark consume, closing the loop:
  * record → download → replay → compare.
  *
  * Feed it the processor's per-frame {@link Metrics} via {@link recordMetrics},
  * and (the part that makes comparisons truth-anchored) push a ground-truth
- * reference BPM via {@link recordReference} — e.g. the Muse headband's contact
- * PPG heart rate — which is stored as a `pairEvent`. A recording with frequent,
+ * reference BPM via {@link recordReference}, e.g. the Muse headband's contact
+ * PPG heart rate, which is stored as a `pairEvent`. A recording with frequent,
  * non-locked reference pairings is what lets the benchmark say which pipeline is
  * actually closer to ground truth, not merely how much they diverge.
  *

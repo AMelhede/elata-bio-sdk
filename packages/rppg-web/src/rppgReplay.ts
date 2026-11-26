@@ -63,7 +63,7 @@ export interface ReplayPoint {
 	recordedFinalBpm: number | null;
 	referenceBpm: number | null;
 	/** TradeLock emitted a trusted estimate here (not suppressed, finalBpm set).
-	 *  Comparisons should gate on this — suppressed samples are TradeLock holding
+	 *  Comparisons should gate on this, suppressed samples are TradeLock holding
 	 *  on low quality, not a fair head-to-head with the free-running replay. */
 	recordedTrusted: boolean;
 	/** TradeLock's output was human/manually locked or snapped this sample, so it

@@ -248,10 +248,10 @@ export type CreateRppgSessionOptions = Omit<
 	backend?: RppgSessionBackendPreference;
 	/**
 	 * Face ROI mode.
-	 * - `"off"` — uses the full video frame as the ROI. No MediaPipe dependency,
+	 * - `"off"`, uses the full video frame as the ROI. No MediaPipe dependency,
 	 *   no extra download. Good enough when the face fills most of the frame.
 	 *   Best choice for quick integration or when minimizing bundle size.
-	 * - `"auto"` — loads MediaPipe FaceMesh (~3 MB) for a tighter face-crop ROI,
+	 * - `"auto"`, loads MediaPipe FaceMesh (~3 MB) for a tighter face-crop ROI,
 	 *   which improves signal quality when the user moves or is smaller in frame.
 	 *   Falls back to `"off"` (video_frame mode) silently if MediaPipe fails to
 	 *   load. Check `diagnostics.faceTrackingMode` to confirm which mode is
@@ -259,7 +259,7 @@ export type CreateRppgSessionOptions = Omit<
 	 *   fell back. With no WebGL in the browser (the landmarker cannot run there) it loads a WebGL-free face
 	 *   box finder from `noWebglAssets` instead; if that cannot load either, the guide input says so
 	 *   (`noFaceFinder`, advice `no_face_finder`).
-	 * - A `FaceLandmarkerLike` instance — bring your own pre-loaded FaceLandmarker.
+	 * - A `FaceLandmarkerLike` instance, bring your own pre-loaded FaceLandmarker.
 	 */
 	faceMesh?: FaceLandmarkerLike | "auto" | "off";
 	/**
@@ -284,7 +284,7 @@ export type CreateRppgSessionOptions = Omit<
 		  };
 	/**
 	 * Whether to start the session immediately after creation. Defaults to `true`.
-	 * Pass `false` to defer capture until you call `session.start()` manually —
+	 * Pass `false` to defer capture until you call `session.start()` manually -
 	 * useful when you want to show UI or request permissions before capture begins.
 	 */
 	autoStart?: boolean;

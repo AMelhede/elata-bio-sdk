@@ -6,7 +6,7 @@ import {
 } from "../respirationAnalysis";
 
 const FS = 30;
-const DUR = 30; // seconds — comfortably resolves the respiration band
+const DUR = 30; // seconds, comfortably resolves the respiration band
 const N = FS * DUR;
 
 /** Cardiac carrier at `fcHz`, optionally amplitude-modulated at the breath rate. */

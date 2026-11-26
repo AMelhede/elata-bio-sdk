@@ -1401,7 +1401,7 @@ export class PulseCheck {
 						this.estimateOptions(false),
 					)
 				: null) ??
-			// Under 6 fps both refuse: the reading's capped line (SPEC-READING-2 section 3), never the proven path.
+			// Under 6 fps both refuse: the reading's capped line, never the proven path.
 			(spanS >= READING_FIRST_S
 				? estimateOwnPulse(
 						this.samples,

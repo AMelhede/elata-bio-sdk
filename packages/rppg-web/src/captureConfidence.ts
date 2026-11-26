@@ -7,20 +7,20 @@ import { type FaceBox, faceBoxFromLandmarks } from "./faceFraming";
  * and the classic failure mode is a calibration bar that freezes with no
  * explanation (the user stares at a number that won't move). This module turns
  * that fragility into honest UX by emitting a 0..1 confidence in the *capture
- * environment* — separate from the pulse-domain `confidence`/`signal_quality` —
+ * environment*, separate from the pulse-domain `confidence`/`signal_quality` -
  * plus the limiting factor ("motion" vs "lighting") so the host can say exactly
  * what to fix and gate calibration on it.
  *
- * Provenance — the motion half ports the open features from Arevalillo-Herráez
+ * Provenance, the motion half ports the open features from Arevalillo-Herráez
  * et al., "Motion-Based Confidence Score to Support the Practical Application of
  * rPPG Methods in Health Monitoring", J. Med. Syst. (2026) 50:82:
- *   - TI  — Temporal Perceptual Information (ITU-T Rec. P.910): the std of the
+ *   - TI , Temporal Perceptual Information (ITU-T Rec. P.910): the std of the
  *           frame-to-frame luminance difference, taken as the window max (eq. 1).
- *   - FMX/FMY — mean per-landmark absolute x/y displacement (eqs. 2–3).
- *   - FSM — Face Size Motion: mean relative change in ROI pixel count (eq. 4),
+ *   - FMX/FMY, mean per-landmark absolute x/y displacement (eqs. 2–3).
+ *   - FSM, Face Size Motion: mean relative change in ROI pixel count (eq. 4),
  *           i.e. the z-axis / distance term.
  * The four features are combined via a noisy-OR whose per-feature reliabilities
- * are the paper's *published* Pearson correlations (Table 4) — a transparent,
+ * are the paper's *published* Pearson correlations (Table 4), a transparent,
  * citable rule, NOT a trained model. The paper's headline classifier (bagged
  * trees) is deliberately not reproduced here; that trained IP stays out of the
  * SDK.
@@ -34,15 +34,15 @@ import { type FaceBox, faceBoxFromLandmarks } from "./faceFraming";
  * sample per processed frame; the caller owns frame decoding and any UI.
  */
 
-/** One processed frame's worth of capture cues. Every field is optional — the
+/** One processed frame's worth of capture cues. Every field is optional, the
  *  scorer degrades to whatever the host can supply (landmarks → face box →
  *  coarse motion scalar; explicit luminance → coarse motion scalar). */
 export interface CaptureFrameSample {
-	/** Normalized (0..1) face landmarks — the richest input for FMX/FMY. */
+	/** Normalized (0..1) face landmarks, the richest input for FMX/FMY. */
 	landmarks?: { x: number; y: number }[] | null;
 	/** Normalized head/face box; fallback for FMX/FMY (center) and FSM (area). */
 	faceBox?: FaceBox | null;
-	/** Paper's N_i — pixel count of the skin ROI, the most faithful FSM input. */
+	/** Paper's N_i, pixel count of the skin ROI, the most faithful FSM input. */
 	roiPixelCount?: number | null;
 	/** Per-frame TI term: std (0..1) of the luminance frame-difference. */
 	luminanceDiffStd?: number | null;
@@ -81,7 +81,7 @@ export const DEFAULT_CAPTURE_CONFIDENCE_CONFIG: CaptureConfidenceConfig = {
 	okThreshold: 0.6,
 	// Defaults assume the coarse `motion`-scalar fallback (0..1, gate ≈0.15,
 	// excessive ≈0.35 elsewhere in the SDK) and displacements as a fraction of
-	// the face-box diagonal. Heuristic — override per camera/cadence.
+	// the face-box diagonal. Heuristic, override per camera/cadence.
 	tiBadAt: 0.3,
 	faceMotionBadAt: 0.04,
 	faceSizeMotionBadAt: 0.04,
@@ -93,7 +93,7 @@ export const DEFAULT_CAPTURE_CONFIDENCE_CONFIG: CaptureConfidenceConfig = {
 
 // Pearson correlations between each motion feature and HR error (paper Table 4).
 // We use them as per-feature *reliabilities*, normalized so the strongest cue
-// (TI) is 1.0 — i.e. how much a saturated value of that cue should count against
+// (TI) is 1.0, i.e. how much a saturated value of that cue should count against
 // motion confidence. The aggregation below is a noisy-OR, so any single strong
 // artifact lowers confidence (a weighted mean would dilute it), while a weak cue
 // (FSM) on its own only dents it.
@@ -146,7 +146,7 @@ export interface CaptureFeatureInputs {
 }
 
 /**
- * Pure scorer over already-extracted features — the math, isolated from frame
+ * Pure scorer over already-extracted features, the math, isolated from frame
  * accumulation so it can be unit-tested directly.
  */
 export function scoreCaptureFeatures(

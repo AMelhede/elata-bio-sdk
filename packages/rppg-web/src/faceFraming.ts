@@ -4,7 +4,7 @@
  * SNR drops, so positioning is signal-domain logic that belongs alongside the
  * gating controller and is shared by every consumer (no per-app reimplementation).
  *
- * Pure by design — plain `{ x, y }` points, no MediaPipe import — so it can run
+ * Pure by design, plain `{ x, y }` points, no MediaPipe import, so it can run
  * anywhere: the SDK derives the box from the FaceLandmarker it already runs for
  * its ROI crop (see {@link MediaPipeFaceFrameSource}), and the {@link RppgGatingController}
  * folds the result into its progressive guidance.
@@ -99,10 +99,10 @@ export const FRAMING_MESSAGES: Record<FramingCode, string> = {
 	ok: "",
 	no_face: "Bring your face into the frame",
 	move_closer: "Move a little closer to the camera",
-	move_back: "Move back a little — you’re too close",
+	move_back: "Move back a little, you’re too close",
 	center_face: "Center your face in the frame",
-	face_too_high: "You’re high in frame — lower your head or raise the camera",
-	face_too_low: "You’re low in frame — sit up or lower the camera",
+	face_too_high: "You’re high in frame, lower your head or raise the camera",
+	face_too_low: "You’re low in frame, sit up or lower the camera",
 };
 
 /**
@@ -139,18 +139,18 @@ export function faceFramingFromBox(
 }
 
 /**
- * The FaceLandmarker mesh spans brow→chin, cheek→cheek — it omits the skull
+ * The FaceLandmarker mesh spans brow→chin, cheek→cheek, it omits the skull
  * above the brow and the head's full width (ears/hair). Users frame their whole
  * *head*, so steering off the bare mesh box reads low and small. We pad it
  * outward to approximate the head: a generous slab above (skull), a little to
  * each side, a touch below the jaw. Apply once at the source so the on-screen
  * box and the framing math operate on the same head box and can't drift apart.
- * Values may land outside 0..1 (head cropped by the frame) — the framing center
+ * Values may land outside 0..1 (head cropped by the frame), the framing center
  * stays meaningful and any indicator clamps for drawing.
  */
 export function padFaceBoxToHead(box: FaceBox): FaceBox {
 	// The mesh already reaches the upper forehead, so the skull slab above it is
-	// small. Keep padding gentle — an aggressive top pad balloons the box and
+	// small. Keep padding gentle, an aggressive top pad balloons the box and
 	// clips it out of the frame.
 	const topPad = box.height * 0.2; // skull above the hairline
 	const sidePad = box.width * 0.07; // ears / hair

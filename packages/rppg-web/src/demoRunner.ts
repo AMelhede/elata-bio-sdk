@@ -45,7 +45,7 @@ export type LastBlendshapes = {
 };
 
 export type LastFaceBox = {
-	/** Normalized (0..1) head box — the mesh bounds padded out to the head. */
+	/** Normalized (0..1) head box, the mesh bounds padded out to the head. */
 	box: FaceBox;
 	atMs: number;
 };

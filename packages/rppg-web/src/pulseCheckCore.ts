@@ -121,7 +121,7 @@ export interface OwnPulseEstimate {
 export const READING_ARGMAX_MIN_FRAMES = 3;
 export const READING_ARGMAX_MIN_SPAN_S = 0;
 /**
- * The reading's capped line (SPEC-READING-2 section 3): at f samples a second (1 / the median interval) a run of `span` seconds
+ * The reading's capped line: at f samples a second (1 / the median interval) a run of `span` seconds
  * resolves rates up to f / 2 - 1 / (2 span) Hz (Nyquist, less half a line spacing); a faster heart folds to 60 f minus its rate.
  * Under this cap the window line refuses (about 1.7 fps over 16 s); the reading falls to the argmax and the priors.
  */

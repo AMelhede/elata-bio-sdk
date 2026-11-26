@@ -107,7 +107,7 @@ export function analyzePulseWindow(
 
 	// Respiration: fuse three independent camera cues (baseline RIIV, amplitude
 	// RIAV, beat-timing RSA). Multi-cue agreement survives a motion artifact that
-	// corrupts any single cue — where the old lone spectral peak either got fooled
+	// corrupts any single cue, where the old lone spectral peak either got fooled
 	// or abstained. Reuses the Hilbert beats already computed above for the RSA
 	// tachogram. See respirationAnalysis.ts.
 	const respirationResult = options.respiration === false ? null : estimateRespiration({
@@ -412,7 +412,7 @@ export function bpmFromPeaks(
 const IBI_MIN_MS = 300;
 const IBI_MAX_MS = 2000;
 // Reject a beat whose interval deviates more than this fraction from the
-// running median — a standard ectopic/missed-beat guard for RMSSD.
+// running median, a standard ectopic/missed-beat guard for RMSSD.
 const IBI_OUTLIER_FRACTION = 0.3;
 
 /**
@@ -519,7 +519,7 @@ function std(values: number[]): number {
  * RMSSD = sqrt( mean of squared *successive* differences ). Returns null for
  * fewer than two intervals. This computes RMSSD directly from an interval
  * series; {@link rmssdFromPeaks} is the peak-based path with ectopic-beat
- * rejection — they share this same underlying formula.
+ * rejection, they share this same underlying formula.
  */
 export function computeRmssdMs(ibisMs: number[]): number | null {
 	if (ibisMs.length < 2) return null;
@@ -540,7 +540,7 @@ export function computeRmssdMs(ibisMs: number[]): number | null {
 // instantaneous phase by 2*pi, and the crossing of each 2*pi level is
 // interpolated in continuous time from the surrounding samples. The phase at
 // each sample is informed by the whole waveform, so timing is far less
-// sensitive to frame quantization and per-peak noise — yielding a steadier
+// sensitive to frame quantization and per-peak noise, yielding a steadier
 // beat-to-beat RMSSD than the peak picker on the same trace.
 // ---------------------------------------------------------------------------
 
@@ -703,7 +703,7 @@ function unwrapPhase(phase: number[]): number[] {
 
 /**
  * Estimate beat instants from the analytic-signal phase of a pulse waveform.
- * `data` is the conditioned rPPG trace as {value, time(ms)} samples — the same
+ * `data` is the conditioned rPPG trace as {value, time(ms)} samples, the same
  * shape consumed by {@link detectPeaks}.
  */
 export function detectBeatsViaHilbertPhase(

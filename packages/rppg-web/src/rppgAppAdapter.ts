@@ -58,9 +58,9 @@ export type RppgAppAdapterSource = {
 	getMetrics(): Metrics;
 	getDiagnostics(): RppgSessionDiagnostics | null;
 	getTraceSnapshot(maxPoints?: number): RppgTraceSnapshot;
-	/** Latest face blendshapes (for affect). Optional — sources without face tracking omit it. */
+	/** Latest face blendshapes (for affect). Optional, sources without face tracking omit it. */
 	getLastBlendshapes?(): { blendshapes: FaceBlendshapeCategory[]; atMs: number } | null;
-	/** Latest normalized head box (for framing). Optional — omitted by sources without face tracking. */
+	/** Latest normalized head box (for framing). Optional, omitted by sources without face tracking. */
 	getLastFaceBox?(): { box: FaceBox; atMs: number } | null;
 };
 

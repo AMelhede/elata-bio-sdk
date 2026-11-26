@@ -18,7 +18,7 @@
  * equivalent, so the single-cue legacy estimate was fine. The cues diverge under
  * motion/artifacts: whichever cue a given artifact corrupts, the other two
  * usually survive. This module computes all three and fuses them with a
- * transparent agreement rule — when >=2 cues agree it returns their
+ * transparent agreement rule, when >=2 cues agree it returns their
  * confidence-weighted mean (and reports higher confidence); otherwise it falls
  * back to the single strongest cue only if it clears a prominence floor, and
  * abstains (null) when nothing is trustworthy.
@@ -246,7 +246,7 @@ export function estimateRespiration(
 
 	const cues: RespCueEstimate[] = [];
 
-	// RIIV — low-frequency baseline wander. Low-pass first so the cardiac band
+	// RIIV, low-frequency baseline wander. Low-pass first so the cardiac band
 	// can't bleed sidelobes into the prominence estimate.
 	const baseline = zeroPhaseBandpass(
 		centeredSignal,
@@ -259,14 +259,14 @@ export function estimateRespiration(
 		cues.push({ source: "riiv", brpm: riiv.brpm, confidence: riiv.confidence });
 	}
 
-	// RIAV — cardiac-band amplitude envelope.
+	// RIAV, cardiac-band amplitude envelope.
 	const env = amplitudeEnvelope(centeredSignal, sampleRate);
 	const riav = dominantInBand(env, sampleRate);
 	if (riav && riav.confidence > CUE_NOISE_FLOOR) {
 		cues.push({ source: "riav", brpm: riav.brpm, confidence: riav.confidence });
 	}
 
-	// RSA — inter-beat-interval tachogram.
+	// RSA, inter-beat-interval tachogram.
 	if (input.ibisMs && input.beatTimesMs) {
 		const tach = resampleTachogram(input.ibisMs, input.beatTimesMs);
 		if (tach) {
@@ -304,7 +304,7 @@ export function estimateRespiration(
 		}
 		const brpm = wSum > 0 ? vSum / wSum : best.members[0].brpm;
 		const meanConf = confSum / best.members.length;
-		// Agreement across independent cues is strong evidence — boost, capped.
+		// Agreement across independent cues is strong evidence, boost, capped.
 		const confidence = clamp(
 			meanConf * (1 + 0.3 * (best.members.length - 1)),
 			0,
@@ -318,7 +318,7 @@ export function estimateRespiration(
 		};
 	}
 
-	// No agreement — trust the single strongest cue only if it's prominent.
+	// No agreement, trust the single strongest cue only if it's prominent.
 	const strongest = inBand.reduce((a, b) =>
 		b.confidence > a.confidence ? b : a,
 	);

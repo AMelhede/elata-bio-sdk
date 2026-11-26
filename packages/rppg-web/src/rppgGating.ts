@@ -8,7 +8,7 @@ import {
 export type RppgGuidanceCode =
 	| "idle"
 	| "no_face"
-	// Positioning guidance — emitted when a face is present but mis-framed
+	// Positioning guidance, emitted when a face is present but mis-framed
 	// (which is itself a common cause of low signal quality).
 	| "move_closer"
 	| "move_back"
@@ -126,11 +126,11 @@ function pickGuidance(state: RppgGatingState): RppgGatingOutput["guidance"] {
 		case "needs_light":
 			return { code: "increase_lighting", message: "Increase lighting" };
 		case "finding_pulse":
-			return { code: "finding_pulse", message: "Hold still — finding pulse" };
+			return { code: "finding_pulse", message: "Hold still, finding pulse" };
 		case "calibrating":
 			return { code: "calibrating", message: "Calibrating…" };
 		case "motion_hold":
-			return { code: "motion_hold", message: "Hold still — stabilizing" };
+			return { code: "motion_hold", message: "Hold still, stabilizing" };
 		case "active":
 			return { code: "active_monitoring", message: "Active monitoring" };
 		default:
@@ -201,7 +201,7 @@ export class RppgGatingController {
 					(metrics.reason_codes == null ||
 						!metrics.reason_codes.includes("no_face")));
 
-		// A present-but-mis-framed face (move closer / center / …) — the most
+		// A present-but-mis-framed face (move closer / center / …), the most
 		// actionable thing to fix, and a frequent root cause of low signal.
 		const misframed =
 			framing != null && framing.code !== "ok" && framing.code !== "no_face" && !framing.advisory;
@@ -258,7 +258,7 @@ export class RppgGatingController {
 				reasons.push("motion_hold_no_stable_bpm");
 			}
 		} else if (bpm == null && stableFresh) {
-			// Brief dropout — keep the UI stable.
+			// Brief dropout, keep the UI stable.
 			publishBpm = this.lastStableBpm;
 			reasons.push("dropout_hold");
 		}

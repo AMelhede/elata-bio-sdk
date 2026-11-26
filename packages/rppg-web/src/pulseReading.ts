@@ -190,7 +190,7 @@ export function binomCdf(k: number, n: number, p: number): number {
 }
 
 /**
- * Level v2 (SPEC-READING-2 section 2): two evidence classes, each judged on its own rows per kind; the 6-tier order and its
+ * Level v2: two evidence classes, each judged on its own rows per kind; the 6-tier order and its
  * cumulative cuts are deleted. A class earns share p on a kind when its own rows number LEVEL_MIN_ROWS or more at p or more;
  * or LEVEL_MIN_REFS to LEVEL_MIN_ROWS - 1 of them, the pooled class (all kinds, LEVEL_MIN_ROWS or more) is at p or more, and
  * binomCdf(k, n, p) >= LEVEL_DROP_P; never under LEVEL_MIN_REFS. Proven: high if it earns LEVEL_HIGH_WITHIN; else low with
