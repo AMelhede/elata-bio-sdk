@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,6 +59,14 @@ function buildWasm() {
 		run("cargo", ["install", "-f", "wasm-bindgen-cli"]);
 	}
 	run("wasm-bindgen", [wasmPath, "--out-dir", outDir, "--target", "web"]);
+	// wasm-bindgen output uses Symbol.dispose; declare its lib so consumers with
+	// skipLibCheck false and lib ES2022 still compile.
+	const dts = path.join(outDir, "rppg_wasm.d.ts");
+	const ref = '/// <reference lib="esnext.disposable" />\n';
+	if (existsSync(dts)) {
+		const txt = readFileSync(dts, "utf8");
+		if (!txt.includes("esnext.disposable")) writeFileSync(dts, ref + txt);
+	}
 	// Also copy to pkg/ at package root so it's included in the published npm package
 	const pkgDir = path.resolve(packageRoot, "pkg");
 	mkdirSync(pkgDir, { recursive: true });
