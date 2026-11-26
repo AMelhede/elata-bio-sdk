@@ -211,7 +211,7 @@ needed when working from the repo source.
 
 - Node.js `>= 20` for builds, tests, and demos
 - modern browser with WebAssembly support for the default backend
-- TypeScript 5.7 or newer when you use the type declarations (checked with 5.9 under `node16` and `bundler` resolution)
+- TypeScript 5.7 or newer when you use the type declarations (checked with 5.9 under `node16` and `bundler` resolution); the WASM declarations use `Symbol.dispose`, so keep `skipLibCheck: true` or add `esnext.disposable` to `lib`
 - optional MediaPipe FaceMesh for face-ROI demo helpers
 
 **Building the WASM backend from source** (not needed when installing from npm):
@@ -646,8 +646,8 @@ respiration features without assigning labels. Pass those features to
 `createPhysiologyInterpreter()` only if generic `baseline`, `activated`, or
 `recovering` states are useful to your app. Its `activationScore` is
 physiology-derived evidence, not facial affect, emotional valence, stress, or a
-clinical measurement; use the `affect` module (exported from the root) separately when face-derived affect is
-actually intended.
+clinical measurement; use the affect helpers (`AffectTracker`, `fuseAffect`, `affectStress`, `classifyAffectLabel`,
+exported from the root) separately when face-derived affect is actually intended.
 
 Intentional `faceMesh: "off"` sessions use `video_frame` mode without being
 reported as a FaceMesh failure. With the pulse check on (the default) they show
