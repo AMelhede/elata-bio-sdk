@@ -231,8 +231,11 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		try {
 			await Promise.resolve(video.play()).catch(() => {});
 			if (video.readyState >= 2) onFrame();
+			// backend "wasm": an engine that did not load fails the start (start() rejects with code failed and the
+			// loader's reason) instead of a session that runs and never gives a number.
 			session = await buildSession({
 				video,
+				backend: "wasm",
 				wasmJsUrl: options.assets?.wasmJsUrl,
 				wasmBinaryUrl: options.assets?.wasmBinaryUrl,
 				landmarkerAssets: options.assets?.landmarker,
@@ -326,7 +329,14 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 			} catch (e) {
 				c.started = false;
 				if (!anyStarted() && camera) await closeCamera();
-				c.pipe.post({ protocol: PROTOCOL, type: "failed", id: m.id, code: (e as RppgClientError).code ?? "failed" });
+				const message = (e as Error)?.message;
+				c.pipe.post({
+					protocol: PROTOCOL,
+					type: "failed",
+					id: m.id,
+					code: (e as RppgClientError).code ?? "failed",
+					...(typeof message === "string" && message ? { message } : {}),
+				});
 			}
 		} else if (m.type === "stop") {
 			c.started = false;

@@ -58,7 +58,8 @@ export type RefusedMessage = { protocol: number; type: "refused"; code: RppgErro
 export type StartMessage = { protocol: number; type: "start"; id: number };
 export type StopMessage = { protocol: number; type: "stop"; id: number };
 export type DoneMessage = { protocol: number; type: "done"; id: number };
-export type FailedMessage = { protocol: number; type: "failed"; id: number; code: RppgErrorCode };
+/** `message` (added within protocol 1, so a client may not get one): why, e.g. the WASM engine that did not load. */
+export type FailedMessage = { protocol: number; type: "failed"; id: number; code: RppgErrorCode; message?: string };
 export type ReadingMessage = { protocol: number; type: "reading"; reading: Reading };
 
 export type ClientMessage = HelloMessage | StartMessage | StopMessage;

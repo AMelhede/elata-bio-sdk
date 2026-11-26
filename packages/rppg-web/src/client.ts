@@ -44,7 +44,10 @@ export type ConnectOptions =
 
 export interface RppgClient {
 	readonly capabilities: Capabilities;
-	/** The host opens the camera (if it is not open). Rejects with an RppgClientError: denied, no_camera, not_supported, failed. */
+	/**
+	 * The host opens the camera (if it is not open). Rejects with an RppgClientError: denied, no_camera, not_supported,
+	 * failed (also when the host's WASM engine did not load; its `message` then names the URLs tried).
+	 */
 	start(): Promise<void>;
 	/** Calls `onReading` with each reading of `metric`; the returned function stops it. Throws for a metric that is off. */
 	subscribe(metric: MetricName, onReading: (reading: Reading) => void): () => void;
@@ -107,7 +110,7 @@ function openClient(pipe: Pipe, appId: string, want: MetricName[], timeoutMs: nu
 			const p = pending.get(m.id);
 			pending.delete(m.id);
 			if (m.type === "done") p?.resolve();
-			else p?.reject(new RppgClientError(m.code));
+			else p?.reject(new RppgClientError(m.code, typeof m.message === "string" ? m.message : undefined));
 		} else if (m.type === "reading") {
 			for (const cb of [...(listeners.get(m.reading.metric) ?? [])]) cb(m.reading);
 		}

@@ -75,6 +75,18 @@ describe("client contract", () => {
 		expect(e.code).toBe("denied");
 	});
 
+	it("a failed start carries the host's reason as its message", async () => {
+		const h = scriptedHost((m, reply) => {
+			if (m.type === "hello") reply({ protocol: 1, type: "welcome", capabilities: CAPS });
+			if (m.type === "start") reply({ protocol: 1, type: "failed", id: m.id, code: "failed", message: "Unable to load rPPG WASM backend." });
+		});
+		const c = await connect({ inline: h.host });
+		const e = await c.start().catch((x) => x);
+		expect(e).toBeInstanceOf(RppgClientError);
+		expect(e.code).toBe("failed");
+		expect(e.message).toBe("Unable to load rPPG WASM backend.");
+	});
+
 	it("subscribe gets each reading of its metric until its off function is called", async () => {
 		const h = normalHost();
 		const c = await connect({ inline: h.host });

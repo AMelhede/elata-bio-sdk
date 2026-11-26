@@ -8,7 +8,7 @@ import { createRppgHost } from "@elata-biosciences/rppg-web/host";
 // The host owns the camera, the engine and the pulse check, and draws the preview and the guidance line in `mount`.
 const host = createRppgHost({
 	mount: document.getElementById("camera")!,
-	// Without these the host loads /pkg/... and a build under another path gets no reading.
+	// Without these the host loads /pkg/...; under another path start() rejects with code failed.
 	assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl },
 });
 
