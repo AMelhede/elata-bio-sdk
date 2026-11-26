@@ -31,7 +31,11 @@ const timer = setInterval(() => {
   display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
   const v = display.view(now, m.faceInView);
   document.getElementById("hr")!.textContent =
-    v.kind === "measuring" ? "Measuring" : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : ""}`; // an age only on a number over 60 s old
+    v.kind === "measuring"
+      ? v.reason === "noFace"
+        ? `No face in view${v.held ? `, last ${Math.round(v.held.bpm)} bpm${v.held.showAge ? ` (${v.held.ageText})` : ""}` : ""}`
+        : "Measuring"
+      : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : ""}`; // an age only on a number over 60 s old
 }, 250);
 export async function stop() {
   clearInterval(timer);
@@ -39,12 +43,12 @@ export async function stop() {
 }
 ```
 
-The page needs only `<video muted playsinline width="640" height="480"></video>` and `<p id="hr"></p>`. Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"` and the screen reads "Measuring" until a still, lit face has been in view for about 20 to 40 s. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
+The page needs only `<video muted playsinline width="640" height="480"></video>` and `<p id="hr"></p>`. Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"` and the screen reads "Measuring" until a still, lit face has been in view for about 30 s (often sooner; a number never needs more than 30 s of face time, and a face that leaves the frame stops the clock). React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
 
 Do not:
 - show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.
 - give a page element the id `dbg` (or any id that is also a global the face finder reads): the browser makes it a global and the face finder fails with `dbg is not a function` (`face_mesh_init_failed`), after which the page stays on "Measuring".
-- judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()`; a `degraded` state names the cause in `onError`.
+- judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()` (an object: `status` is `running`, `degraded` or `failed`, with `phase`, `terminal` and the reason; log it with `JSON.stringify`); a `degraded` state names the cause in `onError`.
 - set `faceMesh: "off"` with the pulse check on.
 - send camera frames or readings to a server. The package sends nothing off the device; it only loads its own files (engine, face finder) from your origin.
 
