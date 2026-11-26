@@ -1,5 +1,15 @@
 # @elata-biosciences/rppg-web: context for tools and agents
 
+Contactless heart rate from a webcam or phone camera, in the browser (camera photoplethysmography, rPPG). No server, no wearable. Use it when an app needs a heart rate from a camera; the number comes from `createRppgSession` through `PulseDisplay`.
+
+## Quickstart (read this first; the README Quickstart has the full code)
+1. `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
+2. `npx elata-rppg-assets public` (also in `"prebuild"`). Without it the face finder never loads, `faceTrackingMode` reads `video_frame`, the pulse check never shows a rate and the page stays on "Measuring" with no visible error.
+3. `createRppgSession({ video, wasmJsUrl, wasmBinaryUrl, onError })` with the two `?url` imports of `pkg/rppg_wasm.js` and `pkg/rppg_wasm_bg.wasm` (Vite). Every 250 ms: `display.push(now, rd?.bpm, rd?.tier, rd?.bpm, rd?.source)` with `rd = session.getMetrics().reading`, then draw `display.view(now, m.faceInView)`: `measuring`, `live`, `recent` (grey) or `last` (with `agoS`).
+4. Working is `backendMode === "wasm"`, `faceTrackingMode === "face_mesh"`, "Measuring" for 20 to 40 s with a still, lit face, then a number. Stop with `await session.stop()` in the cleanup (React StrictMode runs effects twice).
+- Which door: `.` for a session in your own page; `./client` plus `./host` when an app asks a host for readings (`createRppgHost({ mount, assets: { wasmJsUrl, wasmBinaryUrl } })`; without `assets` the host loads `/pkg/...` and a build under another path gets nothing); `./guide` for the one on-screen instruction; `./camera` for camera helpers.
+- Do not: show `reading.bpm` yourself (push it through `PulseDisplay`); judge success by `bpm != null` (check `backendMode`, `faceTrackingMode`, `getState()`); set `faceMesh: "off"` with the pulse check on; send frames or readings to a server (the package sends nothing off the device).
+
 ## Role
 Browser **rPPG** (camera photoplethysmography): WASM backend, optional MediaPipe face ROI, BPM / metrics. **Primary entrypoint: `createRppgSession()`**. Higher-level UI/gating: **`createRppgAppAdapter()`**, **`createRppgAppMonitor()`**; auto-retry failures: **`createManagedRppgSession()`**. Lower-level: **`RppgProcessor`**, **`DemoRunner`**, frame sources.
 

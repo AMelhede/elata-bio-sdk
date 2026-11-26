@@ -1,7 +1,7 @@
 {
 	"name": "@elata-biosciences/rppg-web",
 	"version": "0.14.0",
-	"description": "TypeScript wrapper for the Elata rPPG pipeline",
+	"description": "Contactless heart rate from a webcam or phone camera, in the browser: camera photoplethysmography (rPPG) with a WASM engine, a per-device pulse check and a ready display. TypeScript, ESM, no server.",
 	"license": "MIT",
 	"author": "Elata",
 	"repository": {
@@ -13,11 +13,23 @@
 	"bugs": "https://github.com/Elata-Biosciences/elata-bio-sdk/issues",
 	"keywords": [
 		"rppg",
-		"heart-rate",
+		"remote-photoplethysmography",
 		"photoplethysmography",
-		"elata",
-		"bci",
-		"neuroscience"
+		"heart-rate",
+		"heart-rate-monitor",
+		"pulse",
+		"vitals",
+		"health",
+		"wellness",
+		"webcam",
+		"camera",
+		"contactless",
+		"face",
+		"browser",
+		"webassembly",
+		"wasm",
+		"typescript",
+		"elata"
 	],
 	"engines": {
 		"node": ">=20"

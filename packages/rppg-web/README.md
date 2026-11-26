@@ -1,6 +1,54 @@
 # @elata-biosciences/rppg-web
 
-Elata's rPPG web SDK (MIT licence): heart rate from a camera in the browser. A session shows a rate only while the
+Elata's rPPG web SDK (MIT licence): contactless heart rate from a webcam or phone camera, in the browser. No server, no wearable.
+
+## Quickstart (humans and AI agents start here)
+
+1. Install the package and the face finder it needs: `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
+2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, and the page sits on "Measuring" with no error on screen.
+3. Start a session and draw what `PulseDisplay` says (Vite shown; other bundlers: Vite Config below):
+
+```ts
+import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url";
+import rppgWasmBinaryUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url";
+import { createRppgSession, kindDisplayOptions, PulseDisplay } from "@elata-biosciences/rppg-web";
+
+const video = document.querySelector("video")!; // muted, playsInline
+video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+await video.play();
+const session = await createRppgSession({
+  video,
+  wasmJsUrl: rppgWasmJsUrl,
+  wasmBinaryUrl: rppgWasmBinaryUrl,
+  onError: (e) => console.error(e.code, e.message),
+});
+const display = new PulseDisplay(session.getKindDefaults()?.display ?? kindDisplayOptions());
+const timer = setInterval(() => {
+  const now = Date.now();
+  const m = session.getMetrics();
+  const rd = m.reading ?? null;
+  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+  const v = display.view(now, m.faceInView);
+  document.getElementById("hr")!.textContent =
+    v.kind === "measuring" ? "Measuring" : `${Math.round(v.bpm)} bpm${v.kind === "last" ? ` (${v.agoS}s ago)` : ""}`;
+}, 250);
+export async function stop() {
+  clearInterval(timer);
+  await session.stop();
+}
+```
+
+Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"` and the screen reads "Measuring" until a still, lit face has been in view for about 20 to 40 s. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
+
+Do not:
+- show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.
+- judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()`; a `degraded` state names the cause in `onError`.
+- set `faceMesh: "off"` with the pulse check on.
+- send camera frames or readings to a server. The package sends nothing off the device; it only loads its own files (engine, face finder) from your origin.
+
+## What a reading means
+
+A session shows a rate only while the
 camera shows a real pulse on a face (the pulse check), so on the kinds where the pulse check runs (see the per-kind table) a face with no pulse, a photo or an empty frame is held back from a rate. The display's first
 number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best` to `display.push` (the host does; see the sample below).
 
@@ -38,14 +86,19 @@ An app asks for metrics through the client; the host owns the camera, the engine
 camera preview and the guidance line in `mount`. Inline, both run in the app's page:
 
 ```ts
+import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url"; // Vite; the same two files as the Quickstart
+import rppgWasmBinaryUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url";
 import { createRppgHost } from "@elata-biosciences/rppg-web/host";
 import { connect } from "@elata-biosciences/rppg-web/client";
 
-const host = createRppgHost({ mount: document.getElementById("camera")! });
+const host = createRppgHost({
+  mount: document.getElementById("camera")!,
+  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl }, // without these the host loads /pkg/... and a build under another path gets no reading
+});
 const elata = await connect({ inline: host });
 elata.capabilities; // { protocol: 1, kind, metrics: { heart_rate: "on", hrv: "off", eeg: "off" } }
 await elata.start(); // opens the camera; rejects with code denied, no_camera, not_supported or failed
-const off = elata.subscribe("heart_rate", (r) => show(r.value, r.state, r.ageMs));
+const off = elata.subscribe("heart_rate", (r) => console.log(r.value, r.state, r.ageMs));
 // later
 off();
 await elata.stop(); // the camera closes when the last client stops
@@ -149,8 +202,8 @@ control; it returns false when there was no storage to clear. A private window o
 
 ## What to put on screen
 
-`PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push
-`session.getMetrics().bpm` (or null) with the time; `view(now)` gives `measuring`, `live` (the median of the recent numbers, smoothed and changing at most every few seconds with `kindDisplayOptions`), `recent` (no new number for over 5 s, up to 10 s for a bare `PulseDisplay` and up to 30 s with `kindDisplayOptions`: show it greyed) or `last` (older: show it with its
+`PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push the
+reading as the Quickstart does (`display.push(now, rd?.bpm, rd?.tier, rd?.bpm, rd?.source)` with `rd = session.getMetrics().reading`; this is what the host does). The short form, `display.push(now, session.getMetrics().bpm)`, shows only numbers the pulse check has proven and never the first number at about 30 s. `view(now, faceInView)` gives `measuring`, `live` (the median of the recent numbers, smoothed and changing at most every few seconds with `kindDisplayOptions`), `recent` (no new number for over 5 s, up to 10 s for a bare `PulseDisplay` and up to 30 s with `kindDisplayOptions`: show it greyed) or `last` (older: show it with its
 age, `agoS`). It changes no reading. `display.faceTimeMs()` is the face-in-view time the display has counted, in
 milliseconds (the same clock as `faceMs` on `./client`): an app that wants a bar toward the first number draws it from
 that, or from nothing, as it likes.
