@@ -4,9 +4,29 @@ Heart rate from a webcam or phone camera, measured in the browser on the device 
 
 ## Quickstart
 
-1. Install the package and the face finder it needs: `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
-2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). It needs the network once to download the face finder model; the running page fetches nothing from other hosts. Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page sits on "Measuring", and `onError` receives `no_face_finder_assets` once, its message naming `npx elata-rppg-assets public`.
-3. Start a session and draw what `PulseDisplay` says. The code is for Vite 7 or later; on Vite 6 or earlier add the `build.target` line under Vite Config below, which also covers other bundlers.
+"Measuring" on screen for up to 30 s of face time before the first number is normal, not a fault.
+
+These three steps put a number on screen in a Vite 7 or later app. On Vite 6 or earlier add the `build.target` line under Vite Config below, which also covers other bundlers.
+
+1. Install the package and its face finder, and copy the face finder files into your public folder:
+
+```bash
+npm install @elata-biosciences/rppg-web
+npm install -D @mediapipe/tasks-vision@0.10.18
+npx elata-rppg-assets public
+```
+
+`@mediapipe/tasks-vision` is an optional peer in `package.json`, so installing the package does not add it, but the face finder needs it: install it as above and run `npx elata-rppg-assets public` (put that in `"prebuild"` too). The command needs the network once to download the face finder model; the running page fetches nothing from other hosts. Skip it and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page sits on "Measuring", and `onError` receives `no_face_finder_assets` once, its message naming `npx elata-rppg-assets public`.
+
+2. Put a video and a text line in `index.html`:
+
+```html
+<video muted playsinline width="640" height="480"></video>
+<p id="hr"></p>
+<script type="module" src="/src/main.ts"></script>
+```
+
+3. Start a session in `src/main.ts` and draw what `PulseDisplay` says:
 
 ```ts
 import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url";
@@ -43,20 +63,25 @@ export async function stop() {
 }
 ```
 
-The page needs only `<video muted playsinline width="640" height="480"></video>` and `<p id="hr"></p>`. When it works, `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"`, and the screen reads "Measuring" until a still, lit face has been in view for about 30 s, often sooner. A number never needs more than 30 s of face time, and a face that leaves the frame stops that clock. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
+`display.push(now, bpm, tier, best, source)` takes the time, the rate to show, its tier (how well the check has proven it), the best estimate there is, and where the number came from. The session's `reading` is that best estimate with its tier, so the Quickstart passes `rd?.bpm` twice: as the rate, which goes on screen unless its tier is low, and as `best`, which the display keeps and falls back on for its first number at about 30 s and after a long gap (passing `best`, null included, turns that on).
 
-Do not:
+When it works, `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"`, and the screen reads "Measuring" until a still, lit face has been in view for about 30 s, often sooner. A number never needs more than 30 s of face time, and a face that leaves the frame stops that clock. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
+
+The browser console shows the face finder's own MediaPipe log lines on a healthy run: info lines, warnings, "GPU stall due to ReadPixels", and "INFO: Created TensorFlow Lite XNNPACK delegate for CPU." logged at error level. They are harmless; the package reports its own errors through `onError`.
+
+## What a reading means
+
+A session shows a rate only while the camera shows a pulse on a face (the pulse check). On the kinds where the pulse check's withholding rules run (see the rule table), a face with no pulse, a photo or an empty frame gets no rate. The display's first number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best`, the fourth argument, to `display.push`, as the Quickstart and the host do. A rate the pulse check has proven does not wait for that clock: it shows as soon as it is proven, which can be sooner (17 s after the first camera frame in a test with a steady 72 bpm face video).
+
+In `face_mesh` mode, after 1 s with no face `getMetrics()` reports no reading (`bpm: null`, reason `no_face`), and the window restarts when the face returns.
+
+## Do not
+
 - show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.
 - give a page element the id `dbg` (or any id that is also a global the face finder reads): the browser makes it a global and the face finder fails with `dbg is not a function` (`face_mesh_init_failed`), after which the page stays on "Measuring".
 - judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()` (an object: `status` is `running`, `degraded` or `failed`, with `phase`, `terminal` and the reason; log it with `JSON.stringify`); a `degraded` state names the cause in `onError`.
 - set `faceMesh: "off"` with the pulse check on: with no face regions to check, it shows no rate. Turn both off together (`pulseCheck: false`).
 - send camera frames or readings to a server. The package sends nothing off the device; it loads only its own files (engine, face finder) from your origin.
-
-## What a reading means
-
-A session shows a rate only while the camera shows a pulse on a face (the pulse check). On the kinds where the pulse check's withholding rules run (see the rule table), a face with no pulse, a photo or an empty frame gets no rate. The display's first number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best`, the fourth argument, to `display.push`, as the Quickstart and the host do.
-
-In `face_mesh` mode, after 1 s with no face `getMetrics()` reports no reading (`bpm: null`, reason `no_face`), and the window restarts when the face returns.
 
 ## Install
 
