@@ -61,7 +61,7 @@ export interface RespirationInput {
 	beatTimesMs?: number[] | null;
 }
 
-// Respiratory search band: 0.1–0.6 Hz = 6–36 brpm.
+// Respiratory search band: 0.1-0.6 Hz = 6-36 brpm.
 const RESP_MIN_HZ = 0.1;
 const RESP_MAX_HZ = 0.6;
 // Physiological acceptance gate for the fused output (resting → active).

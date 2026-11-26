@@ -41,7 +41,7 @@ export interface BaselineCalibratorConfig {
 	minCaptureConfidence: number;
 }
 
-// Tuned for a ~300 ms poll: ~13 s hard cap, early-exit ~5–6 s once the
+// Tuned for a ~300 ms poll: ~13 s hard cap, early-exit ~5-6 s once the
 // (already smoothed) bpm settles. Override per consumer/cadence as needed.
 export const DEFAULT_BASELINE_CALIBRATOR_CONFIG: BaselineCalibratorConfig = {
 	neededSamples: 42,

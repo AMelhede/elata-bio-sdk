@@ -38,7 +38,7 @@ export interface SessionComparison {
 	/**
 	 * |SDK replay Bayes − the reference app recorded final|, but ONLY over samples
 	 * The reference app trusted (not suppressed) and did not manually lock/snap. This is
-	 * the fair head-to-head: it excludes the 70–90% of samples the reference app held on
+	 * the fair head-to-head: it excludes the 70-90% of samples the reference app held on
 	 * low quality and any human-pinned output. Prefer this over `agreement*`.
 	 */
 	cleanAgreementFinal: AbsErrorAccumulator;

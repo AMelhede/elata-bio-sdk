@@ -89,15 +89,15 @@ export type Metrics = {
 	bpm?: number | null;
 	/** 0 to 1, the engine's own confidence in its estimate. With the pulse check on, `bpm` is already gated by the check, and this value passes through unchanged: it does not say whether `bpm` is shown. With the check off, apps commonly show `bpm` only above a threshold of their choosing. */
 	confidence: number;
-	/** 0–1 raw signal quality based on skin ratio, motion, and clipping. Low values mean the camera signal is poor regardless of algorithm state. */
+	/** 0-1 raw signal quality based on skin ratio, motion, and clipping. Low values mean the camera signal is poor regardless of algorithm state. */
 	signal_quality: number;
-	/** Agreement between spectral and ACF estimators (0–1). Higher = the two methods agree on the same BPM. */
+	/** Agreement between spectral and ACF estimators (0-1). Higher = the two methods agree on the same BPM. */
 	agreement?: number;
 	/** Debug codes explaining the current confidence level (e.g. "low_skin_ratio", "high_motion"). */
 	reason_codes?: string[];
 	/** Signal-to-noise ratio of the rPPG waveform. */
 	snr?: number;
-	/** Fraction of ROI pixels classified as skin (0–1). Low values indicate poor face framing or lighting. */
+	/** Fraction of ROI pixels classified as skin (0-1). Low values indicate poor face framing or lighting. */
 	skin_ratio_mean?: number;
 	/** Mean motion level in the ROI. High values indicate the subject is moving too much for reliable estimation. */
 	motion_mean?: number;

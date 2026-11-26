@@ -16,7 +16,7 @@ import { type FaceBox, faceBoxFromLandmarks } from "./faceFraming";
  * rPPG Methods in Health Monitoring", J. Med. Syst. (2026) 50:82:
  *   - TI , Temporal Perceptual Information (ITU-T Rec. P.910): the std of the
  *           frame-to-frame luminance difference, taken as the window max (eq. 1).
- *   - FMX/FMY, mean per-landmark absolute x/y displacement (eqs. 2–3).
+ *   - FMX/FMY, mean per-landmark absolute x/y displacement (eqs. 2-3).
  *   - FSM, Face Size Motion: mean relative change in ROI pixel count (eq. 4),
  *           i.e. the z-axis / distance term.
  * The four features are combined via a noisy-OR whose per-feature reliabilities
