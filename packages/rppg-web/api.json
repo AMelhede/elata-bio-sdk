@@ -114,7 +114,7 @@
 				"RppgSession.getDiagnostics"
 			],
 			"snippet": "import { normalizeRppgError } from \"@elata-biosciences/rppg-web\";\n\n// working: backendMode \"wasm\", faceTrackingMode \"face_mesh\", getState().status \"running\"\nconsole.info(session.backendMode, session.faceTrackingMode, JSON.stringify(session.getState()));\nconst err = normalizeRppgError(session.lastError, session.getDiagnostics());\nif (err) console.warn(err.code, err.message, err.guidance);",
-			"notes": "Do not judge success by bpm != null. onError codes: backend_init_failed, face_mesh_init_failed, capture_error, processor_error. getState().status is running, degraded or failed."
+			"notes": "Do not judge success by bpm != null. onError codes: backend_init_failed, face_mesh_init_failed, no_face_finder_assets (face finder files not served; run npx elata-rppg-assets public), capture_error, processor_error. getState().status is running, degraded or failed."
 		},
 		{
 			"job": "Keep and clear the person's last reading",
@@ -181,7 +181,7 @@
 				"RppgClient.subscribe",
 				"RppgClient.stop"
 			],
-			"snippet": "import rppgWasmJsUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url\";\nimport rppgWasmBinaryUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url\";\nimport { createRppgHost } from \"@elata-biosciences/rppg-web/host\";\nimport { connect } from \"@elata-biosciences/rppg-web/client\";\n\nconst host = createRppgHost({\n  mount: document.getElementById(\"camera\")!,\n  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl },\n});\nconst elata = await connect({ inline: host });\nawait elata.start(); // rejects with code denied, no_camera, not_supported or failed\nconst off = elata.subscribe(\"heart_rate\", (r) => console.log(r.value, r.state, r.ageMs));\n// later: off(); await elata.stop();",
+			"snippet": "import rppgWasmJsUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url\";\nimport rppgWasmBinaryUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url\";\nimport { createRppgHost } from \"@elata-biosciences/rppg-web/host\";\nimport { connect } from \"@elata-biosciences/rppg-web/client\";\n\nconst host = createRppgHost({\n  mount: document.getElementById(\"camera\")!,\n  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl },\n});\nconst elata = await connect({ inline: host });\nawait elata.start(); // rejects with code denied, no_camera, not_supported or failed (also when the engine did not load)\nconst off = elata.subscribe(\"heart_rate\", (r) => console.log(r.value, r.state, r.ageMs));\n// later: off(); await elata.stop();",
 			"notes": "./client is covered by the stability promise; ./host is not. In an app frame, connect({ appId, want: [\"heart_rate\"] }) takes the port the shell hands it with host.serve(iframe, { appId }).",
 			"example": "examples/client-host"
 		}

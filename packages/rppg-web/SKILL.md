@@ -14,7 +14,8 @@ and a snippet; `llms.txt` is the short context file.
 
 1. `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
 2. `npx elata-rppg-assets public`, also in `"prebuild"`. It needs the network once. Without it the face finder never
-   loads, `faceTrackingMode` reads `video_frame` and the page stays on "Measuring" with no error on screen.
+   loads, `faceTrackingMode` reads `video_frame`, the page stays on "Measuring", and `onError` fires once with code
+   `no_face_finder_assets`, its message naming this command.
 3. Import the engine as `?url` (Vite 7 or later; Vite 6 or earlier also needs `build.target: "es2022"`) and start a
    session on a playing, muted video:
    `createRppgSession({ video, wasmJsUrl, wasmBinaryUrl, onError })` with
@@ -30,7 +31,8 @@ and a snippet; `llms.txt` is the short context file.
    start that finished after its cleanup.
 
 For an app that asks a host for readings, use `createRppgHost({ mount, assets: { wasmJsUrl, wasmBinaryUrl } })` from
-`./host` and `connect({ inline: host })` from `./client`. The one on-screen instruction is `PulseGuide` from `./guide`.
+`./host` and `connect({ inline: host })` from `./client`; when the host's engine does not load, `start()` rejects with
+code `failed` and a message naming the URLs tried. The one on-screen instruction is `PulseGuide` from `./guide`.
 
 ## Do not
 
@@ -48,7 +50,8 @@ Run the page (`npx vite` serves on localhost, a secure context), allow the camer
 
 - `session.backendMode` is `"wasm"`. `"unavailable"` means the engine did not load: `onError` received
   `backend_init_failed` with each URL tried, also in `session.lastError`.
-- `session.faceTrackingMode` is `"face_mesh"`. `"video_frame"` means the face finder files are missing (step 2).
+- `session.faceTrackingMode` is `"face_mesh"`. `"video_frame"` means the face finder files are missing (step 2);
+  `onError` then received `no_face_finder_assets`.
 - `JSON.stringify(session.getState())` has `status` `"running"`. `"degraded"` or `"failed"` names the reason;
   `onError` names the cause of a degraded state.
 - `display.view(Date.now(), session.getMetrics().faceInView).kind` is `"measuring"` until a still, lit face has been

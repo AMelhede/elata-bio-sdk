@@ -5,7 +5,7 @@ Heart rate from a webcam or phone camera, measured in the browser on the device 
 ## Quickstart
 
 1. Install the package and the face finder it needs: `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
-2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). It needs the network once to download the face finder model; the running page fetches nothing from other hosts. Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, and the page sits on "Measuring" with no error on screen.
+2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). It needs the network once to download the face finder model; the running page fetches nothing from other hosts. Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page sits on "Measuring", and `onError` receives `no_face_finder_assets` once, its message naming `npx elata-rppg-assets public`.
 3. Start a session and draw what `PulseDisplay` says. The code is for Vite 7 or later; on Vite 6 or earlier add the `build.target` line under Vite Config below, which also covers other bundlers.
 
 ```ts
@@ -99,11 +99,11 @@ import { connect } from "@elata-biosciences/rppg-web/client";
 
 const host = createRppgHost({
   mount: document.getElementById("camera")!,
-  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl }, // without these the host loads /pkg/... and a build under another path gets no reading
+  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl }, // without these the host loads /pkg/...; under another path start() rejects with code failed
 });
 const elata = await connect({ inline: host });
 elata.capabilities; // { protocol: 1, kind, metrics: { heart_rate: "on", hrv: "off", eeg: "off" } }
-await elata.start(); // opens the camera; rejects with code denied, no_camera, not_supported or failed
+await elata.start(); // opens the camera; rejects with code denied, no_camera, not_supported or failed (also when the engine did not load; message names the URLs)
 const off = elata.subscribe("heart_rate", (r) => console.log(r.value, r.state, r.ageMs));
 // later
 off();
@@ -267,7 +267,8 @@ downloads `face_landmarker.task` from Google's model URL, checked against a pinn
 package ships no model weights, and a re-run makes no request once the file is in place. To serve the files elsewhere,
 pass `landmarkerAssets: { assetBase: "/your/folder" }`. `landmarkerAssets: GOOGLE_HOSTED_LANDMARKER` loads them from
 jsDelivr and Google Cloud Storage instead. If the files are missing, `faceMesh: "auto"` falls back to `video_frame`
-mode.
+mode; with the pulse check on, `onError` then receives `no_face_finder_assets` once (normalised to the same code),
+its message naming `npx elata-rppg-assets public`. With `pulseCheck: false` the error stays `face_mesh_init_failed`.
 
 The landmarker needs WebGL. With no WebGL context (hardware acceleration off, a blocklisted GPU, some virtual machines),
 `faceMesh: "auto"` loads a WebGL-free face box finder from `/elata-rppg/nowebgl/` (`noWebglAssets: { assetBase }` on
@@ -289,7 +290,7 @@ reading's `guidance`, is `no_face_finder` ("Use a different browser to get a rea
 | `createRppgAppAdapter()` | `getSnapshot(session)` returns `status`, `canPublish`, `publishBpm`, `message` and `trace`. Its framing hint asks the person to move closer only while the face is under 0.12 of the frame's longer side; `gating: { framingThresholds: PUBLISHED_FRAMING_THRESHOLDS }` restores the earlier thresholds. |
 | `createRppgAppMonitor(session, { intervalMs })` | Polls the adapter and calls `subscribe` listeners; `start()` begins. |
 | `onDiagnostics` option, `session.getDiagnostics()` | `state`, `backendMode`, `faceTrackingMode`, `issues` (`no_samples_yet`, `insufficient_window`, `low_skin_ratio`, `backend_unavailable`), `processorFailure`, `lastError`. |
-| `normalizeRppgError(session.lastError, session.getDiagnostics())` | A stable `code`, `message` and `guidance` for errors such as `wasm_init_failed`, `face_tracking_init_failed`, `camera_not_playing` and `processor_failed`. |
+| `normalizeRppgError(session.lastError, session.getDiagnostics())` | A stable `code`, `message` and `guidance` for errors such as `wasm_init_failed`, `face_tracking_init_failed`, `no_face_finder_assets`, `camera_not_playing` and `processor_failed`. |
 | `session.getTraceSnapshot(n)`, `computeTraceWaveformDebug(trace)` | Recent samples and peaks for a debug panel. |
 | `CaptureConfidenceScorer` | A 0 to 1 score of motion and lighting with the limiting factor and reason codes. |
 | `RppgProcessor`, `DemoRunner`, `MediaPipeFaceFrameSource`, `loadWasmBackend()` | Custom capture loops. A custom backend exposes `newPipeline(sampleRate, windowSec)` returning `push_sample` and `get_metrics`. |
