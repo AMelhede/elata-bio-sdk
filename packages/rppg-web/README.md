@@ -6,7 +6,7 @@ Elata's rPPG web SDK (MIT licence): contactless heart rate from a webcam or phon
 
 1. Install the package and the face finder it needs: `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
 2. Copy the face finder files into your public folder: `npx elata-rppg-assets public` (put it in `"prebuild"` too). Skip this and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, and the page sits on "Measuring" with no error on screen.
-3. Start a session and draw what `PulseDisplay` says (Vite shown; other bundlers: Vite Config below):
+3. Start a session and draw what `PulseDisplay` says (Vite 7 or later shown; on Vite 6 or earlier add the `build.target` line under Vite Config below; other bundlers: same section):
 
 ```ts
 import rppgWasmJsUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url";
@@ -43,6 +43,7 @@ Working means `session.backendMode === "wasm"`, `session.faceTrackingMode === "f
 
 Do not:
 - show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.
+- give a page element the id `dbg` (or any id that is also a global the face finder reads): the browser makes it a global and the face finder fails with `dbg is not a function` (`face_mesh_init_failed`), after which the page stays on "Measuring".
 - judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()`; a `degraded` state names the cause in `onError`.
 - set `faceMesh: "off"` with the pulse check on.
 - send camera frames or readings to a server. The package sends nothing off the device; it only loads its own files (engine, face finder) from your origin.
@@ -320,7 +321,7 @@ import wasm from "vite-plugin-wasm";
 
 export default defineConfig({
   plugins: [wasm()],
-  // Vite 6 only: its default build target has no top-level await, which the
+  // Vite 6 and earlier: their default build target has no top-level await, which the
   // example below uses. Vite 7 and later need no target.
   build: { target: "es2022" },
 });
