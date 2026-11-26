@@ -12,10 +12,14 @@ and a snippet; `llms.txt` is the short context file.
 
 ## Quickstart
 
-1. `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
-2. `npx elata-rppg-assets public`, also in `"prebuild"`. It needs the network once. Without it the face finder never
-   loads, `faceTrackingMode` reads `video_frame`, the page stays on "Measuring", and `onError` fires once with code
-   `no_face_finder_assets`, its message naming this command.
+1. Install the package and its face finder, and copy the face finder files into your public folder (put the last line in `"prebuild"` too; it needs the network once):
+   ```bash
+   npm install @elata-biosciences/rppg-web
+   npm install -D @mediapipe/tasks-vision@0.10.18
+   npx elata-rppg-assets public
+   ```
+2. Without that last command the face finder never loads, `faceTrackingMode` reads `video_frame`, the page stays on
+   "Measuring", and `onError` fires once with code `no_face_finder_assets`, its message naming this command.
 3. Import the engine as `?url` (Vite 7 or later; Vite 6 or earlier also needs `build.target: "es2022"`) and start a
    session on a playing, muted video:
    `createRppgSession({ video, wasmJsUrl, wasmBinaryUrl, onError })` with
@@ -57,6 +61,8 @@ Run the page (`npx vite` serves on localhost, a secure context), allow the camer
 - `display.view(Date.now(), session.getMetrics().faceInView).kind` is `"measuring"` until a still, lit face has been
   in view for about 30 s (often sooner, never more than 30 s of face time), then `"live"` with `bpm` set. A face that
   leaves the frame stops that clock.
+- The browser console shows the face finder's own MediaPipe log lines on a healthy run (info lines, warnings, one logged at
+  error level): they are harmless. "Measuring" for up to 30 s of face time before the first number is normal.
 
 A camera with no face in it, such as a headless browser's fake camera, checks the wiring only: the first three lines
 hold and the view stays `measuring`. Working examples (plain ESM, React, client and host) are in the repository under

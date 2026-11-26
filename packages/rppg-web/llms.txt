@@ -3,10 +3,16 @@
 Contactless heart rate from a webcam or phone camera, in the browser (camera photoplethysmography, rPPG). No server, no wearable. Use it when an app needs a heart rate from a camera; the number comes from `createRppgSession` through `PulseDisplay`.
 
 ## Quickstart (read this first; the README Quickstart has the full code)
-1. `npm install @elata-biosciences/rppg-web` and `npm install -D @mediapipe/tasks-vision@0.10.18`.
-2. `npx elata-rppg-assets public` (needs the network once; also in `"prebuild"`). Without it the face finder never loads, `faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page stays on "Measuring", and `onError` fires once with code `no_face_finder_assets` naming this command.
+1. Install the package and its face finder, and copy the face finder files into your public folder (put the last line in `"prebuild"` too; it needs the network once):
+```bash
+npm install @elata-biosciences/rppg-web
+npm install -D @mediapipe/tasks-vision@0.10.18
+npx elata-rppg-assets public
+```
+2. Without that last command the face finder never loads, `faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page stays on "Measuring", and `onError` fires once with code `no_face_finder_assets` naming this command.
 3. `createRppgSession({ video, wasmJsUrl, wasmBinaryUrl, onError })` with the two `?url` imports of `pkg/rppg_wasm.js` and `pkg/rppg_wasm_bg.wasm` (Vite 7 or later; Vite 6 or earlier needs `build.target: "es2022"`, see README Vite Config). Every 250 ms: `display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null)` with `rd = session.getMetrics().reading`, then draw `display.view(now, m.faceInView)` (display built as in the Pulse check section): `measuring` (`reason === "noFace"`: write "No face in view. Your last reading: N bpm" when `held` is set, "No face in view" otherwise), `live`, `recent` (grey) or `last` (the view's `showAge` is true only for a number over 60 s old: write `ageText` then, nothing otherwise).
 4. Working is `backendMode === "wasm"`, `faceTrackingMode === "face_mesh"`, "Measuring" for up to 30 s of face time with a still, lit face (often sooner), then a number; a face leaving the frame pauses that clock. Stop with `await session.stop()` in the cleanup (React StrictMode runs effects twice).
+   "Measuring" for up to 30 s of face time before the first number is normal, not a fault. The browser console shows the face finder's own MediaPipe log lines on a healthy run (info lines, warnings, "GPU stall due to ReadPixels", and "INFO: Created TensorFlow Lite XNNPACK delegate for CPU." logged at error level): they are harmless; the package reports its own errors through `onError`.
 - Which door: `.` for a session in your own page; `./client` plus `./host` when an app asks a host for readings (`createRppgHost({ mount, assets: { wasmJsUrl, wasmBinaryUrl } })`; without `assets` the host loads `/pkg/...`, and when the engine does not load the client's `start()` rejects with code `failed`, its message naming the URLs tried); `./guide` for the one on-screen instruction; `./camera` for camera helpers.
 - Do not: give a page element the id `dbg` (the browser makes it a global and the face finder fails with `dbg is not a function`, `face_mesh_init_failed`); show `reading.bpm` yourself (push it through `PulseDisplay`); judge success by `bpm != null` (check `backendMode`, `faceTrackingMode`, `getState()`); set `faceMesh: "off"` with the pulse check on; send frames or readings to a server (the package sends nothing off the device).
 
