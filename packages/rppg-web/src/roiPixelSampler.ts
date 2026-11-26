@@ -156,7 +156,7 @@ export function isYcbcrSkinPixel(r: number, g: number, b: number): boolean {
 	return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173;
 }
 
-export function isTradeLockSkinPixel(
+export function isRgbSkinPixel(
 	r: number,
 	g: number,
 	b: number,
@@ -177,7 +177,7 @@ export function isTradeLockSkinPixel(
 	);
 }
 
-export function tradeLockSpatialWeight(
+export function centerSpatialWeight(
 	x: number,
 	y: number,
 	width: number,
@@ -248,8 +248,8 @@ export const ELATA_YCBCR_V1_PIXEL_SAMPLER: RoiPixelSampler = {
 	},
 };
 
-export const TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER: RoiPixelSampler = {
-	id: "tradelock-rgb-weighted-v1",
+export const RGB_WEIGHTED_V1_PIXEL_SAMPLER: RoiPixelSampler = {
+	id: "rgb-weighted-v1",
 	sample(frame, roi) {
 		const clamped = clampRoi(roi, frame);
 		const accumulator: PixelAccumulator = {
@@ -271,8 +271,8 @@ export const TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER: RoiPixelSampler = {
 			for (let column = clamped.x; column < clamped.x + clamped.w; column++) {
 				const { r, g, b } = readPixel(frame, column, row);
 				accumulatePixel(accumulator, r, g, b);
-				if (!isTradeLockSkinPixel(r, g, b)) continue;
-				const weight = tradeLockSpatialWeight(
+				if (!isRgbSkinPixel(r, g, b)) continue;
+				const weight = centerSpatialWeight(
 					column - clamped.x,
 					row - clamped.y,
 					clamped.w,

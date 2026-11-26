@@ -553,7 +553,7 @@ Replay studies and learned models can select a frozen profile explicitly:
 
 ```ts
 import {
-  TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER,
+  RGB_WEIGHTED_V1_PIXEL_SAMPLER,
   MCD_PROXY_INPUT_V1_PROFILE,
   createRppgSession,
 } from "@elata-biosciences/rppg-web";
@@ -562,7 +562,7 @@ const session = await createRppgSession({
   video: videoEl,
   faceMesh: "auto",
   roiGeometryProfile: MCD_PROXY_INPUT_V1_PROFILE,
-  roiPixelSampler: TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER,
+  roiPixelSampler: RGB_WEIGHTED_V1_PIXEL_SAMPLER,
 });
 ```
 
@@ -572,12 +572,12 @@ The built-in profiles have deliberately narrow meanings:
 |---------|----------|
 | `ELATA_FACE_YCBCR_V1_PROFILE` | Current SDK forehead/cheek geometry; default. |
 | `MCD_PROXY_INPUT_V1_PROFILE` | Frozen five-ROI geometry used by the waveform proxy model. |
-| `TRADELOCK_LIVE_FOREHEAD_V1_PROFILE` | Landmark-anchored forehead rectangle for TradeLock live-pipeline replay and ablation. |
+| `FOREHEAD_RECT_V1_PROFILE` | Landmark-anchored forehead rectangle for the reference app live-pipeline replay and ablation. |
 | `ELATA_YCBCR_V1_PIXEL_SAMPLER` | SDK YCbCr skin predicate and fallback semantics. |
-| `TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER` | TradeLock normalized-RGB skin predicate with center weighting. |
+| `RGB_WEIGHTED_V1_PIXEL_SAMPLER` | the reference app normalized-RGB skin predicate with center weighting. |
 
 Geometry and sampling profiles are independent because the waveform model's input
-geometry and the TradeLock live forehead ROI are not the same algorithm. Keep
+geometry and the the reference app live forehead ROI are not the same algorithm. Keep
 the model's expected profile ID with its artifact metadata. `sampleRppgRoi()`
 emits the versioned `elata.rppg.roi-sample/v1` boundary with RGB, raw skin
 fraction, compatibility skin fraction, clipping, luminance statistics, and both
@@ -617,7 +617,7 @@ const session = await createRppgSession({
   video,
   faceMesh: "auto",
   roiGeometryProfile: MCD_PROXY_INPUT_V1_PROFILE,
-  roiPixelSampler: TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER,
+  roiPixelSampler: RGB_WEIGHTED_V1_PIXEL_SAMPLER,
   experimental: {
     waveformReconstructor,
     inferenceIntervalMs: 1000,

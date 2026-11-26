@@ -4,14 +4,14 @@ import {
 } from "./rppgReplay";
 
 /**
- * Comparison harness for recorded debug sessions (TradeLock's
+ * Comparison harness for recorded debug sessions (the reference app's
  * `ReplayDebugSession` format). Re-runs the SDK's Bayes tracker over a recorded
  * session via {@link replayBayesSession} and measures it against the outputs
- * TradeLock recorded on the *same* samples, giving an apples-to-apples
- * SDK-vs-TradeLock comparison on real data with no cross-repo dependency.
+ * the reference app recorded on the *same* samples, giving an apples-to-apples
+ * SDK-vs-reference comparison on real data with no cross-repo dependency.
  *
  * Two families of metric:
- *  - **Agreement** (`agreement*`): mean |SDK replay BPM − TradeLock recorded BPM|
+ *  - **Agreement** (`agreement*`): mean |SDK replay BPM − the reference app recorded BPM|
  *    over every point. Needs no reference, so it covers every session; it flags
  *    divergence between the two pipelines on identical input.
  *  - **Reference MAE** (`reference*`): mean abs error vs the Muse reference, from
@@ -29,24 +29,24 @@ export interface SessionComparison {
 	syncSampleCount: number;
 	pointCount: number;
 	pairCount: number;
-	/** Points where TradeLock emitted a trusted, non-manually-locked estimate. */
+	/** Points where the reference app emitted a trusted, non-manually-locked estimate. */
 	cleanPointCount: number;
-	/** |SDK replay Bayes − TradeLock recorded Bayes| over all points. */
+	/** |SDK replay Bayes − the reference app recorded Bayes| over all points. */
 	agreementBayes: AbsErrorAccumulator;
-	/** |SDK replay Bayes − TradeLock recorded final| over all points. */
+	/** |SDK replay Bayes − the reference app recorded final| over all points. */
 	agreementFinal: AbsErrorAccumulator;
 	/**
-	 * |SDK replay Bayes − TradeLock recorded final|, but ONLY over samples
-	 * TradeLock trusted (not suppressed) and did not manually lock/snap. This is
-	 * the fair head-to-head: it excludes the 70–90% of samples TradeLock held on
+	 * |SDK replay Bayes − the reference app recorded final|, but ONLY over samples
+	 * the reference app trusted (not suppressed) and did not manually lock/snap. This is
+	 * the fair head-to-head: it excludes the 70–90% of samples the reference app held on
 	 * low quality and any human-pinned output. Prefer this over `agreement*`.
 	 */
 	cleanAgreementFinal: AbsErrorAccumulator;
 	/** SDK replay Bayes MAE vs reference, pooled over pair windows. */
 	referenceReplayBayes: AbsErrorAccumulator;
-	/** TradeLock recorded Bayes MAE vs reference, pooled over pair windows. */
+	/** the reference app recorded Bayes MAE vs reference, pooled over pair windows. */
 	referenceRecordedBayes: AbsErrorAccumulator;
-	/** TradeLock recorded final MAE vs reference, pooled over pair windows. */
+	/** the reference app recorded final MAE vs reference, pooled over pair windows. */
 	referenceRecordedFinal: AbsErrorAccumulator;
 }
 
@@ -95,7 +95,7 @@ export function maeOf(acc: AbsErrorAccumulator): number | null {
 	return acc.count > 0 ? acc.sumAbs / acc.count : null;
 }
 
-/** Compare one recorded session: SDK replay vs TradeLock recorded (+ reference). */
+/** Compare one recorded session: SDK replay vs the reference app recorded (+ reference). */
 export function summarizeReplaySession(
 	session: ReplayDebugSession,
 	options?: { pairWindowMs?: number },

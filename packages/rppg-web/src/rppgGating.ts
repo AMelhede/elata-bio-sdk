@@ -213,7 +213,7 @@ export class RppgGatingController {
 			metrics.calibration_trained === true ||
 			false;
 
-		// --- Motion hold gate (mirrors the TradeLock pattern) ---
+		// --- Motion hold gate (mirrors the the reference app pattern) ---
 		if (this.motionHoldUntilMs != null && nowMs > this.motionHoldUntilMs) {
 			this.motionHoldUntilMs = null;
 		}

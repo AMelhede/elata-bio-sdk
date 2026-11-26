@@ -27,7 +27,7 @@ function sample(roi: FaceRoiName, index: number, skinFraction = 0.8): RppgRoiSam
 			usedSkinPixels: true,
 		},
 		geometryProfileId: "mcd-proxy-input-v1",
-		pixelSamplerId: "tradelock-rgb-weighted-v1",
+		pixelSamplerId: "rgb-weighted-v1",
 	};
 }
 

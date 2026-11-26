@@ -147,18 +147,18 @@ export const MCD_PROXY_INPUT_V1_PROFILE = fractionalProfile(
 	MCD_PROXY_INPUT_V1_FRACTIONS,
 );
 
-const TRADELOCK_LIVE_FOREHEAD_INDICES = [108, 151, 337, 107, 9, 336] as const;
+const FOREHEAD_RECT_INDICES = [108, 151, 337, 107, 9, 336] as const;
 
 /**
- * TradeLock's primary live forehead rectangle. This is a replay/ablation
+ * the reference app's primary live forehead rectangle. This is a replay/ablation
  * profile, not the SDK default and not the five-ROI waveform-model profile.
  */
-export const TRADELOCK_LIVE_FOREHEAD_V1_PROFILE: RoiGeometryProfile = {
-	id: "tradelock-live-forehead-v1",
+export const FOREHEAD_RECT_V1_PROFILE: RoiGeometryProfile = {
+	id: "forehead-rect-v1",
 	roiNames: ["forehead"],
 	compute(landmarks, width, height) {
 		if (width <= 0 || height <= 0) return {};
-		const selected = TRADELOCK_LIVE_FOREHEAD_INDICES.map(
+		const selected = FOREHEAD_RECT_INDICES.map(
 			(index) => landmarks[index],
 		);
 		if (

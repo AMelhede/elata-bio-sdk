@@ -33,7 +33,7 @@ export interface RecordMetricsContext {
 	timestampMs?: number;
 	/** Effective sample rate (Hz) of the waveform window, if known. */
 	sampleRate?: number | null;
-	/** Free-form stage label (mirrors TradeLock's per-sample stage). */
+	/** Free-form stage label (mirrors the reference app's per-sample stage). */
 	stage?: string;
 	/** Filtered camera waveform values (stored only when includeWaveform). */
 	filteredWindow?: number[] | null;

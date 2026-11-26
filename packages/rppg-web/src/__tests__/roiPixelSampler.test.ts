@@ -1,7 +1,7 @@
 import type { Frame } from "../frameSource";
 import {
 	ELATA_YCBCR_V1_PIXEL_SAMPLER,
-	TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER,
+	RGB_WEIGHTED_V1_PIXEL_SAMPLER,
 	sampleRppgRoi,
 } from "../roiPixelSampler";
 
@@ -55,13 +55,13 @@ describe("ROI pixel samplers", () => {
 		expect(result.b).toBeCloseTo(80 / 255);
 	});
 
-	test("replays TradeLock normalized-RGB masking and center weighting", () => {
+	test("replays the reference app normalized-RGB masking and center weighting", () => {
 		const frame = solidFrame(3, 3, 0, 0, 255);
 		const center = (1 * 3 + 1) * 4;
 		frame.data[center] = 180;
 		frame.data[center + 1] = 100;
 		frame.data[center + 2] = 70;
-		const result = TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER.sample(frame, {
+		const result = RGB_WEIGHTED_V1_PIXEL_SAMPLER.sample(frame, {
 			x: 0,
 			y: 0,
 			w: 3,

@@ -1,7 +1,7 @@
 import type { FaceLandmarkPoint } from "./frameSource";
 
 /**
- * Record-only (SPEC-LIVE-1 T4): how open each eye is by the face mesh itself, the lid distance over the eye's
+ * Record-only: how open each eye is by the face mesh itself, the lid distance over the eye's
  * width, both measured in the head's own frame, so a head tilted back or turned does not change it. The landmarker's blink
  * score is biased by pitch (a face seen from below starts half shut, about 0.43 at -30 degrees); the mesh
  * is a 3D fit, so its lids can be read along the head's own up axis. No rule reads it; an app may record it beside the

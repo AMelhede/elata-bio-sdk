@@ -2,7 +2,7 @@ import { computeFaceRoiRects } from "../faceRoiOverlay";
 import {
 	ELATA_FACE_YCBCR_V1_PROFILE,
 	MCD_PROXY_INPUT_V1_PROFILE,
-	TRADELOCK_LIVE_FOREHEAD_V1_PROFILE,
+	FOREHEAD_RECT_V1_PROFILE,
 } from "../roiProfile";
 
 describe("ROI geometry profiles", () => {
@@ -27,7 +27,7 @@ describe("ROI geometry profiles", () => {
 		expect(model.rightCheek).toEqual(sdk.rightCheek);
 	});
 
-	test("replays TradeLock's landmark-anchored live forehead rectangle", () => {
+	test("replays the reference app's landmark-anchored live forehead rectangle", () => {
 		const faceMesh = Array.from({ length: 338 }, () => ({ x: 0.5, y: 0.5 }));
 		faceMesh[108] = { x: 0.4, y: 0.25 };
 		faceMesh[151] = { x: 0.5, y: 0.2 };
@@ -37,14 +37,14 @@ describe("ROI geometry profiles", () => {
 		faceMesh[336] = { x: 0.58, y: 0.29 };
 
 		expect(
-			TRADELOCK_LIVE_FOREHEAD_V1_PROFILE.compute(faceMesh, 640, 480)
+			FOREHEAD_RECT_V1_PROFILE.compute(faceMesh, 640, 480)
 				.forehead,
 		).toEqual({ x: 256, y: 96, w: 128, h: 57 });
 	});
 
-	test("returns no TradeLock ROI when the required landmark contract is absent", () => {
+	test("returns no the reference app ROI when the required landmark contract is absent", () => {
 		expect(
-			TRADELOCK_LIVE_FOREHEAD_V1_PROFILE.compute(landmarks, 640, 480),
+			FOREHEAD_RECT_V1_PROFILE.compute(landmarks, 640, 480),
 		).toEqual({});
 	});
 });

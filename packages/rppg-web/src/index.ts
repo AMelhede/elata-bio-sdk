@@ -215,7 +215,7 @@ export {
 	ELATA_FACE_YCBCR_V1_PROFILE,
 	MCD_PROXY_INPUT_V1_FRACTIONS,
 	MCD_PROXY_INPUT_V1_PROFILE,
-	TRADELOCK_LIVE_FOREHEAD_V1_PROFILE,
+	FOREHEAD_RECT_V1_PROFILE,
 	computeFractionalFaceRoiRects,
 } from "./roiProfile";
 export type {
@@ -225,11 +225,11 @@ export type {
 } from "./roiProfile";
 export {
 	ELATA_YCBCR_V1_PIXEL_SAMPLER,
-	TRADELOCK_RGB_WEIGHTED_V1_PIXEL_SAMPLER,
-	isTradeLockSkinPixel,
+	RGB_WEIGHTED_V1_PIXEL_SAMPLER,
+	isRgbSkinPixel,
 	isYcbcrSkinPixel,
 	sampleRppgRoi,
-	tradeLockSpatialWeight,
+	centerSpatialWeight,
 } from "./roiPixelSampler";
 export type {
 	RoiPixelSampler,

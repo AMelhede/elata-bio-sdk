@@ -523,7 +523,7 @@ export class PulseDisplay {
 			this.steps.push(step);
 			if (this.steps.length > READING_FORCE_MARGIN_CALLS) this.steps.shift();
 		}
-		// A hole (G1): a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
+		// A hole: a step over READING_FACE_STEP_MAX_MS, or a face back after over that long without a frame with a face.
 		const hole = (step != null && !steady) || (face === true && !this.tickFace && this.frameAtMs != null && atMs - this.frameAtMs > READING_FACE_STEP_MAX_MS);
 		if (hole) {
 			this.steadyRun = [];

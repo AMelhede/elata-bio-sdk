@@ -21,7 +21,7 @@ export interface ReplayEstimatorSample {
 	snrDb?: number | null;
 	motion?: number | null;
 	activeReferenceBpm?: number | null;
-	/** TradeLock held its output this sample (low quality); `finalBpm` is null. */
+	/** the reference app held its output this sample (low quality); `finalBpm` is null. */
 	suppressed?: boolean | null;
 	/** Pipeline-stage trail, e.g. "acf_doubleFix|snap_manual|bayes". Used to
 	 *  detect human/manual locks that should be excluded from fair comparison. */
@@ -62,11 +62,11 @@ export interface ReplayPoint {
 	recordedBayesConfidence: number | null;
 	recordedFinalBpm: number | null;
 	referenceBpm: number | null;
-	/** TradeLock emitted a trusted estimate here (not suppressed, finalBpm set).
-	 *  Comparisons should gate on this, suppressed samples are TradeLock holding
+	/** the reference app emitted a trusted estimate here (not suppressed, finalBpm set).
+	 *  Comparisons should gate on this, suppressed samples are the reference app holding
 	 *  on low quality, not a fair head-to-head with the free-running replay. */
 	recordedTrusted: boolean;
-	/** TradeLock's output was human/manually locked or snapped this sample, so it
+	/** the reference app's output was human/manually locked or snapped this sample, so it
 	 *  is not algorithm output and should be excluded from fair comparison. */
 	recordedManualLock: boolean;
 }
