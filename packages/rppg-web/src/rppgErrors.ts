@@ -7,6 +7,7 @@ import type {
 export type RppgNormalizedErrorCode =
 	| "wasm_init_failed"
 	| "face_tracking_init_failed"
+	| "no_face_finder_assets"
 	| "camera_not_playing"
 	| "capture_failed"
 	| "canvas_unavailable"
@@ -89,6 +90,20 @@ export function normalizeRppgError(
 			detail,
 			guidance:
 				"Confirm the browser supports 2D canvas capture for the current video surface, then retry.",
+			retryable: false,
+			terminal: false,
+		};
+	}
+
+	if (sessionError?.code === "no_face_finder_assets") {
+		return {
+			code: "no_face_finder_assets",
+			phase: "startup",
+			message:
+				"The face finder files were not found, so the pulse check shows no heart rate. Run `npx elata-rppg-assets public`.",
+			detail,
+			guidance:
+				"Run `npx elata-rppg-assets public` (also in \"prebuild\") so the files are in public/elata-rppg/landmarker/, or pass landmarkerAssets with the folder that holds them.",
 			retryable: false,
 			terminal: false,
 		};

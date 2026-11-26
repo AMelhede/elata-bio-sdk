@@ -97,6 +97,8 @@ export type RppgSessionIssueCode =
 export type RppgSessionErrorCode =
 	| "backend_init_failed"
 	| "face_mesh_init_failed"
+	/** The pulse check is on and the face finder's files are not served (`npx elata-rppg-assets public` not run). */
+	| "no_face_finder_assets"
 	| "capture_error"
 	| "processor_error";
 
@@ -720,7 +722,8 @@ export class RppgSession {
 		if (lastError) {
 			const startupFailure =
 				lastError.code === "backend_init_failed" ||
-				lastError.code === "face_mesh_init_failed";
+				lastError.code === "face_mesh_init_failed" ||
+				lastError.code === "no_face_finder_assets";
 			return {
 				status: "degraded",
 				phase: startupFailure ? "startup" : "runtime",
@@ -904,7 +907,7 @@ export async function createRppgSession(
 	};
 	let pulseCheck = sessionPulseCheck(checkOptions);
 
-	const faceMeshResult = await resolveFaceMesh(options.faceMesh, options.landmarkerAssets, options.noWebglAssets);
+	const faceMeshResult = await resolveFaceMesh(options.faceMesh, options.landmarkerAssets, options.noWebglAssets, pulseCheck != null);
 	if (faceMeshResult.error) pendingErrors.push(faceMeshResult.error);
 	// Rebuilt before any frame, so nothing is lost: without the mesh blinkGate would withhold every rate. The box finder
 	// gives no eyes, so on its path blinkGate stays off.
@@ -1114,11 +1117,14 @@ export function sessionPulseCheck(
  * The face finder for these options. "auto": the landmarker, unless the browser gives no WebGL context (webglProbe.ts):
  * then the WebGL-free box finder (boxFinder.ts) from `noWebglAssets`; if it cannot load, the landmarker as before, a
  * face_mesh_init_failed error saying why, and noFaceFinder so the guide tells the person this browser cannot track a face.
+ * When the landmarker's files are not served and the pulse check is on (it shows no rate without a face finder), the
+ * error is no_face_finder_assets, naming the command that copies them.
  */
 async function resolveFaceMesh(
 	faceMeshOption: CreateRppgSessionOptions["faceMesh"],
 	landmarkerAssets?: LoadFaceLandmarkerOptions,
 	noWebglAssets?: { assetBase?: string },
+	pulseCheckOn = false,
 ): Promise<{
 	faceMesh: FaceLandmarkerLike | null;
 	error: RppgSessionError | null;
@@ -1152,6 +1158,17 @@ async function resolveFaceMesh(
 		const faceMesh = await loadFaceLandmarker(landmarkerAssets);
 		return boxError ? { faceMesh, error: boxError, noFaceFinder: true } : { faceMesh, error: null };
 	} catch (cause) {
+		if (!boxError && pulseCheckOn && (cause as { name?: unknown } | null)?.name === "FaceFinderAssetsError")
+			return {
+				faceMesh: null,
+				error: {
+					code: "no_face_finder_assets",
+					stage: "face_mesh",
+					message: `${(cause as Error).message} The pulse check needs the face finder: without it no heart rate shows.`,
+					timestampMs: Date.now(),
+					cause,
+				},
+			};
 		return {
 			...(boxError ? { noFaceFinder: true } : {}),
 			faceMesh: null,

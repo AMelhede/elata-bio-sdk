@@ -89,6 +89,21 @@ export function resolveLandmarkerAssets(
 }
 
 /**
+ * The error when the face finder's bundle does not load: the files are not served at that URL (the first file
+ * `npx elata-rppg-assets public` copies). Named FaceFinderAssetsError, with the URL, and read by that name in
+ * rppgSession.ts, not instanceof, so an error from another copy of this loader is read the same way.
+ */
+function faceFinderAssetsError(url: string, cause: unknown): Error & { url: string; cause: unknown } {
+	const why = cause instanceof Error ? cause.message : String(cause);
+	return Object.assign(
+		new Error(
+			`Face finder files not found: ${url} did not load (${why}). Copy them into your public folder with \`npx elata-rppg-assets public\`, or point landmarkerAssets at the folder that holds them.`,
+		),
+		{ name: "FaceFinderAssetsError", url, cause },
+	);
+}
+
+/**
  * Load a FaceLandmarker (with blendshape output), by default from the page's own origin. Returns null when
  * face tracking is disabled or unavailable so callers can fall back to the
  * plain video-frame source.
@@ -103,9 +118,14 @@ export async function loadFaceLandmarker(
 
 	// Runtime ESM import of the bundle. The dynamic URL keeps bundlers from
 	// trying to resolve tasks-vision at build time (the package stays dep-free).
-	const mod: any = await import(
-		/* @vite-ignore */ /* webpackIgnore: true */ `${cdn}/vision_bundle.mjs`
-	);
+	let mod: any;
+	try {
+		mod = await import(
+			/* @vite-ignore */ /* webpackIgnore: true */ `${cdn}/vision_bundle.mjs`
+		);
+	} catch (cause) {
+		throw faceFinderAssetsError(`${cdn}/vision_bundle.mjs`, cause);
+	}
 	const FilesetResolver = mod.FilesetResolver;
 	const FaceLandmarker = mod.FaceLandmarker;
 	if (!FilesetResolver || !FaceLandmarker) return null;
