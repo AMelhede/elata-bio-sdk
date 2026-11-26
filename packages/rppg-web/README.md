@@ -147,7 +147,7 @@ its device kind and runs that kind's rules.
 
 A session reads its device kind, the operating system plus the browser engine (Windows Chromium, iPhone WebKit, Mac
 Safari, ...), from the browser, or from the `device` option. `session.getKindDefaults()` says which kind, rules and
-display were used. The display for the kind is `kindDisplayOptions(kind)`: `PULSE_DISPLAY_RECOMMENDED` with its 5 s
+display were used. The display for the kind is `kindReadingDisplayOptions(kind)` (`kindDisplayOptions(kind)` without the level cuts): `PULSE_DISPLAY_RECOMMENDED` with its 5 s
 median everywhere, and a 3 s smoother with a 2 bpm band in place of the median on Windows Chromium and Android Chromium.
 On every Mac the face finder runs on every frame; elsewhere the frames between finder runs reuse its landmarks.
 
@@ -206,7 +206,7 @@ control; it returns false when there was no storage to clear. A private window o
 ## What to put on screen
 
 `PulseDisplay` turns the shown numbers into what the screen shows, so every app shows the same thing. Push the
-reading as the Quickstart does (`display.push(now, rd?.bpm, rd?.tier, rd?.bpm, rd?.source)` with `rd = session.getMetrics().reading`; this is what the host does). The short form, `display.push(now, session.getMetrics().bpm)`, shows only numbers the pulse check has proven and never the first number at about 30 s. `view(now, faceInView)` gives `measuring`, `live` (the median of the recent numbers, smoothed and changing at most every few seconds with `kindDisplayOptions`), `recent` (no new number for over 5 s, up to 10 s for a bare `PulseDisplay` and up to 30 s with `kindDisplayOptions`: show it greyed) or `last` (older: show it with its
+reading as the Quickstart does (`display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null)` with `rd = session.getMetrics().reading`; this is what the host does). The short form, `display.push(now, session.getMetrics().bpm)`, shows only numbers the pulse check has proven and never the first number at about 30 s. `view(now, faceInView)` gives `measuring`, `live` (the median of the recent numbers, smoothed and changing at most every few seconds with `kindDisplayOptions`), `recent` (no new number for over 5 s, up to 10 s for a bare `PulseDisplay` and up to 30 s with `kindDisplayOptions`: show it greyed) or `last` (older: show it with its
 age, `agoS`). It changes no reading. `display.faceTimeMs()` is the face-in-view time the display has counted, in
 milliseconds (the same clock as `faceMs` on `./client`): an app that wants a bar toward the first number draws it from
 that, or from nothing, as it likes.
