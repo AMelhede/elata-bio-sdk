@@ -150,7 +150,7 @@ export const MCD_PROXY_INPUT_V1_PROFILE = fractionalProfile(
 const FOREHEAD_RECT_INDICES = [108, 151, 337, 107, 9, 336] as const;
 
 /**
- * the reference app's primary live forehead rectangle. This is a replay/ablation
+ * The reference app's primary live forehead rectangle. This is a replay/ablation
  * profile, not the SDK default and not the five-ROI waveform-model profile.
  */
 export const FOREHEAD_RECT_V1_PROFILE: RoiGeometryProfile = {

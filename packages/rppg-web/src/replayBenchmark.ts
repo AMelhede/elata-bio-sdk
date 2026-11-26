@@ -7,7 +7,7 @@ import {
  * Comparison harness for recorded debug sessions (the reference app's
  * `ReplayDebugSession` format). Re-runs the SDK's Bayes tracker over a recorded
  * session via {@link replayBayesSession} and measures it against the outputs
- * the reference app recorded on the *same* samples, giving an apples-to-apples
+ * The reference app recorded on the *same* samples, giving an apples-to-apples
  * SDK-vs-reference comparison on real data with no cross-repo dependency.
  *
  * Two families of metric:
@@ -37,16 +37,16 @@ export interface SessionComparison {
 	agreementFinal: AbsErrorAccumulator;
 	/**
 	 * |SDK replay Bayes − the reference app recorded final|, but ONLY over samples
-	 * the reference app trusted (not suppressed) and did not manually lock/snap. This is
+	 * The reference app trusted (not suppressed) and did not manually lock/snap. This is
 	 * the fair head-to-head: it excludes the 70–90% of samples the reference app held on
 	 * low quality and any human-pinned output. Prefer this over `agreement*`.
 	 */
 	cleanAgreementFinal: AbsErrorAccumulator;
 	/** SDK replay Bayes MAE vs reference, pooled over pair windows. */
 	referenceReplayBayes: AbsErrorAccumulator;
-	/** the reference app recorded Bayes MAE vs reference, pooled over pair windows. */
+	/** The reference app recorded Bayes MAE vs reference, pooled over pair windows. */
 	referenceRecordedBayes: AbsErrorAccumulator;
-	/** the reference app recorded final MAE vs reference, pooled over pair windows. */
+	/** The reference app recorded final MAE vs reference, pooled over pair windows. */
 	referenceRecordedFinal: AbsErrorAccumulator;
 }
 
