@@ -94,6 +94,8 @@
 		"pkg",
 		"README.md",
 		"llms.txt",
+		"api.json",
+		"SKILL.md",
 		"LICENSE"
 	],
 	"peerDependencies": {
