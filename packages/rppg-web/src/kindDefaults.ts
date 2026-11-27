@@ -12,7 +12,7 @@
  * packed build without running a session.
  */
 import { type LevelCuts, PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, UNTESTED_LEVEL_CUTS } from "./pulseDisplay";
-import type { PulseCheckRules } from "./pulseCheck";
+import type { ResolvedPulseCheckRules } from "./pulseCheck";
 
 export type DeviceClass = "windows" | "android" | "iphone" | "mac" | "ipad" | "other";
 
@@ -183,6 +183,17 @@ export const WITHHOLDING_OFF_KINDS: readonly string[] = Object.freeze([
 	"mac-safari",
 ]);
 
+/**
+ * Rule unprovenTracker per device kind (PATCH, named debt, expires 2026-12-10): an unproven reading takes the pulse
+ * tracker's rate over the face's spectra so far. On for Windows Chromium and Mac Chromium, where the received sessions
+ * replayed with it read more unproven references right (16 of 22 and 5 of 6, against 10 and 3). Off on Android Chromium
+ * (more readings over 10 bpm off), and on every kind with no received run.
+ */
+export function unprovenTrackerByDefault(cls: DeviceClass, browser?: string): boolean {
+	const k = deviceKindName(cls, browser);
+	return k === "windows-chromium" || k === "mac-chromium";
+}
+
 /** Landmark reuse between face finder runs (MediaPipeFaceFrameSource.landmarkEveryOther): off on every Mac. */
 export function landmarkEveryOtherByDefault(cls: DeviceClass): boolean {
 	return cls !== "mac";
@@ -196,7 +207,7 @@ export const AGREEING_RULES_OFF = Object.freeze({ clearWindows: false, coherentS
  * (clearWindows, coherentStart, steadyLight) and the withholding rules (blinkGate, roomLight, lightTaint, slowDouble,
  * heldFrames).
  */
-export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "browser">): Required<PulseCheckRules> {
+export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "browser">): ResolvedPulseCheckRules {
 	const { deviceClass: c, browser: b } = device;
 	const agreeing = !agreeingOffByDefault(c, b);
 	const withholding = withholdingByDefault(c, b);
@@ -212,6 +223,8 @@ export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "br
 		lightTaint: withholding,
 		slowDouble: withholding,
 		heldFrames: withholding,
+		// Named only where a kind turns it on, so every other kind's rules are unchanged, key for key.
+		...(unprovenTrackerByDefault(c, b) ? { unprovenTracker: true } : {}),
 	};
 }
 
@@ -303,7 +316,7 @@ export function kindReadingDisplayOptions(kind: string | DeviceKind = resolveDev
 
 /** A device kind with the rules and display it gets. */
 export interface KindDefaults extends DeviceKind {
-	rules: Required<PulseCheckRules>;
+	rules: ResolvedPulseCheckRules;
 	display: KindDisplayOptions;
 	/** Whether the face frame source reuses landmarks between finder runs (landmarkEveryOtherByDefault). */
 	landmarkEveryOther: boolean;

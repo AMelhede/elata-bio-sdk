@@ -23,7 +23,8 @@ import { FACE_PATCH_COUNT } from "./facePatches";
 import type { FacePatches } from "./facePatches";
 import { headKeepsTime, headKeepsTimeAll, headMoving } from "./headMotion";
 import { PulseTracker, TRACKER_FIRST_WINDOW_S, TRACKER_PRIOR_SD_BPM, TRACKER_RECENT_S, TRACKER_SETTLE_S } from "./pulseTracker";
-import { type PulseReading, READING_FIRST_S, type ReadingWindowLine, readingOf, READING_PEAK_FALLBACK } from "./pulseReading";
+import { type PulseReading, READING_FIRST_S, type ReadingWindowLine, readingClass, readingOf, READING_PEAK_FALLBACK } from "./pulseReading";
+import { UnprovenTracker } from "./unprovenTracker";
 import { type Frame, averageRgbInROINonSkinCounted } from "./frameSource";
 import {
 	FPS_CEILING_SHARE,
@@ -135,6 +136,8 @@ export type PulseCheckState = {
 	screenLight?: boolean;
 	/** Rule tracker: the tracker's posterior mass within the bar of its mode (it shows at TRACKER_SHOW or more). */
 	trackerMass?: number | null;
+	/** Rule unprovenTracker, for diagnosis: the tracker's rate at this evaluation, null with none. Absent with the rule off. */
+	unprovenTrackerBpm?: number | null;
 	/** Rule tracker, for offline tuning: the window's measured in-band spectrum and evidence flags the tracker took. */
 	/**
 	 * The reading on screen (pulseReading.ts): every evaluation's best estimate with its tier, written at the end of each
@@ -257,6 +260,14 @@ export type PulseCheckRules = {
 	slowDouble?: boolean;
 	/** A window of a picture that holds still between updates (heldFrameShare at HELD_MAX_SHARE or more) is not evidence. */
 	heldFrames?: boolean;
+	/**
+	 * OFF unless true, a per-kind switch (PATCH, named debt, expires 2026-12-10; unprovenTracker.ts): an unproven reading
+	 * (tiers 0 to 3, readingWith) carries the pulse tracker's rate over the face's 16 s spectra so far (UnprovenTracker) in
+	 * place of its own, where the tracker has one. It changes only the reading, never what the check proves. Left out of the
+	 * resolved rules while off, so a recording or the rules of a kind it is off for are unchanged; not in
+	 * PULSE_CHECK_RULE_NAMES, counted by the rule ceiling as one rule.
+	 */
+	unprovenTracker?: boolean;
 };
 
 /**
@@ -284,7 +295,7 @@ export function sameFaceAcrossGap(
 	);
 }
 
-export type ResolvedPulseCheckRules = Required<PulseCheckRules>;
+export type ResolvedPulseCheckRules = Required<Omit<PulseCheckRules, "unprovenTracker">> & Pick<PulseCheckRules, "unprovenTracker">;
 
 export const PULSE_CHECK_RULE_NAMES = [
 	"screenLight",
@@ -697,6 +708,7 @@ export function resolvePulseCheckRules(
 		lightTaint: rules?.lightTaint === true,
 		slowDouble: rules?.slowDouble === true,
 		heldFrames: rules?.heldFrames === true,
+		...(rules?.unprovenTracker === true ? { unprovenTracker: true } : {}),
 	};
 }
 
@@ -1075,6 +1087,7 @@ export class PulseCheck {
 		} = {},
 	) {
 		this.rulesNow = resolvePulseCheckRules(opts.rules);
+		if (this.rulesNow.unprovenTracker) this.unproven = new UnprovenTracker();
 		const pr = opts.personalRate;
 		if (pr != null && !(pr > 0 && Number.isFinite(pr)))
 			throw new RangeError(`personalRate must be a finite bpm above 0, not ${pr}`);
@@ -1277,6 +1290,7 @@ export class PulseCheck {
 		/** Recorded (RecordingPulseCheck); the check reads `facePatches` under rule tracker and `room` under rule roomLight. */
 		diag?: PulseCheckFrameDiag,
 	): void {
+		if (this.unproven && Number.isFinite(timestampMs)) this.unproven.frame(timestampMs);
 		if (regions.length < 3 || !Number.isFinite(timestampMs)) return;
 		if (this.resumeFrom != null) {
 			// The first frame after a camera restart: the rate proven before it, as old as the wall clock says.
@@ -1443,7 +1457,7 @@ export class PulseCheck {
 		// received phone recording and cost slow devices frames, and with them the number (full gate).
 		if (this.rules.tracker) {
 			this.trackerDecides(est, timestampMs, lineAt, roomLineAt, wallFrames, windowScreenSteps);
-			this.setReading(readingEst, timestampMs, windowScreenSteps);
+			this.setReading(readingEst, timestampMs, windowScreenSteps, est);
 			this.evaluationCount += 1;
 			return;
 		}
@@ -1660,12 +1674,12 @@ export class PulseCheck {
 		this.state.windowScreenSteps = windowScreenSteps;
 		this.state.screenLight = screenLit;
 		this.gateStart(timestampMs);
-		this.setReading(readingEst, timestampMs, windowScreenSteps);
+		this.setReading(readingEst, timestampMs, windowScreenSteps, est);
 		this.evaluationCount += 1;
 	}
 
 	/** The reading of this evaluation (pulseReading.ts), from the window it read and the flags the rules raised. */
-	private setReading(w: OwnPulseEstimate | null, t: number, windowScreenSteps: number | null): void {
+	private setReading(w: OwnPulseEstimate | null, t: number, windowScreenSteps: number | null, est: OwnPulseEstimate | null): void {
 		const s = this.state;
 		s.windowLine =
 			w && w.bpm != null && w.snrDb != null
@@ -1677,6 +1691,16 @@ export class PulseCheck {
 		s.steadyLightBlocked = !steadyLightAllows(windowScreenSteps, this.rules);
 		s.vetoed = w?.vetoed ?? null;
 		s.reading = readingOf(s, { headMoving: headMoving(this.head, t) });
+		if (this.unproven) {
+			// Rule unprovenTracker: the 16 s window's measured band (the check's own estimate when it already asked for it, under
+			// rule tracker; otherwise the same estimate with the band asked for).
+			const banded = this.rules.tracker ? est : estimateOwnPulse(this.samples, OWN_PULSE_WINDOW_S, t, this.estimateOptions(true));
+			const band = banded && !(banded as { skip?: boolean }).skip ? banded.measuredBand : null;
+			this.unproven.add(t, band, OWN_PULSE_WINDOW_S * 1000);
+			// Run only while the reading is unproven (a proven reading is never replaced): the cost is one tracker step per window.
+			this.unprovenBpm = s.reading && s.reading.tier >= 4 ? null : this.unproven.rate(t, OWN_PULSE_WINDOW_S * 1000);
+			s.unprovenTrackerBpm = s.reading && s.reading.tier >= 4 ? undefined : this.unprovenBpm;
+		}
 	}
 
 	/** How long a face has been in view (frames since the check started or last reset), ms, at the newest frame; 0 with none. */
@@ -1694,6 +1718,12 @@ export class PulseCheck {
 	 * tier 0. Null only before any frame reached the check, or with none of them.
 	 */
 	readingWith(engineBpm: number | null | undefined): PulseReading | null {
+		const r = this.readingBase(engineBpm);
+		// Rule unprovenTracker: an unproven reading (tier 0 to 3) takes the tracker's rate where it has one.
+		return r && this.unprovenBpm != null && readingClass(r.tier) !== "proven" ? { ...r, bpm: this.unprovenBpm } : r;
+	}
+
+	private readingBase(engineBpm: number | null | undefined): PulseReading | null {
 		const r = this.state.reading ?? readingOf(this.state, { engineBpm: engineBpm ?? null, faceInViewS: this.faceInViewMs() / 1000, capBpm: this.frameCapBpm() });
 		if (r || !READING_PEAK_FALLBACK || this.lastFrameMs == null) return r;
 		// READING_PEAK_FALLBACK: with no line and no engine rate (a low frame rate, a noisy camera), the window's strongest
@@ -1725,6 +1755,10 @@ export class PulseCheck {
 
 	/** Rule tracker: the one-model tracker (pulseTracker.ts). */
 	private tracker = new PulseTracker();
+	/** Rule unprovenTracker: the evaluations' spectra since the face appeared (null with the rule off). Kept across resets. */
+	private unproven: UnprovenTracker | null = null;
+	/** Rule unprovenTracker: the tracker's rate at the latest evaluation, null with none (always null with the rule off). */
+	private unprovenBpm: number | null = null;
 	/** Rule tracker: a reset (or a resume point) happened; seed the filter from followKept at the next window. */
 	private trackerSeedPending = true;
 	/** Rule tracker: the person's own rate as handed in (constructor personalRate), or null. */
@@ -1915,6 +1949,10 @@ export class PulseCheck {
 	/** A frame in which no face (no forehead and cheeks) was found. */
 	faceLost(timestampMs: number): void {
 		if (!Number.isFinite(timestampMs)) return;
+		if (this.unproven) {
+			this.unproven.faceLost(timestampMs);
+			this.unprovenBpm = null;
+		}
 		if (this.lostSinceMs == null) this.lostSinceMs = timestampMs;
 		else if (timestampMs - this.lostSinceMs >= FACE_GONE_MS) this.reset();
 	}

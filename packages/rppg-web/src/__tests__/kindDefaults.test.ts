@@ -50,10 +50,15 @@ import {
 	resolveDeviceKind,
 	screenLightOffByDefault,
 	trackerByDefault,
+	unprovenTrackerByDefault,
 	withholdingByDefault,
 	type DeviceClass,
 } from "../kindDefaults";
 import { PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules } from "../pulseCheck";
+import * as KIND_DEFAULTS from "../kindDefaults";
+
+/** The per-kind switches: every exported function of kindDefaults named ...ByDefault. */
+const PER_KIND_SWITCHES = Object.keys(KIND_DEFAULTS).filter((k) => k.endsWith("ByDefault"));
 import { PULSE_DISPLAY_BAND_BPM, PULSE_DISPLAY_MEDIAN_MS, PULSE_DISPLAY_RECOMMENDED, PulseDisplay } from "../pulseDisplay";
 import { createRppgSession } from "../rppgSession";
 
@@ -104,7 +109,12 @@ describe("the per-kind table", () => {
 		const d = libOf(c);
 		expect(d.kind).toBe(c.kind);
 		expect(d.browser).toBe(c.browser);
-		expect(sorted(resolvePulseCheckRules(d.rules))).toEqual(sorted(c.rules));
+		// unprovenTracker (not in the page's rule set) is named only on the kinds it is on for, and absent, key and all, on
+		// every other kind.
+		const { unprovenTracker, ...resolved } = resolvePulseCheckRules(d.rules);
+		expect(unprovenTracker).toBe(unprovenTrackerByDefault(d.deviceClass, d.browser) ? true : undefined);
+		if (!unprovenTrackerByDefault(d.deviceClass, d.browser)) expect("unprovenTracker" in d.rules).toBe(false);
+		expect(sorted(resolved)).toEqual(sorted(c.rules));
 		expect(d.landmarkEveryOther).toBe(c.landmarkEveryOther);
 		expect(sorted(d.display)).toEqual(sorted(c.display));
 	});
@@ -150,6 +160,14 @@ describe("the per-kind switches", () => {
 		expect(onKinds((c, b) => displaySmoothByDefault(deviceKindName(c, b)))).toEqual(["android-chromium", "windows-chromium"]);
 		expect(onKinds((c) => !landmarkEveryOtherByDefault(c))).toEqual(["mac-chromium", "mac-firefox", "mac-safari"]);
 		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-chromium", "mac-firefox", "other"]);
+		expect(onKinds(unprovenTrackerByDefault)).toEqual(["mac-chromium", "windows-chromium"]);
+	});
+	// A count that only grows has a ceiling: eight per-kind switches; a ninth fails until raised here on purpose. Raised from
+	// seven to eight on purpose 2026-11-27: unprovenTrackerByDefault (PATCH, named debt, expires 2026-12-10), Windows
+	// Chromium and Mac Chromium.
+	it("the table holds at most eight per-kind switches", () => {
+		expect(PER_KIND_SWITCHES.length).toBeLessThanOrEqual(8);
+		expect(PER_KIND_SWITCHES.length).toBeGreaterThanOrEqual(8);
 	});
 });
 
