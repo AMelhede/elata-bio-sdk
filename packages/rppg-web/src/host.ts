@@ -49,7 +49,11 @@ export type RppgHostOptions = {
 };
 
 export interface RppgHost extends InlineHost {
-	/** Hands `iframe` a MessagePort to this host; the frame's client takes it with connect(). Returns a function that ends it. */
+	/**
+	 * Hands `iframe` a MessagePort to this host; the frame's client takes it with connect(). Returns a function that ends it.
+	 * The port goes only to `targetOrigin`, by default the origin of `iframe.src`, so a frame that has navigated elsewhere
+	 * gets no readings. A frame with no http(s) src (srcdoc, about:blank) needs `targetOrigin`; pass "*" to accept any.
+	 */
 	serve(iframe: HTMLIFrameElement, options: { appId: string; metrics?: MetricName[]; targetOrigin?: string }): () => void;
 	/** The same-page end of a connection, for connect({ inline: host }). */
 	serveInline(): Pipe;
@@ -57,6 +61,22 @@ export interface RppgHost extends InlineHost {
 	stop(): Promise<void>;
 	/** Whether the camera is open. */
 	cameraOpen(): boolean;
+}
+
+/** The origin of an app frame's src, which serve() sends the port to; throws for a frame with no http(s) src. */
+function frameOrigin(iframe: HTMLIFrameElement): string {
+	let origin = "null";
+	try {
+		// The attribute, not the property: with no src attribute, iframe.src resolves to the page's own URL.
+		const u = iframe.getAttribute("src") ? new URL(iframe.src) : null;
+		if (u && (u.protocol === "http:" || u.protocol === "https:")) origin = u.origin;
+	} catch {
+		/* no usable src */
+	}
+	if (origin === "null") {
+		throw new RppgClientError("failed", "serve(): the frame has no http(s) src to send the port to; pass targetOrigin");
+	}
+	return origin;
 }
 
 /** The message a shell posts to its app frame with the port (the same string as client.ts PORT_HANDSHAKE). */
@@ -319,7 +339,9 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const m = read.message as ClientMessage;
 		if (m.type === "hello") {
 			c.appId = c.appId ?? m.appId;
-			c.on = new Set(m.want.filter((w) => provided.has(w) && (c.allowed == null || c.allowed.includes(w))));
+			// A hello from another frame is untrusted: a missing or non-array `want` asks for nothing (it threw here before).
+			const want: unknown[] = Array.isArray(m.want) ? m.want : [];
+			c.on = new Set(want.filter((w): w is MetricName => typeof w === "string" && provided.has(w as MetricName) && (c.allowed == null || c.allowed.includes(w as MetricName))));
 			c.pipe.post({ protocol: PROTOCOL, type: "welcome", capabilities: capabilitiesOf(c) });
 		} else if (m.type === "start") {
 			c.started = true;
@@ -360,9 +382,10 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 			return pair.client;
 		},
 		serve(iframe, o) {
+			const targetOrigin = o.targetOrigin ?? frameOrigin(iframe);
 			const channel = new MessageChannel();
 			const c = attach(portPipe(channel.port1), o.appId, o.metrics ?? null);
-			iframe.contentWindow?.postMessage({ type: PORT_HANDSHAKE }, o.targetOrigin ?? "*", [channel.port2]);
+			iframe.contentWindow?.postMessage({ type: PORT_HANDSHAKE }, targetOrigin, [channel.port2]);
 			return () => {
 				channel.port1.close();
 				void drop(c);

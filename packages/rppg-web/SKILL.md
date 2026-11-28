@@ -31,7 +31,8 @@ and a snippet; `llms.txt` is the short context file.
    `rd = session.getMetrics().reading`, then draw `display.view(now, m.faceInView)`: `measuring` ("Measuring", or
    "No face in view" when `reason === "noFace"`, with the last reading when `held` is set), `live`, `recent` (greyed)
    or `last`. Write `ageText` only when `showAge` is true.
-5. Stop with `await session.stop()` in the cleanup. React StrictMode runs effects twice in development: ignore a
+5. Stop in the cleanup with `await session.dispose()`, then `for (const t of video.srcObject.getTracks()) t.stop()`: the app
+   opened the camera, so only the app can close it, and `session.stop()` alone leaves the camera light on. React StrictMode runs effects twice in development: ignore a
    start that finished after its cleanup.
 
 For an app that asks a host for readings, use `createRppgHost({ mount, assets: { wasmJsUrl, wasmBinaryUrl } })` from

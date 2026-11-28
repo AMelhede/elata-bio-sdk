@@ -126,7 +126,9 @@ export function writeLastReading(store: LastRateStore | null | undefined, r: Las
 	try {
 		const bpm = Math.round(r.bpm * 10) / 10;
 		const s = sessionMs ?? r.atEpochMs;
-		const recent = keptEntries(store?.getItem(LAST_RATE_KEY)).filter((x) => x.s !== s);
+		// Entries past PERSONAL_RATE_MAX_AGE_MS are never read (readPersonalPrior drops them), so they are deleted here too:
+		// the device keeps no heart rate older than a year.
+		const recent = keptEntries(store?.getItem(LAST_RATE_KEY)).filter((x) => x.s !== s && r.atEpochMs - x.at <= PERSONAL_RATE_MAX_AGE_MS);
 		recent.push({ s, bpm, at: r.atEpochMs });
 		store?.setItem(LAST_RATE_KEY, JSON.stringify({ bpm, atEpochMs: r.atEpochMs, recent: recent.slice(-PERSONAL_RATE_SESSIONS) }));
 	} catch {

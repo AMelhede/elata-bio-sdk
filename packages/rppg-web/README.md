@@ -18,6 +18,8 @@ npx elata-rppg-assets public
 
 `@mediapipe/tasks-vision` is an optional peer in `package.json`, so installing the package does not add it, but the face finder needs it: install it as above and run `npx elata-rppg-assets public` (put that in `"prebuild"` too). The command needs the network once to download the face finder model; the running page fetches nothing from other hosts. Skip it and the face finder never loads, `session.faceTrackingMode` reads `video_frame`, the pulse check never shows a rate, the page sits on "Measuring", and `onError` receives `no_face_finder_assets` once, its message naming `npx elata-rppg-assets public`.
 
+If `npm install` stops with `ERESOLVE` naming `@mediapipe/tasks-vision`, the package asks for exactly 0.10.18 (the version its face finder files and the pinned model were made with), so install that exact version as above; a newer range in your own `package.json` conflicts with it. Do not force it with `--legacy-peer-deps` to a different version.
+
 2. Put a video and a text line in `index.html`:
 
 ```html
@@ -59,7 +61,9 @@ const timer = setInterval(() => {
 }, 250);
 export async function stop() {
   clearInterval(timer);
-  await session.stop();
+  await session.dispose();
+  for (const t of (video.srcObject as MediaStream).getTracks()) t.stop(); // the app opened the camera, so the app closes it
+  video.srcObject = null;
 }
 ```
 
@@ -82,6 +86,26 @@ In `face_mesh` mode, after 1 s with no face `getMetrics()` reports no reading (`
 - judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `session.getState()` (an object: `status` is `running`, `degraded` or `failed`, with `phase`, `terminal` and the reason; log it with `JSON.stringify`); a `degraded` state names the cause in `onError`.
 - set `faceMesh: "off"` with the pulse check on: with no face regions to check, it shows no rate. Turn both off together (`pulseCheck: false`).
 - send camera frames or readings to a server. The package sends nothing off the device; it loads only its own files (engine, face finder) from your origin.
+
+## Privacy and security
+
+- On the device: every camera frame, face landmark, rate and reading is computed in the page (WebAssembly and the face
+  finder) and is never sent anywhere. The package makes no request of its own except to load its engine and face finder
+  files, from your origin by default (`/elata-rppg/landmarker/`, the two `pkg/` files). It sets no cookie, opens no
+  socket, beacon or worker for telemetry, and registers no service worker.
+- Opt-in only: `landmarkerAssets: GOOGLE_HOSTED_LANDMARKER` loads the face finder code from cdn.jsdelivr.net and its
+  model from storage.googleapis.com, as versions before 1.0 did. Those hosts then see the visitor's IP address and time.
+- Stored: one `localStorage` key, `elata-rppg:last-rate` (rates and their times, see "What the session stores on the
+  device"). `rememberRate: false` stores nothing; `clearLastReading()` deletes it.
+- The camera: the app opens it, so the app closes it (the Quickstart `stop()`); `createRppgHost` closes its own camera
+  when the last client stops.
+- Content Security Policy: the smallest policy that runs is `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'`.
+  Without `'wasm-unsafe-eval'` neither WebAssembly module compiles and `onError` reports `backend_init_failed` and
+  `face_mesh_init_failed`. With `backgroundFrames: true` add `worker-src 'self' blob:` (a frame-reading worker made from a
+  Blob). No cross-origin isolation (COOP, COEP) is needed: nothing uses SharedArrayBuffer.
+- To check it yourself: open DevTools, Network, tick "Preserve log", reload, allow the camera and wait for a number:
+  every request is to your own origin. Application, Storage shows the one key.
+- The full statements ship in the package: [PRIVACY.md](./PRIVACY.md) (what is read, loaded, stored and sent, and how to check it in DevTools) and [SECURITY.md](./SECURITY.md) (threat model, supported versions, how to report a vulnerability: security@elata.bio, never a public issue).
 
 ## Install
 
@@ -140,6 +164,8 @@ A reading is `{ metric, value, unit, state, ageMs, level, guidance?, faceMs? }`.
 person must act. `level` (low, medium, high or null) is for the app's own logic, and the host never draws it. Every
 message carries `protocol: 1` and only numbers, strings and plain objects; a message in another protocol is refused. In
 an app frame, `connect({ appId, want: ["heart_rate"] })` takes the port the shell hands it with `host.serve(iframe, { appId })`.
+The port goes only to the origin of the frame's `src` (pass `targetOrigin` for a `srcdoc` frame), so a frame that has
+navigated elsewhere receives no readings.
 
 `faceMs` is the face-in-view time in milliseconds the host has counted since the camera opened. It never decreases
 while the camera is open, so an app can draw a bar toward the first number from it:
@@ -217,7 +243,7 @@ is always the face's own reading.
 
 ### What the session stores on the device
 
-With `rememberRate` (on unless `false`) the session keeps the person's proven rate of each recent session (up to 400 sessions; a rate older than a year is never used, though it stays stored until newer sessions push it out; each entry is a rate and the times it was taken, and nothing else),
+With `rememberRate` (on unless `false`) the session keeps the person's proven rate of each recent session (up to 400 sessions; a rate older than a year is never used and is deleted at the next session's write; each entry is a rate and the times it was taken, and nothing else),
 in `localStorage` on this device. It is never sent anywhere. The next session starts from it, so the first number comes
 sooner when the heart is near it, and `getLastReading()` gives it for the display. Pass `rememberRate: { store }` to
 keep it in the app's own storage (any object with `getItem` and `setItem`, and `removeItem` if it has one), or

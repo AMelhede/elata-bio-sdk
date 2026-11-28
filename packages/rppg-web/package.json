@@ -96,7 +96,9 @@
 		"llms.txt",
 		"api.json",
 		"SKILL.md",
-		"LICENSE"
+		"LICENSE",
+		"PRIVACY.md",
+		"SECURITY.md"
 	],
 	"peerDependencies": {
 		"@mediapipe/tasks-vision": "0.10.18"

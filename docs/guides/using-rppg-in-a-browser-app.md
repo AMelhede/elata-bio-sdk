@@ -73,7 +73,7 @@ console.log(session.getMetrics());
 2. Call `createRppgSession({ video, backend: "auto" })`.
 3. Read metrics from `session.getMetrics()`.
 4. Surface diagnostics from `onDiagnostics` or `session.getDiagnostics()`.
-5. Stop the session during cleanup with `await session.stop()`.
+5. During cleanup, `await session.dispose()` and stop every track of the stream from step 1 (`stream.getTracks().forEach((t) => t.stop())`); `session.stop()` alone leaves the camera on.
 
 `createRppgSession()` owns WASM init, FaceMesh loading, frame scheduling, ROI
 selection, diagnostics, and cleanup.
