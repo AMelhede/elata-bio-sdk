@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased] - 1.0.1 candidate
+
+### Changed
+
+- Windows Chromium: until a session's first proven reading, the number shown at the first-number point (about 30 s of
+  face time) and at each 60 s point after it is the pulse tracker's rate at that moment instead of the window's pick.
+  It is never re-picked between those points. When a number shows, its tier, its level and its source are unchanged,
+  and so is every other device kind. Rule `trackerFirstNumber` (per-kind switch `trackerFirstNumberByDefault`); a
+  patch that expires with 1.1.0.
+
 ## 0.3.0
 
 ### Minor Changes

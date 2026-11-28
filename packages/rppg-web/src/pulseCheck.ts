@@ -136,7 +136,10 @@ export type PulseCheckState = {
 	screenLight?: boolean;
 	/** Rule tracker: the tracker's posterior mass within the bar of its mode (it shows at TRACKER_SHOW or more). */
 	trackerMass?: number | null;
-	/** Rule unprovenTracker, for diagnosis: the tracker's rate at this evaluation, null with none. Absent with the rule off. */
+	/**
+	 * Rule trackerFirstNumber, for diagnosis: the pulse tracker's rate at this evaluation, null with none. Absent with the rule
+	 * off, on a proven reading, and once the session has handed out a proven reading.
+	 */
 	unprovenTrackerBpm?: number | null;
 	/** Rule tracker, for offline tuning: the window's measured in-band spectrum and evidence flags the tracker took. */
 	/**
@@ -261,13 +264,15 @@ export type PulseCheckRules = {
 	/** A window of a picture that holds still between updates (heldFrameShare at HELD_MAX_SHARE or more) is not evidence. */
 	heldFrames?: boolean;
 	/**
-	 * OFF unless true, a per-kind switch (PATCH, named debt, expires 2026-12-10; unprovenTracker.ts): an unproven reading
-	 * (tiers 0 to 3, readingWith) carries the pulse tracker's rate over the face's 16 s spectra so far (UnprovenTracker) in
-	 * place of its own, where the tracker has one. It changes only the reading, never what the check proves. Left out of the
-	 * resolved rules while off, so a recording or the rules of a kind it is off for are unchanged; not in
-	 * PULSE_CHECK_RULE_NAMES, counted by the rule ceiling as one rule.
+	 * OFF unless true, a per-kind switch (PATCH, named debt, expires with 1.1.0; unprovenTracker.ts): until the session has
+	 * handed out its first proven reading (readingWith, tier 4 or more), an unproven reading (tiers 0 to 3) carries the
+	 * pulse tracker's rate over the face's 16 s spectra so far (UnprovenTracker) in place of its own, where the tracker has
+	 * one. So the number a display forces before anything is proven is the tracker's rate at that moment; it is never
+	 * re-picked on a clock. It changes only that number: never a tier, a source, what the check proves, or when a number
+	 * shows. Left out of the resolved rules while off, so a recording or the rules of a kind it is off for are unchanged;
+	 * not in PULSE_CHECK_RULE_NAMES, counted by the rule ceiling as one rule.
 	 */
-	unprovenTracker?: boolean;
+	trackerFirstNumber?: boolean;
 };
 
 /**
@@ -295,7 +300,7 @@ export function sameFaceAcrossGap(
 	);
 }
 
-export type ResolvedPulseCheckRules = Required<Omit<PulseCheckRules, "unprovenTracker">> & Pick<PulseCheckRules, "unprovenTracker">;
+export type ResolvedPulseCheckRules = Required<Omit<PulseCheckRules, "trackerFirstNumber">> & Pick<PulseCheckRules, "trackerFirstNumber">;
 
 export const PULSE_CHECK_RULE_NAMES = [
 	"screenLight",
@@ -708,7 +713,7 @@ export function resolvePulseCheckRules(
 		lightTaint: rules?.lightTaint === true,
 		slowDouble: rules?.slowDouble === true,
 		heldFrames: rules?.heldFrames === true,
-		...(rules?.unprovenTracker === true ? { unprovenTracker: true } : {}),
+		...(rules?.trackerFirstNumber === true ? { trackerFirstNumber: true } : {}),
 	};
 }
 
@@ -1087,7 +1092,7 @@ export class PulseCheck {
 		} = {},
 	) {
 		this.rulesNow = resolvePulseCheckRules(opts.rules);
-		if (this.rulesNow.unprovenTracker) this.unproven = new UnprovenTracker();
+		if (this.rulesNow.trackerFirstNumber) this.unproven = new UnprovenTracker();
 		const pr = opts.personalRate;
 		if (pr != null && !(pr > 0 && Number.isFinite(pr)))
 			throw new RangeError(`personalRate must be a finite bpm above 0, not ${pr}`);
@@ -1691,15 +1696,14 @@ export class PulseCheck {
 		s.steadyLightBlocked = !steadyLightAllows(windowScreenSteps, this.rules);
 		s.vetoed = w?.vetoed ?? null;
 		s.reading = readingOf(s, { headMoving: headMoving(this.head, t) });
-		if (this.unproven) {
-			// Rule unprovenTracker: the 16 s window's measured band (the check's own estimate when it already asked for it, under
-			// rule tracker; otherwise the same estimate with the band asked for).
+		if (this.unproven && !this.provenHandedOut) {
+			// Rule trackerFirstNumber: the 16 s window's measured band (the check's own estimate when it already asked for it,
+			// under rule tracker; otherwise the same estimate with the band asked for). Run only until the first proven reading
+			// is handed out (no reading is replaced after it): the cost is one tracker step per window until then.
 			const banded = this.rules.tracker ? est : estimateOwnPulse(this.samples, OWN_PULSE_WINDOW_S, t, this.estimateOptions(true));
 			const band = banded && !(banded as { skip?: boolean }).skip ? banded.measuredBand : null;
 			this.unproven.add(t, band, OWN_PULSE_WINDOW_S * 1000);
-			// Run only while the reading is unproven (a proven reading is never replaced): the cost is one tracker step per window.
-			this.unprovenBpm = s.reading && s.reading.tier >= 4 ? null : this.unproven.rate(t, OWN_PULSE_WINDOW_S * 1000);
-			s.unprovenTrackerBpm = s.reading && s.reading.tier >= 4 ? undefined : this.unprovenBpm;
+			s.unprovenTrackerBpm = s.reading && s.reading.tier >= 4 ? undefined : this.unproven.rate(t, OWN_PULSE_WINDOW_S * 1000);
 		}
 	}
 
@@ -1719,8 +1723,12 @@ export class PulseCheck {
 	 */
 	readingWith(engineBpm: number | null | undefined): PulseReading | null {
 		const r = this.readingBase(engineBpm);
-		// Rule unprovenTracker: an unproven reading (tier 0 to 3) takes the tracker's rate where it has one.
-		return r && this.unprovenBpm != null && readingClass(r.tier) !== "proven" ? { ...r, bpm: this.unprovenBpm } : r;
+		if (!this.unproven || !r) return r;
+		// Rule trackerFirstNumber: until the first proven reading is handed out, an unproven reading (tier 0 to 3) takes the
+		// tracker's rate of the latest evaluation where it has one; the tier, the source and every other field stay.
+		if (readingClass(r.tier) === "proven") this.provenHandedOut = true;
+		const rate = this.state.unprovenTrackerBpm;
+		return !this.provenHandedOut && rate != null ? { ...r, bpm: rate } : r;
 	}
 
 	private readingBase(engineBpm: number | null | undefined): PulseReading | null {
@@ -1755,10 +1763,10 @@ export class PulseCheck {
 
 	/** Rule tracker: the one-model tracker (pulseTracker.ts). */
 	private tracker = new PulseTracker();
-	/** Rule unprovenTracker: the evaluations' spectra since the face appeared (null with the rule off). Kept across resets. */
+	/** Rule trackerFirstNumber: the evaluations' spectra since the face appeared (null with the rule off). Kept across resets. */
 	private unproven: UnprovenTracker | null = null;
-	/** Rule unprovenTracker: the tracker's rate at the latest evaluation, null with none (always null with the rule off). */
-	private unprovenBpm: number | null = null;
+	/** Rule trackerFirstNumber: readingWith has handed out a proven reading in this check's life (never cleared by a reset). */
+	private provenHandedOut = false;
 	/** Rule tracker: a reset (or a resume point) happened; seed the filter from followKept at the next window. */
 	private trackerSeedPending = true;
 	/** Rule tracker: the person's own rate as handed in (constructor personalRate), or null. */
@@ -1949,10 +1957,7 @@ export class PulseCheck {
 	/** A frame in which no face (no forehead and cheeks) was found. */
 	faceLost(timestampMs: number): void {
 		if (!Number.isFinite(timestampMs)) return;
-		if (this.unproven) {
-			this.unproven.faceLost(timestampMs);
-			this.unprovenBpm = null;
-		}
+		if (this.unproven) this.unproven.faceLost(timestampMs);
 		if (this.lostSinceMs == null) this.lostSinceMs = timestampMs;
 		else if (timestampMs - this.lostSinceMs >= FACE_GONE_MS) this.reset();
 	}

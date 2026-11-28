@@ -1,10 +1,11 @@
-import { kindPulseCheckRules, unprovenTrackerByDefault } from "../kindDefaults";
+import { kindPulseCheckRules, trackerFirstNumberByDefault } from "../kindDefaults";
 import { PULSE_CHECK_RULE_NAMES, PulseCheck, resolvePulseCheckRules } from "../pulseCheck";
 import { PulseTracker } from "../pulseTracker";
 import { bandToRows, UnprovenTracker } from "../unprovenTracker";
 
-// Rule unprovenTracker (named debt, expires 2026-12-10): an unproven reading takes the pulse tracker's rate over the face's
-// spectra so far. Known answers for the parts; the replay against received sessions is run outside this package.
+// Rule trackerFirstNumber (named debt, expires with 1.1.0): until the first proven reading, an unproven reading takes the
+// pulse tracker's rate over the face's spectra so far. Known answers for the parts; the replay against received sessions
+// is run outside this package (trackerFirstNumber.test.ts holds the display-level known answers).
 const ROWS = Array.from({ length: 139 }, (_, j) => 42 + j);
 const line = (b0: number, a = 30, w = 1.5) => ROWS.map((b) => [b, 1 + a * Math.exp(-0.5 * ((b - b0) / w) ** 2)] as [number, number]);
 
@@ -18,18 +19,18 @@ function feed(check: PulseCheck, bpm: number, fromS: number, seconds: number, am
 	}
 }
 
-describe("rule unprovenTracker", () => {
+describe("rule trackerFirstNumber: the tracker part", () => {
 	it("is off unless true, left out of the resolved rules while off, and not a recorded rule", () => {
-		expect("unprovenTracker" in resolvePulseCheckRules()).toBe(false);
-		expect("unprovenTracker" in resolvePulseCheckRules({ unprovenTracker: false })).toBe(false);
-		expect(resolvePulseCheckRules({ unprovenTracker: true }).unprovenTracker).toBe(true);
-		expect(PULSE_CHECK_RULE_NAMES as readonly string[]).not.toContain("unprovenTracker");
+		expect("trackerFirstNumber" in resolvePulseCheckRules()).toBe(false);
+		expect("trackerFirstNumber" in resolvePulseCheckRules({ trackerFirstNumber: false })).toBe(false);
+		expect(resolvePulseCheckRules({ trackerFirstNumber: true }).trackerFirstNumber).toBe(true);
+		expect(PULSE_CHECK_RULE_NAMES as readonly string[]).not.toContain("trackerFirstNumber");
 	});
-	it("is on by kind for Windows Chromium and Mac Chromium only", () => {
-		expect(unprovenTrackerByDefault("windows", "chrome")).toBe(true);
-		expect(unprovenTrackerByDefault("mac", "chrome")).toBe(true);
-		for (const [c, b] of [["windows", "firefox"], ["android", "chrome"], ["iphone", "safari"], ["mac", "safari"], ["ipad", "safari"], ["other", "chrome"], ["windows", "unknown"]] as const)
-			expect([c, b, unprovenTrackerByDefault(c, b), "unprovenTracker" in kindPulseCheckRules({ deviceClass: c, browser: b })]).toEqual([c, b, false, false]);
+	it("is on by kind for Windows Chromium only", () => {
+		expect(trackerFirstNumberByDefault("windows", "chrome")).toBe(true);
+		expect(kindPulseCheckRules({ deviceClass: "windows", browser: "chrome" }).trackerFirstNumber).toBe(true);
+		for (const [c, b] of [["mac", "chrome"], ["windows", "firefox"], ["android", "chrome"], ["iphone", "safari"], ["mac", "safari"], ["ipad", "safari"], ["other", "chrome"], ["windows", "unknown"]] as const)
+			expect([c, b, trackerFirstNumberByDefault(c, b), "trackerFirstNumber" in kindPulseCheckRules({ deviceClass: c, browser: b })]).toEqual([c, b, false, false]);
 	});
 	it("resamples a band to 1 bpm rows 42 to 180", () => {
 		const r = bandToRows(Array.from({ length: 300 }, (_, i) => [40 + i * 0.5, 40 + i * 0.5] as [number, number]))!;
@@ -82,7 +83,7 @@ describe("rule unprovenTracker", () => {
 		expect(checked).toBeGreaterThan(40);
 	});
 	it("off, the check's readings are the same as with no rules named; on, an unproven reading carries the tracker's rate", () => {
-		const a = new PulseCheck(), b = new PulseCheck({ rules: { unprovenTracker: false } }), c = new PulseCheck({ rules: { unprovenTracker: true } });
+		const a = new PulseCheck(), b = new PulseCheck({ rules: { trackerFirstNumber: false } }), c = new PulseCheck({ rules: { trackerFirstNumber: true } });
 		const ra: string[] = [], rb: string[] = [];
 		let unproven = 0, carried = 0;
 		// A weak pulse (amplitude 0.0005) that the check does not prove in 40 s, so the readings stay unproven past the first

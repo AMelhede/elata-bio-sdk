@@ -184,14 +184,14 @@ export const WITHHOLDING_OFF_KINDS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * Rule unprovenTracker per device kind (PATCH, named debt, expires 2026-12-10): an unproven reading takes the pulse
- * tracker's rate over the face's spectra so far. On for Windows Chromium and Mac Chromium, where the received sessions
- * replayed with it read more unproven references right (16 of 22 and 5 of 6, against 10 and 3). Off on Android Chromium
- * (more readings over 10 bpm off), and on every kind with no received run.
+ * Rule trackerFirstNumber per device kind (PATCH, named debt, expires with 1.1.0): until a session's first proven reading,
+ * the number a display forces is the pulse tracker's rate at that moment, never re-picked on a clock. Proposed on for
+ * Windows Chromium only, where the received sessions replayed with it had more forced seconds within 5 bpm or 10% of the
+ * session's own later proven numbers (171 of 360, against 80). Off on Mac Chromium, Android Chromium and iPhone WebKit
+ * (no gain with this rule alone) and on every kind with no received forced number.
  */
-export function unprovenTrackerByDefault(cls: DeviceClass, browser?: string): boolean {
-	const k = deviceKindName(cls, browser);
-	return k === "windows-chromium" || k === "mac-chromium";
+export function trackerFirstNumberByDefault(cls: DeviceClass, browser?: string): boolean {
+	return deviceKindName(cls, browser) === "windows-chromium";
 }
 
 /** Landmark reuse between face finder runs (MediaPipeFaceFrameSource.landmarkEveryOther): off on every Mac. */
@@ -224,7 +224,7 @@ export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "br
 		slowDouble: withholding,
 		heldFrames: withholding,
 		// Named only where a kind turns it on, so every other kind's rules are unchanged, key for key.
-		...(unprovenTrackerByDefault(c, b) ? { unprovenTracker: true } : {}),
+		...(trackerFirstNumberByDefault(c, b) ? { trackerFirstNumber: true } : {}),
 	};
 }
 
