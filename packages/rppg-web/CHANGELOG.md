@@ -4,11 +4,16 @@
 
 ### Changed
 
-- Windows Chromium: until a session's first proven reading, the number shown at the first-number point (about 30 s of
-  face time) and at each 60 s point after it is the pulse tracker's rate at that moment instead of the window's pick.
-  It is never re-picked between those points. When a number shows, its tier, its level and its source are unchanged,
-  and so is every other device kind. Rule `trackerFirstNumber` (per-kind switch `trackerFirstNumberByDefault`); a
-  patch that expires with 1.1.0.
+- Windows Chromium, Android Chromium and Mac Chromium: until a session's first proven reading, a number on screen is the
+  pulse tracker's rate at that moment, updated at every view (an unproven reading carries the tracker's rate, and the
+  display shows the newest one). When a number shows, its tier, level, state and source are unchanged, and so is every
+  other device kind. Rule `trackerFirstNumber` (per-kind switch `trackerFirstNumberByDefault`; display option
+  `PulseDisplay` `followTracker`, set by `kindDisplayOptions` on those kinds); a patch that expires with 1.1.0.
+
+### Added
+
+- `Metrics.trackerBpm` (with rule `trackerFirstNumber` on) and a sixth `PulseDisplay.push` argument, `tracker`, read only
+  by a display with `followTracker`. The library's own host passes it.
 
 ## 0.3.0
 

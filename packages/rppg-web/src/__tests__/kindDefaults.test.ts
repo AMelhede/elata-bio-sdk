@@ -116,7 +116,10 @@ describe("the per-kind table", () => {
 		if (!trackerFirstNumberByDefault(d.deviceClass, d.browser)) expect("trackerFirstNumber" in d.rules).toBe(false);
 		expect(sorted(resolved)).toEqual(sorted(c.rules));
 		expect(d.landmarkEveryOther).toBe(c.landmarkEveryOther);
-		expect(sorted(d.display)).toEqual(sorted(c.display));
+		// followTracker (rule trackerFirstNumber's display half) is named only where that rule is on, and absent elsewhere.
+		const { followTracker, ...display } = d.display;
+		expect(followTracker).toBe(trackerFirstNumberByDefault(d.deviceClass, d.browser) ? true : undefined);
+		expect(sorted(display)).toEqual(sorted(c.display));
 	});
 	it("can fail: one rule turned on for a kind that does not have it shows in the comparison", () => {
 		const c = fixture.cases.find((x) => x.kind === "android-chromium")!;
@@ -124,8 +127,11 @@ describe("the per-kind table", () => {
 		expect(sorted(resolvePulseCheckRules({ ...d.rules, tracker: true }))).not.toEqual(sorted(c.rules));
 	});
 	it("names every rule for every kind", () => {
-		const r = kindPulseCheckRules({ deviceClass: "android", browser: "chrome" });
+		// A kind with trackerFirstNumber off (it is named only where on): every rule of PULSE_CHECK_RULE_NAMES, and nothing else.
+		const r = kindPulseCheckRules({ deviceClass: "android", browser: "firefox" });
 		expect(Object.keys(r).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
+		const on = kindPulseCheckRules({ deviceClass: "android", browser: "chrome" });
+		expect(Object.keys(on).sort()).toEqual([...PULSE_CHECK_RULE_NAMES, "trackerFirstNumber"].sort());
 	});
 });
 
@@ -160,7 +166,7 @@ describe("the per-kind switches", () => {
 		expect(onKinds((c, b) => displaySmoothByDefault(deviceKindName(c, b)))).toEqual(["android-chromium", "windows-chromium"]);
 		expect(onKinds((c) => !landmarkEveryOtherByDefault(c))).toEqual(["mac-chromium", "mac-firefox", "mac-safari"]);
 		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-chromium", "mac-firefox", "other"]);
-		expect(onKinds(trackerFirstNumberByDefault)).toEqual(["windows-chromium"]);
+		expect(onKinds(trackerFirstNumberByDefault)).toEqual(["android-chromium", "mac-chromium", "windows-chromium"]);
 	});
 	// A count that only grows has a ceiling: eight per-kind switches; a ninth fails until raised here on purpose. Raised from
 	// seven to eight on purpose 2026-11-28: trackerFirstNumberByDefault (PATCH, named debt, expires with 1.1.0), Windows
@@ -183,7 +189,7 @@ describe("createRppgSession applies the table", () => {
 		const r = s.getBuildSwitches().pulseCheckRules!;
 		expect([r.tracker, r.localSpread, r.screenLight, r.clearWindows]).toEqual([true, true, false, true]);
 		expect(s.getKindDefaults()?.kind).toBe("windows-chromium");
-		expect(s.getKindDefaults()?.display).toEqual(DISPLAY_SMOOTH);
+		expect(s.getKindDefaults()?.display).toEqual({ ...DISPLAY_SMOOTH, followTracker: true });
 	});
 	it("an Android Chromium device keeps the streak rules; the reading comes from navigator when no device is given", async () => {
 		const a = (await make({ device: { userAgent: ANDROID } })).getBuildSwitches().pulseCheckRules!;

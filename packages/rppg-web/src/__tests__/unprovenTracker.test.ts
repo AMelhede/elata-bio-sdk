@@ -26,10 +26,12 @@ describe("rule trackerFirstNumber: the tracker part", () => {
 		expect(resolvePulseCheckRules({ trackerFirstNumber: true }).trackerFirstNumber).toBe(true);
 		expect(PULSE_CHECK_RULE_NAMES as readonly string[]).not.toContain("trackerFirstNumber");
 	});
-	it("is on by kind for Windows Chromium only", () => {
-		expect(trackerFirstNumberByDefault("windows", "chrome")).toBe(true);
-		expect(kindPulseCheckRules({ deviceClass: "windows", browser: "chrome" }).trackerFirstNumber).toBe(true);
-		for (const [c, b] of [["mac", "chrome"], ["windows", "firefox"], ["android", "chrome"], ["iphone", "safari"], ["mac", "safari"], ["ipad", "safari"], ["other", "chrome"], ["windows", "unknown"]] as const)
+	it("is on by kind for Windows Chromium, Android Chromium and Mac Chromium only", () => {
+		for (const [c, b] of [["windows", "chrome"], ["android", "chrome"], ["mac", "chrome"]] as const) {
+			expect(trackerFirstNumberByDefault(c, b)).toBe(true);
+			expect(kindPulseCheckRules({ deviceClass: c, browser: b }).trackerFirstNumber).toBe(true);
+		}
+		for (const [c, b] of [["windows", "firefox"], ["iphone", "safari"], ["mac", "safari"], ["ipad", "safari"], ["other", "chrome"], ["windows", "unknown"]] as const)
 			expect([c, b, trackerFirstNumberByDefault(c, b), "trackerFirstNumber" in kindPulseCheckRules({ deviceClass: c, browser: b })]).toEqual([c, b, false, false]);
 	});
 	it("resamples a band to 1 bpm rows 42 to 180", () => {

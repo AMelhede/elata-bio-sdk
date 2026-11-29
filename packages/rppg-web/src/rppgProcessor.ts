@@ -85,6 +85,12 @@ export type Metrics = {
 	 * PulseDisplay.view, as the replay does.
 	 */
 	faceInView?: boolean;
+	/**
+	 * Through a session with rule trackerFirstNumber on (kindDefaults): the pulse tracker's rate at this read while nothing is
+	 * proven (PulseCheckState.unprovenTrackerBpm), null with none; absent with the rule off and once the reading is proven.
+	 * Apps pass it as PulseDisplay.push's `tracker` (read only by a display with followTracker).
+	 */
+	trackerBpm?: number | null;
 	/** Recommended display field. Through a session with the pulse check on (this build's default), null until the check proves a pulse and whenever it no longer backs the rate; otherwise the final fused/calibrated estimate, null during warmup (~10s). An unavailable WASM backend does not make it null: the JavaScript estimators still produce one. To tell whether the WASM backend is running, check the session's `backendMode` or the app adapter's `canPublish`, not this value. */
 	bpm?: number | null;
 	/** 0 to 1, the engine's own confidence in its estimate. With the pulse check on, `bpm` is already gated by the check, and this value passes through unchanged: it does not say whether `bpm` is shown. With the check off, apps commonly show `bpm` only above a threshold of their choosing. */

@@ -436,6 +436,7 @@ export class RppgSession {
 				bpm: shownPulseBpm(state),
 				reading: r ? { bpm: r.bpm, tier: r.tier, source: r.source, ...(r.maxBpm != null ? { maxBpm: r.maxBpm } : {}) } : null,
 				faceInView: true,
+				...(state.unprovenTrackerBpm !== undefined ? { trackerBpm: state.unprovenTrackerBpm } : {}),
 				hrv_rmssd: null,
 				respiration_rate: null,
 				respiration_confidence: null,
