@@ -78,7 +78,7 @@
 		"zod": "^3.25.0"
 	},
 	"peerDependencies": {
-		"@elata-biosciences/rppg-web": "^0.14.0"
+		"@elata-biosciences/rppg-web": "^0.14.0 || ^1.0.0"
 	},
 	"peerDependenciesMeta": {
 		"@elata-biosciences/rppg-web": {

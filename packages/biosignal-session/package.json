@@ -66,7 +66,7 @@
 		"@elata-biosciences/eeg-web": "^0.12.0",
 		"@elata-biosciences/eeg-web-ble": "^0.12.0",
 		"@elata-biosciences/ppg-web": "^0.12.0",
-		"@elata-biosciences/rppg-web": "^0.14.0"
+		"@elata-biosciences/rppg-web": "^0.14.0 || ^1.0.0"
 	},
 	"peerDependenciesMeta": {
 		"@elata-biosciences/eeg-web": {

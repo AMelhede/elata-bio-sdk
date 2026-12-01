@@ -55,7 +55,7 @@
 	"peerDependencies": {
 		"@elata-biosciences/eeg-web": "^0.2.1",
 		"@elata-biosciences/eeg-web-ble": "^0.2.1",
-		"@elata-biosciences/rppg-web": "^0.3.0"
+		"@elata-biosciences/rppg-web": "^0.3.0 || ^1.0.0"
 	},
 	"devDependencies": {
 		"@elata-biosciences/eeg-web": "workspace:*",
