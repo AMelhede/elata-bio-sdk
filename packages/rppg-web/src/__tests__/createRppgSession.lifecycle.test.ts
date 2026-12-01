@@ -292,21 +292,21 @@ describe("createRppgSession lifecycle", () => {
 			expect(mockedDemoRunner.mock.calls.map((call) => call[2].requireFace)).toEqual([false, false]);
 		});
 
-		test("honours a caller's requireFace", async () => {
+		test("is not a session option: a requireFace a caller passes changes nothing", async () => {
 			faceMeshLoads();
 			await createRppgSession({
 				video: video(),
 				faceMesh: "auto",
 				requireFace: false,
 				ensureVideoPlayback: false,
-			});
+			} as any);
 			await createRppgSession({
 				video: video(),
 				faceMesh: "off",
 				requireFace: true,
 				ensureVideoPlayback: false,
-			});
-			expect(mockedDemoRunner.mock.calls.map((call) => call[2].requireFace)).toEqual([false, true]);
+			} as any);
+			expect(mockedDemoRunner.mock.calls.map((call) => call[2].requireFace)).toEqual([true, false]);
 		});
 	});
 

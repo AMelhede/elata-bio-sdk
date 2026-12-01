@@ -160,7 +160,7 @@ export type RppgSessionDiagnostics = DemoRunnerDiagnostics & {
 
 export type CreateRppgSessionOptions = Omit<
 	DemoRunnerOptions,
-	"onDiagnostics" | "onError" | "pulseChecker" | "foreheadPool"
+	"onDiagnostics" | "onError" | "pulseChecker" | "foreheadPool" | "requireFace"
 > & {
 	video: HTMLVideoElement;
 	/**
@@ -1040,10 +1040,8 @@ export async function createRppgSession(
 		roiSmoothingAlpha: options.roiSmoothingAlpha ?? 0.25,
 		useSkinMask: options.useSkinMask ?? true,
 		multiRoiFusion: options.multiRoiFusion,
-		// Face tracking on and no explicit roi, unless the caller says otherwise.
-		requireFace:
-			options.requireFace ??
-			(faceTrackingMode === "face_mesh" && options.roi === undefined),
+		// Face tracking on and no explicit roi: a frame with no face is dropped, never read from the middle of the frame.
+		requireFace: faceTrackingMode === "face_mesh" && options.roi === undefined,
 		roiPixelSampler: options.roiPixelSampler,
 		onRoiSamples: (samples) => {
 			options.onRoiSamples?.(samples);
