@@ -3,7 +3,7 @@ import { PULSE_CHECK_RULE_NAMES, PulseCheck, resolvePulseCheckRules } from "../p
 import { PulseTracker } from "../pulseTracker";
 import { bandToRows, UnprovenTracker } from "../unprovenTracker";
 
-// Rule trackerFirstNumber (named debt, expires with 1.1.0): until the first proven reading, an unproven reading takes the
+// Rule trackerFirstNumber: until the first proven reading, an unproven reading takes the
 // pulse tracker's rate over the face's spectra so far. Known answers for the parts; the replay against received sessions
 // is run outside this package (trackerFirstNumber.test.ts holds the display-level known answers).
 const ROWS = Array.from({ length: 139 }, (_, j) => 42 + j);

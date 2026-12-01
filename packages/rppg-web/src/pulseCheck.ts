@@ -233,7 +233,7 @@ export type PulseCheckRules = {
 	 */
 	localSpread?: boolean;
 	/**
-	 * OFF unless true, a per-kind switch (PATCH, named debt, expires with 1.1.0; unprovenTracker.ts): until the session has
+	 * OFF unless true, a per-kind switch (unprovenTracker.ts): until the session has
 	 * handed out its first proven reading (readingWith, tier 4 or more), an unproven reading (tiers 0 to 3) carries the
 	 * pulse tracker's rate over the face's 16 s spectra so far (UnprovenTracker) in place of its own, where the tracker has
 	 * one. So the number a display forces before anything is proven is the tracker's rate at that moment; it is never

@@ -1,4 +1,4 @@
-// Rule trackerFirstNumber (PATCH, named debt, expires with 1.1.0): until a session's first proven reading, the number a
+// Rule trackerFirstNumber: until a session's first proven reading, the number a
 // display forces is the pulse tracker's rate at that moment, never re-picked on a clock. Known answers:
 //   U1 a clean 72 bpm stream (proven early) hands out the same readings and the same views with the rule on as off;
 //   U2 a stream the check never proves shows the tracker's rate at the first forced point, and the number changes only at
@@ -7,8 +7,7 @@
 //      both arms, and over 200 seeded random series every view's kind, tier, level, state, forced flag, time and age equal
 //      the off arm's (only the number may differ); a re-pick that commits a number between forced points fails the
 //      comparison (the comparison is not blind to it).
-// U4 (received replay, switch off byte-equal) and U5 (the stored lab and received streams to the digit) run outside the
-// package, on recordings (lane/lean/next/t60lib).
+// The replay against received recordings runs outside this package.
 import { FACE_GONE_RESET_MS } from "../demoRunner";
 import { DISPLAY_BY_KIND, type DeviceClass, deviceKindName, kindDefaults } from "../kindDefaults";
 import { type PulseCheckRules, PulseCheck } from "../pulseCheck";

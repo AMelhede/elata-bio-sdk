@@ -1,11 +1,11 @@
 /**
- * Rule trackerFirstNumber (PATCH, named debt, expires with 1.1.0):
+ * Rule trackerFirstNumber:
  * until the first proven reading, an unproven reading (tiers 0 to 3, PulseCheck.readingWith) has its number replaced by the pulse tracker's
  * (PulseTracker, TRACKER_DEFAULTS) rate over the face's 16 s spectra so far: a fresh tracker, one step per evaluation, over
  * every evaluation's in-band spectrum as measured (resampled to 1 bpm rows 42 to 180) whose window starts at or after the
  * newest of the first frame and the last face loss, and at most UNPROVEN_TRACKER_BACK_MS back. The newest spectrum must end
  * within UNPROVEN_TRACKER_FRESH_MS, or the reading keeps its own number. Nothing is fitted; the tracker and the spectra are
- * the library's own. Deleted when the one-model tracker (rule tracker) owns the reading on every kind.
+ * the library's own.
  */
 import { PulseTracker, TRACKER_HI_BPM, TRACKER_LO_BPM } from "./pulseTracker";
 

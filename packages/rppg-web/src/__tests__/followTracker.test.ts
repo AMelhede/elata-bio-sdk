@@ -18,7 +18,7 @@ const num = (v: PulseDisplayView) => ("bpm" in v ? v.bpm : null);
 const strip = (v: PulseDisplayView) => ("bpm" in v ? { ...v, bpm: 0 } : v);
 
 /**
- * The screened arm (repick.mjs followArm at R 0 with source T): in the zone the newest tracker, else the newest number, else the
+ * The reference arm: in the zone the newest tracker, else the newest number, else the
  * screen. One deliberate difference: a view with no number of this session on screen (state "measuring", the last reading with
  * its age, e.g. "1 min ago" after a return) keeps that reading, never a fresh tracker rate under an old age label.
  */
