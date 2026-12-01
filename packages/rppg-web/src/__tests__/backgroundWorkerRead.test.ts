@@ -194,3 +194,28 @@ describe('worker read, in the frame source', () => {
 		}
 	});
 });
+
+declare const require: (id: string) => any;
+
+describe('worker read, always on with background frames', () => {
+	test('the source makes its feed with the analysis sizes and no switch to turn it off', async () => {
+		const bf = require('../backgroundFrames');
+		const made: unknown[] = [];
+		const orig = document.createElement.bind(document);
+		document.createElement = ((tag: string) => (tag === 'canvas' ? { width: 64, height: 48, getContext: () => ({}) } : orig(tag))) as any;
+		const spy = jest.spyOn(bf, 'createBackgroundFrameFeed').mockImplementation(((_t: unknown, _v: unknown, opts: unknown) => { made.push(opts); return null; }) as any);
+		try {
+			const track = {};
+			const video: any = { srcObject: { getVideoTracks: () => [track] }, videoWidth: 64, videoHeight: 48, requestVideoFrameCallback: () => 1 };
+			const src = new MediaPipeFaceFrameSource(video, { detectForVideo: () => ({ faceLandmarks: [] }) } as any, 30);
+			src.backgroundFrames = true;
+			await src.start();
+			expect(made).toEqual([{ workerReadMaxWidth: 640, workerReadHdSize: 1280 }]);
+			expect('backgroundWorkerRead' in src).toBe(false);
+			await src.stop();
+		} finally {
+			document.createElement = orig;
+			spy.mockRestore();
+		}
+	});
+});

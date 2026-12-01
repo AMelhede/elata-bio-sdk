@@ -114,11 +114,6 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	 * read in a worker instead of the video element, which gets no frame callbacks hidden. Set before start().
 	 */
 	public backgroundFrames = false;
-	/**
-	 * Session option backgroundWorkerRead (on with backgroundFrames unless false): hidden frames drawn at the analysis size
-	 * and read in the feed's worker, checked byte for byte against this source's own read first (backgroundFrames.ts).
-	 */
-	public backgroundWorkerRead = true;
 	/** A test or app may hand its own feed; otherwise start() makes the worker feed from the video's track. */
 	public backgroundFeed: BackgroundFrameFeed | null = null;
 	private onVisibility: (() => void) | null = null;
@@ -198,7 +193,9 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		if (!this.backgroundFeed) {
 			const stream = (this.video as HTMLVideoElement).srcObject as MediaStream | null;
 			const track = stream && typeof stream.getVideoTracks === "function" ? stream.getVideoTracks()[0] : undefined;
-			const workerRead = this.backgroundWorkerRead ? { workerReadMaxWidth: MAX_ANALYSIS_WIDTH, workerReadHdSize: HD_ANALYSIS_SIZE } : {};
+			// Hidden frames are drawn at the analysis size and read in the feed's worker, checked byte for byte against this
+			// source's own read first, and off for good at one difference (backgroundFrames.ts).
+			const workerRead = { workerReadMaxWidth: MAX_ANALYSIS_WIDTH, workerReadHdSize: HD_ANALYSIS_SIZE };
 			this.backgroundFeed = track ? createBackgroundFrameFeed(track, this.video, workerRead) : null;
 		}
 		const feed = this.backgroundFeed;

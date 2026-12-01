@@ -212,12 +212,6 @@ export type CreateRppgSessionOptions = Omit<
 	 */
 	backgroundFrames?: boolean;
 	/**
-	 * With `backgroundFrames`: hidden frames are drawn at the analysis size and read in the feed's worker instead of on
-	 * the page's thread (Chromium; checked byte for byte against the page's own read on the first frames, and off for
-	 * good at one difference; backgroundFrames.ts). On unless false.
-	 */
-	backgroundWorkerRead?: boolean;
-	/**
 	 * With `backgroundFrames`: while hidden, measure in bursts every this many ms instead of all the time (BackgroundDuty
 	 * in backgroundFrames.ts, as a wrist reads heart rate in the day): each burst until a reading stands plus
 	 * BACKGROUND_HOLD_MS, at most BACKGROUND_MAX_BURST_MS; between bursts the camera stays open and no frame is analysed.
@@ -988,7 +982,6 @@ export async function createRppgSession(
 	if (source instanceof MediaPipeFaceFrameSource) source.landmarkEveryOther = kind.landmarkEveryOther;
 	if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
 		source.backgroundFrames = true;
-		source.backgroundWorkerRead = options.backgroundWorkerRead !== false;
 		if ((options.backgroundEveryMs ?? 0) > 0) {
 			source.backgroundDuty = new BackgroundDuty({
 				everyMs: options.backgroundEveryMs as number,
