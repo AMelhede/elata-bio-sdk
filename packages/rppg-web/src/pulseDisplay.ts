@@ -135,6 +135,20 @@ export const READING_FORCE_MARGIN_MAX_MS = 5_000;
  */
 const READING_STARVED_RECOMMIT_MS = 15_000;
 /**
+ * N1, the starved state's number (SPEC-NEXT6): while starved, a number the display commits is the first of: the newest reading of
+ * tier 1 or more made while frames came at 6 a second or more (camera "alive", not "slow"; STARVED_ANCHOR_MAX_MS old at most); the stored
+ * or earlier reading; one pick made by frames in this starved episode (an estimate between STARVED_PICK_MIN_BPM and STARVED_PICK_MAX_BPM,
+ * never the band's edge, held for the episode); else STARVED_PRIOR_BPM with source "prior". Re-committed by the forced rules' clocks (at most
+ * READING_FORCE_GAP_MS apart). Outside the starved state none of it is read. Rule count: 1 added (this chain), 1 deleted (the starved
+ * re-pick from the 60 s rule's estimate).
+ */
+const STARVED_ANCHOR_MAX_MS = 300_000;
+/** The camera state is read at views, up to a call old at a push (READING_FACE_STEP_MAX_MS): the rate's 5 s history plus that margin. */
+const STARVED_ANCHOR_HISTORY_MS = 5_000 + READING_FACE_STEP_MAX_MS;
+const STARVED_PICK_MIN_BPM = 44;
+const STARVED_PICK_MAX_BPM = 178;
+const STARVED_PRIOR_BPM = 72;
+/**
  * Product rule: with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
  * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
@@ -212,7 +226,7 @@ export type DisplaySource = ReadingSource | "last" | null;
  * and under 2 analysed frames a second over the last 5 s (the forced rules fire early, READING_STARVED_RECOMMIT_MS); "off", by
  * evidence (track ended or muted, page hidden): the view is PAUSED and the clocks stop.
  */
-export type CameraState = "alive" | "starved" | "off";
+export type CameraState = "alive" | "slow" | "starved" | "off";
 
 /** A reading of this tier or more is proven (pulseReading.ts readingClass); `followTracker` ends at the first one. */
 export const PULSE_DISPLAY_PROVEN_TIER = 4;
@@ -294,6 +308,10 @@ export class PulseDisplay {
 	 * the next new number.
 	 */
 	private heldThroughReturn = false;
+	/** N1: the newest tier 1 or more reading made at 6 frames a second or more; the pick of the current starved episode; since when the camera has been on. */
+	private anchor: { atMs: number; bpm: number; source: DisplaySource } | null = null;
+	private episodePick: { bpm: number; source: DisplaySource } | null = null;
+	private aliveSinceMs: number | null = null;
 	/**
 	 * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
 	 * rule clearWindows the recent stage held 20 s on recorded lab webcam sessions at an error no higher than 10 s without
@@ -396,6 +414,12 @@ export class PulseDisplay {
 			if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
 		}
 		if (best !== undefined) {
+			// N1: a proven-or-better reading made while frames came fast is the starved state's anchor; the first interior estimate of a starved episode is its pick.
+			if (bpm != null && Number.isFinite(bpm) && bpm > 0 && tier != null && tier >= 1 && this.tickCamera === "alive" && this.aliveSinceMs != null && atMs - this.aliveSinceMs >= STARVED_ANCHOR_HISTORY_MS)
+				this.anchor = { atMs, bpm, source: source ?? null };
+			const est = bpm != null && Number.isFinite(bpm) ? bpm : best;
+			if (this.tickCamera === "starved" && this.episodePick == null && source !== "prior" && est != null && Number.isFinite(est) && est >= STARVED_PICK_MIN_BPM && est <= STARVED_PICK_MAX_BPM)
+				this.episodePick = { bpm: est, source: source ?? (bpm != null ? null : "engine") };
 			this.machine = true;
 			this.tiered = true;
 			this.startMs ??= atMs;
@@ -560,6 +584,11 @@ export class PulseDisplay {
 			if (face && this.firstCallMs > this.faceFromMs) this.faceMs += this.firstCallMs - this.faceFromMs;
 			this.faceFromMs = null;
 		}
+		if (camera != null) {
+			if (camera === "off") this.aliveSinceMs = null;
+			else this.aliveSinceMs ??= atMs;
+			if (camera !== "starved") this.episodePick = null;
+		}
 		const step = this.tickMs == null ? null : atMs - this.tickMs;
 		// The camera on at both ends of the step: the whole step is wall time with the last analysed frame's finding.
 		const on = this.tickCamera !== "off" && camera !== "off";
@@ -654,9 +683,10 @@ export class PulseDisplay {
 		// The camera starved at this view (READING_STARVED_RECOMMIT_MS): with no number on screen any estimate READING_FORCE_GAP_MS
 		// old or less is due now (an older one is never shown as current); a number on screen is re-committed from that age, one call early.
 		const starved = camera === "starved";
+		const chain = starved ? this.starvedPick(nowMs) : null;
 		const due =
 			this.shown == null
-				? (starved && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS) ||
+				? (chain != null && chain.source !== "prior") ||
 					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
 				: (starved && faceNext - this.faceAtNewMs >= READING_STARVED_RECOMMIT_MS) ||
@@ -668,7 +698,9 @@ export class PulseDisplay {
 			// sample; READING_FORCE_ANY_BEST: whatever its age), else the last number this display showed or the stored last
 			// reading. Never a generic number: with none of them (no estimate ever reached the display) it stays "Measuring".
 			const pick =
-				b != null && (fresh || READING_FORCE_ANY_BEST)
+				chain != null
+					? { bpm: chain.bpm, at: nowMs, source: chain.source }
+					: b != null && (fresh || READING_FORCE_ANY_BEST)
 					? { bpm: b.bpm, at: fresh ? b.atMs : nowMs, source: b.source }
 					: this.lastShownBpm != null
 						? { bpm: this.lastShownBpm, at: nowMs, source: "last" as const }
@@ -699,6 +731,15 @@ export class PulseDisplay {
 		const vb = follow != null && "bpm" in v ? { ...v, bpm: Math.round(follow) } : v;
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (HELD); the age is in the view (agoS).
 		return { ...vb, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };
+	}
+
+	/** N1: the number the starved state commits (see STARVED_ANCHOR_MAX_MS); never null (the last link is the prior). */
+	private starvedPick(nowMs: number): { bpm: number; source: DisplaySource } {
+		const a = this.anchor;
+		if (a != null && nowMs - a.atMs <= STARVED_ANCHOR_MAX_MS) return { bpm: a.bpm, source: a.source };
+		if (this.last != null) return { bpm: this.last.bpm, source: "last" };
+		if (this.episodePick != null) return this.episodePick;
+		return { bpm: STARVED_PRIOR_BPM, source: "prior" };
 	}
 
 	private plainView(nowMs: number): PulseDisplayView {
@@ -771,6 +812,9 @@ export class PulseDisplay {
 		this.steadyFromMs = null;
 		this.faceAtStartMs = 0;
 		this.faceAtNewMs = 0;
+		this.anchor = null;
+		this.episodePick = null;
+		this.aliveSinceMs = null;
 		this.shownTier = null;
 		this.forced = false;
 		this.best = null;

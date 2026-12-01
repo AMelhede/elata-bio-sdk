@@ -197,6 +197,8 @@ export const FRAME_GAP_MS = 1000;
  */
 const STARVED_WINDOW_MS = 5000;
 const STARVED_FRAMES_PER_S = 2;
+/** N1: a reading read at this many analysed frames a second or more, over the same window, is an anchor for the starved state's display. */
+const ANCHOR_FRAMES_PER_S = 6;
 type FusionSamples = Partial<Record<FusionRoiName, RoiRgbSample>>;
 type ProcessorSample = {
 	t: number;
@@ -362,6 +364,17 @@ export class DemoRunner {
 		let n = 0;
 		for (const t of this.arrivals) if (t > nowMs - STARVED_WINDOW_MS) n++;
 		return n < (STARVED_FRAMES_PER_S * STARVED_WINDOW_MS) / 1000;
+	}
+
+	/**
+	 * N1: under ANCHOR_FRAMES_PER_S analysed frames a second over the last STARVED_WINDOW_MS, with the same history rule as
+	 * framesStarved. A reading made at this rate is no anchor for the starved state's display.
+	 */
+	framesSlow(nowMs: number = this.now()): boolean {
+		if (!this.running || this.historyFromMs == null || nowMs - this.historyFromMs < STARVED_WINDOW_MS) return false;
+		let n = 0;
+		for (const t of this.arrivals) if (t > nowMs - STARVED_WINDOW_MS) n++;
+		return n < (ANCHOR_FRAMES_PER_S * STARVED_WINDOW_MS) / 1000;
 	}
 
 	/** The camera was off (its track ended or muted, the page hidden): the frame-rate history starts again at the next analysed frame. */

@@ -709,16 +709,18 @@ export class RppgSession {
 	 * evidence that none is coming (the track ended or is muted, the page is hidden, or no frame ever came): what `getMetrics()`
 	 * reports as `no_frames`, and before the first analysed frame; the frame-rate history starts again at the next analysed frame. "starved": the camera on and under
 	 * 2 analysed frames a second over the last 5 s (DemoRunner.framesStarved), a state read at each call: the display's forced
-	 * rules fire early while it holds. "alive": otherwise.
+	 * rules fire early while it holds. "slow": alive, under 6 analysed frames a second. "alive": otherwise.
 	 */
-	cameraState(): "alive" | "starved" | "off" {
+	cameraState(): "alive" | "slow" | "starved" | "off" {
 		// Before the first analysed frame nothing says a face is there: the clocks wait for it.
 		if (!(this.runner.getDiagnostics().framesSeen > 0)) return "off";
 		if (this.frameState() === "off") {
 			this.runner.restartFrameHistory?.();
 			return "off";
 		}
-		return this.runner.framesStarved?.() === true ? "starved" : "alive";
+		if (this.runner.framesStarved?.() === true) return "starved";
+		// N1: "slow" is alive under 6 analysed frames a second (the display treats it as alive; only a reading made at 6 or more anchors the starved state).
+		return this.runner.framesSlow?.() === true ? "slow" : "alive";
 	}
 
 	/**
