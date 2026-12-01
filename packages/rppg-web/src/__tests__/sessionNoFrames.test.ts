@@ -3,10 +3,12 @@ import type { Frame, FrameSource } from "../frameSource";
 import { RppgProcessor } from "../rppgProcessor";
 import { RppgSession } from "../rppgSession";
 
-// The camera stops sending frames mid-reading (a frozen driver, an ended track, a hidden tab, a
-// locked screen). Nothing new reaches the engine or the pulse check, so both keep their last state,
-// and before this fix the session kept reporting that last number for as long as the frames stayed
+// The camera stops sending frames mid-reading (an ended or muted track, a hidden tab, a locked
+// screen). Nothing new reaches the engine or the pulse check, so both keep their last state, and
+// before this fix the session kept reporting that last number for as long as the frames stayed
 // away. The frames' own clock stops with them, so staleness is judged on a wall clock (`now`).
+// Frames that only come seconds apart with the camera on (a slow device) are not this: no frame is
+// no evidence that the face left, so the last analysed frame's finding holds.
 
 class Source implements FrameSource {
 	onFrame: ((f: Frame) => void) | null = null;
@@ -53,8 +55,11 @@ async function setup(opts: { checkSaysMeasured?: boolean } = {}) {
 	const pulseCheck = opts.checkSaysMeasured
 		? ({ getState: () => ({ verdict: "measured", bpm: 70, snrDb: 6, streak: 8, wallMatch: false }) } as never)
 		: undefined;
+	const track = { readyState: "live", muted: false };
+	const video = { srcObject: { getVideoTracks: () => [track] } } as never;
 	const session = new RppgSession(src, processor, runner, "wasm", "face_mesh", {
 		pulseCheck,
+		video,
 	});
 	await runner.start();
 	let t = 0;
@@ -70,15 +75,16 @@ async function setup(opts: { checkSaysMeasured?: boolean } = {}) {
 	const wait = (ms: number) => {
 		clock.ms += ms;
 	};
-	return { session, runner, processor, clock, frames, wait };
+	return { session, runner, processor, clock, frames, wait, track };
 }
 
 describe("RppgSession when the camera stops sending frames", () => {
-	it("reports no heart rate once no frame has arrived for over a second, and reads again when frames return", async () => {
-		const { session, frames, wait } = await setup();
+	it("with the track muted, reports no heart rate once no frame has arrived for over a second, and reads again when frames return", async () => {
+		const { session, frames, wait, track } = await setup();
 		frames(3);
 		const before = session.getMetrics().bpm;
 		expect(before).not.toBeNull();
+		track.muted = true;
 		// A second exactly: the same bound the pulse check and the chest motion use for a gap in frames.
 		wait(1000);
 		expect(session.getMetrics().bpm).toBe(before);
@@ -92,15 +98,31 @@ describe("RppgSession when the camera stops sending frames", () => {
 		// Still nothing however long they stay away.
 		wait(60000);
 		expect(session.getMetrics().bpm).toBeNull();
+		track.muted = false;
 		frames(0.1);
 		expect(session.getMetrics().reason_codes).not.toContain("no_frames");
 		expect(session.getDiagnostics().framesStopped).toBe(false);
 	});
 
-	it("does not show the pulse check's proven rate while no frames arrive", async () => {
+	it("with the camera on and frames seconds apart, holds the last analysed frame's finding: the face and the reading", async () => {
 		const { session, frames, wait } = await setup({ checkSaysMeasured: true });
 		frames(3);
+		const before = session.getMetrics();
+		expect(before.bpm).toBe(70);
+		wait(12_000);
+		const held = session.getMetrics();
+		expect(held.bpm).toBe(before.bpm);
+		expect(held.faceInView).toBe(true);
+		expect(held.reason_codes).not.toContain("no_frames");
+		expect(session.cameraState()).toBe("stalled");
+		expect(session.getDiagnostics().framesStopped).toBe(false);
+	});
+
+	it("does not show the pulse check's proven rate while no frames arrive from an ended track", async () => {
+		const { session, frames, wait, track } = await setup({ checkSaysMeasured: true });
+		frames(3);
 		expect(session.getMetrics().bpm).toBe(70);
+		track.readyState = "ended";
 		wait(1500);
 		expect(session.getMetrics().bpm).toBeNull();
 		expect(session.getMetrics().reason_codes).toContain("no_frames");

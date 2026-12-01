@@ -150,8 +150,9 @@ export type RppgSessionDiagnostics = DemoRunnerDiagnostics & {
 	 */
 	faceGone: boolean;
 	/**
-	 * No frame has arrived for over FRAME_GAP_MS of wall-clock time while the session runs, so `getMetrics()` reports no rate: the moment a status should say the camera
-	 * has stopped sending (a frozen driver, an ended track, a hidden tab, a locked screen).
+	 * The camera is off by evidence (RppgSession.cameraState "off": no frame for over FRAME_GAP_MS and the track ended or
+	 * muted, the page hidden, or no frame ever), so `getMetrics()` reports no rate: the moment a status should say the camera
+	 * has stopped sending. Frames that come seconds apart on a slow device are not this.
 	 */
 	framesStopped: boolean;
 	modelDiagnostics?: RppgModelDiagnosticsV1 | null;
@@ -360,6 +361,11 @@ const WITHHELD_VITALS = {
  * window. The rolling baseline, calibration state, tracker configuration and capture fields stay.
  * `reason` says why, added once.
  */
+/** The page is hidden (another tab or app in front, a locked screen): evidence that frames are not coming. */
+function pageHidden(): boolean {
+	return typeof document !== "undefined" && document.visibilityState === "hidden";
+}
+
 function clearedMetrics(metrics: Metrics, reason: string): Metrics {
 	const cleared = withoutReading(metrics, reason);
 	const already =
@@ -400,7 +406,7 @@ export class RppgSession {
 	getMetrics(): Metrics {
 		// Judged before this read's own analysis: no frame can arrive while it runs, so its time is not
 		// the camera's (on a slow phone one analysis can take most of a second).
-		const stopped = this.framesStopped();
+		const camera = this.cameraState();
 		const metrics = this.processor.getMetrics();
 		this.lastEngineMetrics = metrics;
 		// The engine failed: the runner has stopped, so no frame reaches the engine or the pulse
@@ -410,13 +416,19 @@ export class RppgSession {
 				{ ...clearedMetrics(metrics, "processor_failed"), reading: null, faceInView: false },
 				"processor_failed",
 			);
-		// No frame for over a second: the engine and the check have seen nothing
+		// The camera is off by evidence (cameraState): the engine and the check have seen nothing
 		// since, so their last numbers describe the past, however long the frames stay away.
-		if (stopped)
+		if (camera === "off")
 			return this.noteRead({ ...clearedMetrics(metrics, "no_frames"), reading: null, faceInView: false }, "no_frames");
 		// No face for a second (face tracking on): nothing to report, not the last number.
-		// One second rides out a brief face-finder miss without dropping a real reading.
-		if ((this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS)
+		// One second rides out a brief face-finder miss without dropping a real reading. With frames over
+		// FRAME_GAP_MS apart (a slow device), one frame with no face is that evidence at once, as a frame with
+		// a face holds the face until the next frame: presence is the last analysed frame's finding.
+		const faceMissing = this.runner.faceMissing?.() === true;
+		if (
+			(this.runner.faceAbsentMs?.() ?? 0) >= FACE_GONE_RESET_MS ||
+			(faceMissing && (camera === "stalled" || (this.runner.frameStepMs?.() ?? 0) > FRAME_GAP_MS))
+		)
 			return this.noteRead({ ...clearedMetrics(metrics, "no_face"), reading: null, faceInView: false }, "no_face");
 		const check = this.internals.pulseCheck;
 		if (!check) return metrics;
@@ -692,10 +704,32 @@ export class RppgSession {
 	}
 
 	/**
-	 * No frame has arrived for over FRAME_GAP_MS by the wall clock while the session runs: what `getMetrics()` reports as `no_frames`. Cheap; it runs no analysis.
+	 * The camera by evidence, for `PulseDisplay.view` (cheap; it runs no analysis). "alive": a frame arrived within
+	 * FRAME_GAP_MS. "off": no frame for over FRAME_GAP_MS and evidence that none is coming (the track ended or is muted,
+	 * the page is hidden, or no frame ever came): what `getMetrics()` reports as `no_frames`. "stalled": no frame for over
+	 * FRAME_GAP_MS with the camera still on (a slow or busy device analyses frames seconds apart). A frame that does not
+	 * arrive is no evidence that the face left, so while stalled the last analysed frame's finding holds.
 	 */
+	cameraState(): "alive" | "stalled" | "off" {
+		if ((this.runner.framesAbsentMs?.() ?? 0) <= FRAME_GAP_MS) return "alive";
+		if (this.trackOff() || pageHidden() || !(this.runner.getDiagnostics().framesSeen > 0)) return "off";
+		return "stalled";
+	}
+
+	/** The camera is off by evidence (cameraState "off"): what `getMetrics()` reports as `no_frames`. */
 	framesStopped(): boolean {
-		return (this.runner.framesAbsentMs?.() ?? 0) > FRAME_GAP_MS;
+		return this.cameraState() === "off";
+	}
+
+	/** The video track ended or is muted (the browser says no frames are coming); false where no track is known. */
+	private trackOff(): boolean {
+		try {
+			const stream = this.internals.video?.srcObject as MediaStream | null | undefined;
+			const track = stream?.getVideoTracks?.()[0];
+			return track != null && (track.readyState === "ended" || track.muted === true);
+		} catch {
+			return false;
+		}
 	}
 
 	/** The engine threw (the runner stops on that): the session can report nothing more. */

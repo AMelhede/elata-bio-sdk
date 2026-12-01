@@ -269,6 +269,7 @@ export class DemoRunner {
 	/** Timestamp of the first frame of the current run without a face; null while a face is in view. */
 	private noFaceSinceMs: number | null = null;
 	private noFaceLastMs: number | null = null;
+	private lastFrameStepMs = 0;
 	/** When the face last came back after an absence long enough to restart the analysis, or the frames after a break in them; null if never. */
 	private analysisRestartMs: number | null = null;
 	/** The wall clock (`now`) when the latest frame arrived, or when start() ran if none has since. */
@@ -326,6 +327,19 @@ export class DemoRunner {
 		return this.noFaceSinceMs == null
 			? 0
 			: Math.max(0, nowMs - this.noFaceSinceMs);
+	}
+
+	/**
+	 * The latest frame read found no face (face tracking on): the last analysed frame's finding, which holds however long
+	 * the next frame takes.
+	 */
+	faceMissing(): boolean {
+		return this.noFaceSinceMs != null;
+	}
+
+	/** The step on the frames' own clock into the latest frame from the one before it (ms); 0 before two frames. */
+	frameStepMs(): number {
+		return this.lastFrameStepMs;
 	}
 
 	/**
@@ -416,6 +430,7 @@ export class DemoRunner {
 		}
 		if (t < prev && prev - t <= FRAME_GAP_MS) return "out_of_order";
 		this.lastFrameMs = t;
+		this.lastFrameStepMs = t - prev;
 		if (Math.abs(t - prev) <= FRAME_GAP_MS) return null;
 		// A freeze, not a break: frames that stopped for at most FRAME_BRIDGE_MS with the same face on both sides keep
 		// the analysis (its window reads across the hole), as the pulse check does.

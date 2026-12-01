@@ -15,7 +15,7 @@ import {
 	readingOf,
 	type ReadingState,
 } from "../pulseReading";
-import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FORCE_ANY_BEST, READING_FORCE_ON_WALL, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
+import { levelOf, PulseDisplay, READING_FACE_STEP_MAX_MS, READING_FORCE_ANY_BEST, READING_LOW_STEADY_BPM, READING_LOW_STEADY_MS, READING_LOW_WAITS, READING_PAUSE_ON_GAP, READING_RETURN_RESTART_MS, UNTESTED_LEVEL_CUTS } from "../pulseDisplay";
 import { kindLevelCuts, kindReadingDisplayOptions, LEVEL_CUTS_BY_KIND } from "../kindDefaults";
 
 // The reading's level by evidence class and the meter band, the clocks on face time, the line capped by the frame rate
@@ -145,13 +145,14 @@ describe("6. the capped line under 6 fps", () => {
 
 describe("4. the forced rules on face time", () => {
 	const S = 1000;
-	it("frames stop for 33 s after 1 s: nothing forced at wall 30 or 35 s; forced when face time reaches 30 s (wall about 63 s)", () => {
+	it("the camera off for 32 s after 1 s: nothing forced at wall 30 or 35 s; forced when face time reaches 30 s (wall about 63 s)", () => {
 		const d = new PulseDisplay();
 		const at: Record<number, string> = {};
 		for (const t of [0, 1]) {
 			d.push(t * S, null, null, 70);
 			d.view(t * S, true);
 		}
+		d.view(2 * S, false, "off");
 		let forcedAt: number | null = null;
 		for (let t = 34; t <= 70; t++) {
 			d.push(t * S, null, null, 70);
@@ -193,10 +194,10 @@ describe("4. the forced rules on face time", () => {
 		expect(forcedAt).toBe(59);
 		expect(d.view(61 * S, true)).toMatchObject({ bpm: 68, level: "low", forced: true });
 	});
-	it("no frames (noFrames) is no face: the reason is noFrames and the time is not face time", () => {
+	it("the camera off by evidence is no face: the reason is noFrames and the time is not face time", () => {
 		const d = new PulseDisplay();
 		d.push(0, null, null, 70);
-		expect(d.view(0, false, "noFrames")).toMatchObject({ kind: "measuring", reason: "noFrames", state: "noFace" });
+		expect(d.view(0, false, "off")).toMatchObject({ kind: "measuring", reason: "noFrames", state: "noFace" });
 	});
 });
 
@@ -232,7 +233,7 @@ describe("a low number waits for the forced points, medium and high show at once
 	});
 });
 
-describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last number (READING_PAUSE_ON_GAP)", () => {
+describe("the camera off by evidence: both clocks pause, PAUSED keeps the last number (READING_PAUSE_ON_GAP)", () => {
 	const S = 1000;
 	it("a 25 s gap from 20 s before the first number: PAUSED, then the first number at 30 s of face time (wall 55 s)", () => {
 		expect(READING_PAUSE_ON_GAP).toBe(true);
@@ -241,7 +242,7 @@ describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last
 		for (let t = 0; t <= 60; t++) {
 			const gap = t >= 20 && t < 45;
 			d.push(t * S, !gap && t >= 8 ? 71 : null, !gap && t >= 8 ? 2 : null, !gap && t >= 8 ? 71 : null);
-			const v = gap ? d.view(t * S, false, "noFrames") : d.view(t * S, true);
+			const v = gap ? d.view(t * S, false, "off") : d.view(t * S, true);
 			if (t === 23) expect(v).toMatchObject({ kind: "measuring", reason: "noFrames", state: "paused" });
 			if (first == null && v.kind !== "measuring" && v.kind !== "last") first = t;
 		}
@@ -255,11 +256,11 @@ describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last
 		d.push(10 * S, 72, 5, 72);
 		expect(d.view(10 * S, true)).toMatchObject({ kind: "live", bpm: 72 });
 		for (let t = 11; t <= 30; t++) { d.push(t * S, 80, 2, 80); d.view(t * S, true); }
-		let v = d.view(31 * S, false, "noFrames");
+		let v = d.view(31 * S, false, "off");
 		expect(v).toMatchObject({ kind: "measuring", state: "noFace" }); // 1 s without frames: not yet a gap
-		v = d.view(33 * S, false, "noFrames");
+		v = d.view(33 * S, false, "off");
 		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, showAge: false } });
-		v = d.view(50 * S, false, "noFrames");
+		v = d.view(50 * S, false, "off");
 		expect(v).toMatchObject({ kind: "measuring", state: "paused", held: { bpm: 72, agoS: 40, showAge: false } });
 		// Back at 56 s after 26 s away: the last number with its age; low numbers wait for 30 s of face time from the return (86 s).
 		d.push(56 * S, 80, 2, 80);
@@ -272,7 +273,7 @@ describe("frame gaps: both clocks pause on a gap over 2 s, PAUSED keeps the last
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		d.push(0, 72, 5, 72); d.view(0, true);
 		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 2, 80); d.view(t * S, true); }
-		d.view(21 * S, false, "noFrames"); d.view(25 * S, false, "noFrames");
+		d.view(21 * S, false, "off"); d.view(25 * S, false, "off");
 		let next: number | null = null;
 		for (let t = 26; t <= 80; t++) { d.push(t * S, 80, 2, 80); const w = d.view(t * S, true) as { bpm?: number }; if (next == null && w.bpm === 80) next = t; }
 		// Face time: 0 to 20 (20 s), the 20 to 26 step is a hole, then 40 s more: 66.
@@ -294,6 +295,7 @@ describe("the forced number after a gap", () => {
 		expect(READING_FORCE_ANY_BEST).toBe(true);
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); expect((d.view(t * S, true) as V).kind).not.toBe("live"); }
+		d.view(25 * S, false, "off");
 		const back = 82; let first: { t: number; v: V } | null = null;
 		for (let t = back; t <= back + 20; t++) {
 			const ok = t >= back + 8;
@@ -308,6 +310,7 @@ describe("the forced number after a gap", () => {
 	it("2. the engine rate after a hole (stale until 8 s of face time): with nothing fresh at 30 s of face time the newest best is forced then, not 2 s later", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		for (let t = 0; t <= 24; t++) { d.push(t * S, 70, 1, 70); d.view(t * S, true); }
+		d.view(25 * S, false, "off");
 		const back = 82; let hit: { s: number; v: V } | null = null;
 		for (let t = back; t <= back + 20 && !hit; t++) {
 			d.push(t * S, null, null, 71);
@@ -322,6 +325,7 @@ describe("the forced number after a gap", () => {
 			for (let t = 0; t <= 4; t++) { d.push(t * S, null, null, null); d.view(t * S, true); }
 			d.push(5 * S, 72, 5, 72); expect(d.view(5 * S, true)).toMatchObject({ kind: "live", bpm: 72 });
 			for (let t = 6; t <= breakAt; t++) { d.push(t * S, 80, 1, 80); const v = d.view(t * S, true) as V; if (v.forced) return { early: t }; }
+			d.view((breakAt + 1) * S, false, "off");
 			const back = breakAt + 15;
 			for (let t = back; t <= back + 40; t++) {
 				d.push(t * S, 80, 1, 80); const v = d.view(t * S, true) as V;
@@ -337,7 +341,7 @@ describe("the forced number after a gap", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		d.push(0, 72, 5, 72); d.view(0, true);
 		for (let t = 1; t <= 20; t++) { d.push(t * S, 80, 1, 80); d.view(t * S, true); }
-		d.view(25 * S, false, "noFrames");
+		d.view(25 * S, false, "off");
 		d.push(26 * S, 80, 1, 80);
 		const v = d.view(26 * S, true) as V & { state?: string; showAge?: boolean };
 		expect(v).toMatchObject({ bpm: 72, state: "held", showAge: false });
@@ -365,6 +369,7 @@ describe("SPEC-READING-3 rule S: a steady low number (READING_LOW_STEADY_MS, off
 	const firstShown = (d: PulseDisplay, bests: (number | null)[], holeAt: number | null = null) => {
 		for (let i = 0; i < bests.length; i++) {
 			const t = i + (holeAt != null && i >= holeAt ? 3 : 0);
+			if (i === holeAt) d.view((t - 3) * S, false, "off");
 			d.push(t * S, bests[i], bests[i] == null ? null : 1, bests[i]);
 			const v = d.view(t * S, true) as { kind: string; bpm?: number; level?: string | null; forced?: boolean };
 			if (v.kind === "live") return { i, v };
@@ -377,7 +382,7 @@ describe("SPEC-READING-3 rule S: a steady low number (READING_LOW_STEADY_MS, off
 		expect(r).toMatchObject({ i: 8, v: { level: "low" } });
 		expect(r?.v.forced).toBeFalsy();
 	});
-	it("5. one best 6 bpm away restarts the 8 s; a 3 s hole restarts it", () => {
+	it("5. one best 6 bpm away restarts the 8 s; the camera off for 3 s restarts it", () => {
 		const b = wobble(30); b[5] = 77;
 		expect(firstShown(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 8000 }), b)?.i).toBe(14);
 		expect(firstShown(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS, lowSteadyMs: 8000 }), wobble(30), 5)?.i).toBe(13);
@@ -528,8 +533,7 @@ describe("the bars on every frame rate and noise level (READING_PEAK_FALLBACK)",
 			expect(b.ages).toBe(0);
 		});
 	}
-	it("the peak is level low on every kind (tier 0) and needs READING_FIRST_S of frames; wall-time forcing is off (face time is the bar)", () => {
-		expect(READING_FORCE_ON_WALL).toBe(false);
+	it("the peak is level low on every kind (tier 0) and needs READING_FIRST_S of frames; face time is the bar", () => {
 		const v = session(1.5, 12, 72, 0.25, 0.05);
 		const firstPeak = v.find((x) => x.source === "peak");
 		expect(firstPeak?.tier).toBe(0);

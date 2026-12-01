@@ -31,7 +31,7 @@ export { PROTOCOL, type Pipe, type InlineHost } from "./protocol";
 export { serializePulseCheckRecording, parsePulseCheckRecording, type PulseCheckRecording } from "./pulseCheckRecording";
 
 /** What the host uses of a session. */
-export type HostSession = Pick<RppgSession, "start" | "dispose" | "getMetrics" | "getGuideInput" | "getLastReading" | "getKindDefaults">;
+export type HostSession = Pick<RppgSession, "start" | "dispose" | "getMetrics" | "getGuideInput" | "getLastReading" | "getKindDefaults"> & Partial<Pick<RppgSession, "cameraState">>;
 
 export type RppgHostOptions = {
 	/** Where the host draws the camera preview and the guidance line. */
@@ -209,7 +209,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const startup = cam.lastTickMs == null;
 		if (gapMs > 0 && (startup || gapMs <= FACE_GAP_MS) && m.faceInView !== false) cam.faceMs += gapMs;
 		cam.lastTickMs = now;
-		const view = cam.display.view(now, m.faceInView ?? true);
+		const view = cam.display.view(now, m.faceInView ?? true, cam.session.cameraState?.());
 		const g = cam.guide.next(now, cam.session.getGuideInput(now), view.kind === "live");
 		cam.guideLine.textContent = g.text ?? "";
 		const reading: Reading = { ...readingOf(view, now, g.text != null ? g.advice : null), faceMs: cam.faceMs };
