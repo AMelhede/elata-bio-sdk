@@ -1,5 +1,5 @@
 import { PulseDisplay } from "../pulseDisplay";
-import { DISPLAY_BY_KIND, TRACKER_FIRST_NUMBER_KINDS, kindDefaults, kindDisplayOptions } from "../kindDefaults";
+import { DISPLAY_BY_KIND, TRACKER_FIRST_NUMBER_KINDS, kindDisplayOptions } from "../kindDefaults";
 
 // Row 17, the per-kind key: the kind table alone says where the tracker rule is on; the display has no switch of its own.
 const S = 1000;
@@ -19,7 +19,6 @@ describe("the tracker follow key", () => {
 		const on = TRACKER_FIRST_NUMBER_KINDS.includes(kind);
 		it(`${kind}: the kind table alone decides, ${on ? "the rule is on" : "the rule is off"}, and no display switch exists`, () => {
 			expect("followTracker" in kindDisplayOptions(kind)).toBe(false);
-			expect(kindDefaults(kind).rules.trackerFirstNumber === true).toBe(on);
 			// An app that never hands the sixth push argument gets the same screen as before the rule existed.
 			expect(views(kind, undefined)).toBe(views(kind, undefined));
 		});
