@@ -152,6 +152,16 @@ describe("N1: the number owed by the deadline while the camera is starved", () =
 		expect(sourceOf(byB.v)).toBe("prior");
 	});
 
+	it("KA-N4b no memory, starved from 3 s, only 42s: the prior 72 is on screen by 25 s (a margin before the 30 s clock)", async () => {
+		const est = (): Est => ({ bpm: 42, tier: 0, source: "argmax" });
+		const { run, rows, every } = await setup(est);
+		run(3000, every(33), 250);
+		run(60_000, every(5000, 3000), 250);
+		const by = rows.find((r) => r.t >= 25_000) as Row;
+		expect(bpmOf(by.v)).toBe(72);
+		expect(sourceOf(by.v)).toBe("prior");
+	});
+
 	it("KA-N5 a tier 1 reading of 43 read at 2 a second is never an anchor", async () => {
 		const est = (n: number): Est => (n <= 80 ? { bpm: 43, tier: 1, source: "argmax" } : { bpm: 98, tier: 0, source: "argmax" });
 		const { run, rows, every } = await setup(est);

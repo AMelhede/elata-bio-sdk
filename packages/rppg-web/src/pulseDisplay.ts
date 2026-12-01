@@ -149,6 +149,13 @@ const STARVED_PICK_MIN_BPM = 44;
 const STARVED_PICK_MAX_BPM = 178;
 const STARVED_PRIOR_BPM = 72;
 /**
+ * The 72 prior (no number on screen, no non-prior link in the chain) shows once the camera is starved and the first-number clock
+ * has run this much face time, not at the 30 s clock, which left no margin for call jitter (T2a: first number 31.5 s against a
+ * 30.5 s deadline). The logged cameras turn starved only about 18 s in, so the time since the start is the clock, not the time
+ * starved. 20 s: the longest call step in the T2a logs is a few seconds, so 10 s of room to the 30 s clock covers it.
+ */
+const STARVED_PRIOR_FIRST_MS = 20_000;
+/**
  * Product rule: with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
  * Medium and high numbers show live at once. So certain readings come fast and uncertain ones only at the forced points.
@@ -687,6 +694,7 @@ export class PulseDisplay {
 		const due =
 			this.shown == null
 				? (chain != null && chain.source !== "prior") ||
+					(chain != null && faceNext - this.faceAtStartMs >= STARVED_PRIOR_FIRST_MS) ||
 					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
 				: (starved && faceNext - this.faceAtNewMs >= READING_STARVED_RECOMMIT_MS) ||
