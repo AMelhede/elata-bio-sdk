@@ -112,6 +112,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	/**
 	 * Session option backgroundFrames (backgroundFrames.ts): while the page is hidden, frames come from the camera track
 	 * read in a worker instead of the video element, which gets no frame callbacks hidden. Set before start().
+	 * @internal Set by createRppgSession; left out of the published declarations.
 	 */
 	public backgroundFrames = false;
 	/** A test or app may hand its own feed; otherwise start() makes the worker feed from the video's track. */
@@ -312,6 +313,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	/**
 	 * Reuse the last landmarks on the frames between finder runs (LANDMARK_REUSE_FRAMES). On unless set false; the
 	 * session sets it per device kind (kindDefaults.ts landmarkEveryOtherByDefault). Off: the finder on every frame.
+	 * @internal Set by createRppgSession; left out of the published declarations.
 	 */
 	public landmarkEveryOther = true;
 
