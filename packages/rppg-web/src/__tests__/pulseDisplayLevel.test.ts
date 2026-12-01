@@ -184,7 +184,12 @@ describe("8. the state machine's forced rules", () => {
 		const e = new PulseDisplay();
 		e.setLast({ bpm: 72, atMs: 0 });
 		e.push(20 * S, null, null, null);
-		expect(e.view(20 * S)).toMatchObject({ kind: "last", bpm: 72, state: "measuring", showAge: true, ageText: "20 s ago" });
+		expect(e.view(20 * S)).toMatchObject({ kind: "last", bpm: 72, state: "measuring", showAge: false });
+		// Owner 2026-11-19: age labels only over 60 s, stored or not; the same stored number 2 h old keeps its label.
+		const f = new PulseDisplay();
+		f.setLast({ bpm: 72, atMs: -2 * 3600 * S });
+		f.push(0, null, null, null);
+		expect(f.view(0)).toMatchObject({ kind: "last", bpm: 72, state: "measuring", showAge: true, ageText: "2 h ago" });
 	});
 	it("case 2: no face shows the last number of this session with no label under 60 s, then minutes (75 s is 1 min ago)", () => {
 		const d = new PulseDisplay();
