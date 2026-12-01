@@ -114,28 +114,26 @@ export const READING_FORCE_GAP_MS = 60_000;
  * The two forced rules count face time: the wall time in which the camera is on and the last analysed frame found a face
  * (the person's deadline is wall time with a face; a frame that does not arrive is no evidence that the face left). Each
  * push carrying the best estimate and each view with a face adds the whole step since the call before, however long, unless
- * the camera was off by evidence (`view`'s camera "off"). A step between two calls longer than this, with the camera on, is
- * evidence of a starved device (STARVED_DUE_NOW).
+ * the camera was off by evidence (`view`'s camera "off").
  */
 export const READING_FACE_STEP_MAX_MS = 2_000;
 /**
  * The forced rules' margin (with frame holes a margin of one step fired up to 0.7 face-s late): they fire when the next call
  * could pass the bound, and the next call's length is unknown, so the margin is READING_FORCE_MARGIN_FACTOR times the longest
- * step of the last READING_FORCE_MARGIN_CALLS steps (one step alone undershoots at any jitter: 0.3 s then 1.2 s). With
- * STARVED_DUE_NOW it is never more than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time unless
- * the device is starved); without it, uncapped.
+ * step of the last READING_FORCE_MARGIN_CALLS steps (one step alone undershoots at any jitter: 0.3 s then 1.2 s), never more
+ * than READING_FORCE_MARGIN_MAX_MS (a forced number never before 25 s of face time unless the camera is starved).
  */
 export const READING_FORCE_MARGIN_CALLS = 10;
 export const READING_FORCE_MARGIN_FACTOR = 1.5;
 export const READING_FORCE_MARGIN_MAX_MS = 5_000;
 /**
- * When the first number is due on a starved device (frames analysed seconds apart). true: once a step between two calls over
- * READING_FACE_STEP_MAX_MS or a "stalled" camera has been seen, the first number is due at once with any estimate held (at
- * that frame rate no proven number can come in time, so waiting buys nothing), and the margin keeps its cap. false: the
- * margin is uncapped and the first number waits for the 30 s clock. A build-time constant that compares the two; one of
- * them is deleted before any release.
+ * While the camera is starved (`view`'s camera "starved": under 2 analysed frames a second over the last 5 s), no proven number
+ * can come in time and the page's next call has no promised time, so the two forced rules fire early: with no number on screen
+ * any estimate READING_FORCE_GAP_MS old or less is due at once; a number on screen is re-committed by the 60 s rule's own pick
+ * once it is this old on the face clock, one call early as the other forced rules (the margin), so a page thread that stalls
+ * right after a call still leaves a number under READING_FORCE_GAP_MS old. Outside the starved state both rules are unchanged.
  */
-const STARVED_DUE_NOW = true;
+const READING_STARVED_RECOMMIT_MS = 15_000;
 /**
  * Product rule: with the state machine on, a number at level low (an unproven reading) never goes on screen as it
  * comes; it is the best estimate the two forced rules show at READING_FORCE_FIRST_MS and READING_FORCE_GAP_MS of face time.
@@ -210,11 +208,11 @@ export function formatAge(ageMs: number): string {
 export type DisplaySource = ReadingSource | "last" | null;
 
 /**
- * The camera at a view, as the session reports it (RppgSession.cameraState): "alive", frames arrive; "stalled", none for
- * over a second with the camera on (a slow device: the last analysed frame's finding holds, and it is evidence of a starved
- * device); "off", by evidence (track ended or muted, page hidden): the view is PAUSED and the clocks stop.
+ * The camera at a view, as the session reports it (RppgSession.cameraState): "alive", frames arrive; "starved", the camera on
+ * and under 2 analysed frames a second over the last 5 s (the forced rules fire early, READING_STARVED_RECOMMIT_MS); "off", by
+ * evidence (track ended or muted, page hidden): the view is PAUSED and the clocks stop.
  */
-export type CameraState = "alive" | "stalled" | "off";
+export type CameraState = "alive" | "starved" | "off";
 
 /** A reading of this tier or more is proven (pulseReading.ts readingClass); `followTracker` ends at the first one. */
 export const PULSE_DISPLAY_PROVEN_TIER = 4;
@@ -281,8 +279,6 @@ export class PulseDisplay {
 	private tickMs: number | null = null;
 	private tickFace = true;
 	private tickCamera: CameraState = "alive";
-	/** STARVED_DUE_NOW: a starved device has been seen (a step over READING_FACE_STEP_MAX_MS with the camera on, or a "stalled" camera). */
-	private starved = false;
 	/** The last READING_FORCE_MARGIN_CALLS steps between two calls with the camera on (step > 0), for the forced rules' margin. */
 	private steps: number[] = [];
 	/** The last call with a face in view (a frame reached the check), for READING_PAUSE_ON_GAP. */
@@ -543,7 +539,7 @@ export class PulseDisplay {
 	 * What the screen shows at `nowMs`. `faceInView` false (the session's reading is null for no face): "measuring" with
 	 * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
 	 * `camera` (RppgSession.cameraState; "alive" when left out): "off" is reason noFrames and PAUSED, and the clocks stop;
-	 * "stalled" keeps the face the session reports and is evidence of a starved device.
+	 * "starved" fires the forced rules early (READING_STARVED_RECOMMIT_MS) while it holds.
 	 */
 	view(nowMs: number, faceInView = true, camera: CameraState = "alive"): PulseDisplayView {
 		this.tick(nowMs, faceInView, camera);
@@ -572,7 +568,6 @@ export class PulseDisplay {
 			this.steps.push(step);
 			if (this.steps.length > READING_FORCE_MARGIN_CALLS) this.steps.shift();
 		}
-		if (STARVED_DUE_NOW && ((on && step != null && step > READING_FACE_STEP_MAX_MS) || camera === "stalled")) this.starved = true;
 		// A face back after none, or after the camera was off, is a return. No face, or the camera off, is a hole for rule S.
 		const back = face === true && this.tickMs != null && (!this.tickFace || this.tickCamera === "off");
 		if (face === false || camera === "off") {
@@ -656,13 +651,17 @@ export class PulseDisplay {
 		// One call early (the margin: READING_FORCE_MARGIN_FACTOR times the longest recent step): a number set now is on
 		// screen before the next call could pass the bound, so it is there BY 30 s and 60 s of face time at any call rate and jitter.
 		const faceNext = this.faceMs + this.forceMarginMs();
-		// STARVED_DUE_NOW: on a starved device the first number is due with any estimate held READING_FORCE_GAP_MS or less
-		// (an older one is never shown as current).
-		const starvedFirst = STARVED_DUE_NOW && this.starved && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS;
+		// The camera starved at this view (READING_STARVED_RECOMMIT_MS): with no number on screen any estimate READING_FORCE_GAP_MS
+		// old or less is due now (an older one is never shown as current); a number on screen is re-committed from that age, one call early.
+		const starved = camera === "starved";
 		const due =
 			this.shown == null
-				? starvedFirst || faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS || faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
-				: faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS || (this.heldThroughReturn && faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS);
+				? (starved && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS) ||
+					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
+					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
+				: (starved && faceNext - this.faceAtNewMs >= READING_STARVED_RECOMMIT_MS) ||
+					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS ||
+					(this.heldThroughReturn && faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS);
 		if (due) {
 			// A due number is the most accurate one the signal gives, the first link that exists:
 			// the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable
@@ -750,11 +749,11 @@ export class PulseDisplay {
 		return this.faceAtNewMs;
 	}
 
-	/** The forced rules' margin: READING_FORCE_MARGIN_FACTOR times the longest of the recent steps (STARVED_DUE_NOW: at most READING_FORCE_MARGIN_MAX_MS). */
+	/** The forced rules' margin: READING_FORCE_MARGIN_FACTOR times the longest of the recent steps, at most READING_FORCE_MARGIN_MAX_MS. */
 	private forceMarginMs(): number {
 		let m = 0;
 		for (const x of this.steps) if (x > m) m = x;
-		return STARVED_DUE_NOW ? Math.min(m * READING_FORCE_MARGIN_FACTOR, READING_FORCE_MARGIN_MAX_MS) : m * READING_FORCE_MARGIN_FACTOR;
+		return Math.min(m * READING_FORCE_MARGIN_FACTOR, READING_FORCE_MARGIN_MAX_MS);
 	}
 
 	reset(): void {
@@ -765,7 +764,6 @@ export class PulseDisplay {
 		this.tickMs = null;
 		this.tickFace = true;
 		this.tickCamera = "alive";
-		this.starved = false;
 		this.frameAtMs = null;
 		this.shownSource = null;
 		this.lastShownBpm = null;

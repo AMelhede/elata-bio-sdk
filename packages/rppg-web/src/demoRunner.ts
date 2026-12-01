@@ -190,6 +190,13 @@ export const FACE_GONE_RESET_MS = 1000;
  * 10 s freeze (demoRunnerFrameGap.test.ts).
  */
 export const FRAME_GAP_MS = 1000;
+/**
+ * A starved device: under STARVED_FRAMES_PER_S analysed frames a second over the last STARVED_WINDOW_MS of wall time, with at least
+ * that much history since the first analysed frame or the last return from the camera off. At that rate no proven number can come
+ * by 30 s, so the display's two forced rules fire early while the state holds. A state, read at each call, never a latch.
+ */
+const STARVED_WINDOW_MS = 5000;
+const STARVED_FRAMES_PER_S = 2;
 type FusionSamples = Partial<Record<FusionRoiName, RoiRgbSample>>;
 type ProcessorSample = {
 	t: number;
@@ -270,6 +277,10 @@ export class DemoRunner {
 	private noFaceSinceMs: number | null = null;
 	private noFaceLastMs: number | null = null;
 	private lastFrameStepMs = 0;
+	/** Wall clock (`now`) of the analysed frames in the last STARVED_WINDOW_MS, and of the first since start or the camera's last return. */
+	private arrivals: number[] = [];
+	private historyFromMs: number | null = null;
+	private readonly onVisibility = () => this.restartFrameHistory();
 	/** When the face last came back after an absence long enough to restart the analysis, or the frames after a break in them; null if never. */
 	private analysisRestartMs: number | null = null;
 	/** The wall clock (`now`) when the latest frame arrived, or when start() ran if none has since. */
@@ -343,6 +354,23 @@ export class DemoRunner {
 	}
 
 	/**
+	 * Under STARVED_FRAMES_PER_S analysed frames a second over the last STARVED_WINDOW_MS (wall clock), with that much history since
+	 * the first analysed frame or the last restartFrameHistory(). False while the runner is stopped.
+	 */
+	framesStarved(nowMs: number = this.now()): boolean {
+		if (!this.running || this.historyFromMs == null || nowMs - this.historyFromMs < STARVED_WINDOW_MS) return false;
+		let n = 0;
+		for (const t of this.arrivals) if (t > nowMs - STARVED_WINDOW_MS) n++;
+		return n < (STARVED_FRAMES_PER_S * STARVED_WINDOW_MS) / 1000;
+	}
+
+	/** The camera was off (its track ended or muted, the page hidden): the frame-rate history starts again at the next analysed frame. */
+	restartFrameHistory(): void {
+		this.arrivals = [];
+		this.historyFromMs = null;
+	}
+
+	/**
 	 * Wall-clock time (`now`) since the latest frame arrived, or since start() before the first, while the
 	 * runner runs; 0 otherwise. A wall clock, because the frames' own clock
 	 * stops with them. Stopped by the app (`stop()`) is not counted: the camera did not fail.
@@ -395,11 +423,14 @@ export class DemoRunner {
 	async start() {
 		this.running = true;
 		this.lastFrameAt = this.now();
+		this.restartFrameHistory();
+		if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibility);
 		await this.source.start();
 	}
 
 	async stop() {
 		this.running = false;
+		if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisibility);
 		this.fuser?.reset();
 		this.noFaceSinceMs = null;
 		this.analysisRestartMs = null;
@@ -466,6 +497,9 @@ export class DemoRunner {
 		if (!this.running) return;
 		this.diagnostics.framesSeen += 1;
 		this.lastFrameAt = this.now();
+		this.historyFromMs ??= this.lastFrameAt;
+		this.arrivals.push(this.lastFrameAt);
+		while (this.arrivals.length > 0 && this.arrivals[0] <= this.lastFrameAt - STARVED_WINDOW_MS) this.arrivals.shift();
 		const brk = this.frameBreak(
 			frame.timestampMs,
 			frame.landmarks && frame.landmarks.length ? headCentre(frame.landmarks, frame.width, frame.height) : null,

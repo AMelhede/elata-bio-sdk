@@ -47,7 +47,7 @@ async function setup() {
 	const session = new RppgSession(src, processor, runner, "wasm", "face_mesh", { pulseCheck, video });
 	await runner.start();
 	const display = new PulseDisplay();
-	const cameraOf = () => (session as unknown as { cameraState?: () => "alive" | "stalled" | "off" }).cameraState?.();
+	const cameraOf = () => (session as unknown as { cameraState?: () => "alive" | "starved" | "off" }).cameraState?.();
 	/** One page tick at the wall clock now: push the reading, read the view (the camera's state passed when `withCamera`). */
 	const tick = (withCamera = false) => {
 		const m = session.getMetrics();

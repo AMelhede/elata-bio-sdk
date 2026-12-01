@@ -114,7 +114,7 @@ describe("RppgSession when the camera stops sending frames", () => {
 		expect(held.bpm).toBe(before.bpm);
 		expect(held.faceInView).toBe(true);
 		expect(held.reason_codes).not.toContain("no_frames");
-		expect(session.cameraState()).toBe("stalled");
+		expect(session.cameraState()).toBe("starved");
 		expect(session.getDiagnostics().framesStopped).toBe(false);
 	});
 
