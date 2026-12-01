@@ -10,6 +10,8 @@ import { RppgSession } from "../rppgSession";
 // starved episode (interior maxima only, never under 44 or over 178), held; with nothing, 72 with source "prior".
 // The page is host.ts's: each tick pushes the session's reading and reads the view with faceInView and cameraState.
 
+declare const require: (id: string) => unknown;
+
 class Source implements FrameSource {
 	onFrame: ((f: Frame) => void) | null = null;
 	emitted = 0;
@@ -185,4 +187,34 @@ describe("N1: the number owed by the deadline while the camera is starved", () =
 		expect(news[0]).toBeLessThanOrEqual(30_500);
 		expect(news[1] - news[0]).toBeGreaterThanOrEqual(58_000);
 	});
+	// T3 of N1 (received Windows Chromium sessions, first 60 s of the candidate display's inputs as decide.mjs RIDUMP wrote them:
+	// [t ms from the first frame, bpm, tier, best, source, faceInView, camera]). A face back after a gap with no frames reads "starved"
+	// at its first view (under 10 frames in the last 5 s). Known answers, S0c (2255971) on these rows: first number 53 at 8080.5 ms
+	// (d37c14ea) and 70 at 34433.8 ms (b2443277), a number on every face row after it. ffd6baf: 178 at 35376.1 ms and 71 at 49776 ms.
+	const fixture = require("./fixtures/starvedReturn.json") as Record<
+		string,
+		{ display: Record<string, unknown>; rows: [number, number | null, number | null, number | null, string | null, boolean, string][] }
+	>;
+	const replay = (id: string) => {
+		const s = fixture[id];
+		const d = new PulseDisplay(s.display as never);
+		return s.rows.map(([t, bpm, tier, best, src, face, cam]) => {
+			d.push(t, bpm, tier, best, src as never);
+			return { t, face, cam, v: d.view(t, face, cam as CameraState) };
+		});
+	};
+	for (const [ka, id, s0cFirst] of [
+		["KA-N7", "d37c14ea", 8080.5],
+		["KA-N8", "b2443277", 34433.8],
+	] as const) {
+		it(`${ka} received ${id}, a face back after a frame gap reads starved: the first number no later than S0c's (${s0cFirst} ms), a chain link, a number on every face view after it`, () => {
+			const rows = replay(id);
+			const first = rows.find((r) => hasNumber(r.v)) as (typeof rows)[number];
+			expect(first).toBeDefined();
+			expect(first.t).toBeLessThanOrEqual(s0cFirst);
+			expect([sourceOf(first.v), bpmOf(first.v)]).toEqual(["prior", 72]);
+			expect(rows.filter((r) => r.t >= s0cFirst && r.face && !hasNumber(r.v)).map((r) => r.t)).toEqual([]);
+			expect(rows.filter((r) => hasNumber(r.v) && ((bpmOf(r.v) as number) < 44 || (bpmOf(r.v) as number) > 178)).map((r) => [r.t, bpmOf(r.v)])).toEqual([]);
+		});
+	}
 });
