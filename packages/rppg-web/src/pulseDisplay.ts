@@ -695,6 +695,10 @@ export class PulseDisplay {
 			this.shown == null
 				? (chain != null && chain.source !== "prior") ||
 					(chain != null && faceNext - this.faceAtStartMs >= STARVED_PRIOR_FIRST_MS) ||
+					// S0c's timing, the chain's number: an estimate READING_FORCE_GAP_MS old or less makes the starved state's number due now,
+					// as S0c (2255971) shows that estimate then, so N1's first number is never later than S0c's (T3: a face back after a frame
+					// gap reads starved at its first view with little face time; d37c14ea 35 s against S0c's 8 s, b2443277 49 s against 34 s).
+					(chain != null && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS) ||
 					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
 				: (starved && faceNext - this.faceAtNewMs >= READING_STARVED_RECOMMIT_MS) ||
