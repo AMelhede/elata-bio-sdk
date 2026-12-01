@@ -1,6 +1,5 @@
 import { LAST_RATE_MAX_AGE_MS, PERSONAL_RATE_MAX_AGE_MS, PERSONAL_RATE_SESSIONS } from "../lastRate";
 import { PULSE_DISPLAY_RECENT_MS, PULSE_DISPLAY_RECOMMENDED, READING_FORCE_FIRST_MS, READING_FORCE_MARGIN_MAX_MS } from "../pulseDisplay";
-import { WITHHOLDING_OFF_KINDS } from "../kindDefaults";
 
 // Every number and limit the README and llms.txt state is read here from the constant that sets it, so a constant that
 // changes later fails this test instead of leaving the docs wrong.
@@ -29,10 +28,5 @@ describe("docs state the limits the code sets", () => {
 		expect(readme).toContain(`up to ${s(PULSE_DISPLAY_RECENT_MS)} s for a bare \`PulseDisplay\``);
 		expect(readme).toContain(`up to ${s(PULSE_DISPLAY_RECOMMENDED.recentMs)} s with \`kindDisplayOptions\``);
 		expect(llms).toContain(`${s(PULSE_DISPLAY_RECOMMENDED.recentMs)} s with \`kindDisplayOptions\``);
-	});
-	it("withholding-off kinds: the count the table names", () => {
-		const names = ["Windows Chromium", "Firefox", "iPhone WebKit", "Android Chromium", "Mac Safari"];
-		expect(WITHHOLDING_OFF_KINDS.length).toBe(names.length);
-		expect(readme).toContain("off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari.");
 	});
 });

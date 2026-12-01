@@ -75,7 +75,7 @@ The browser console shows the face finder's own MediaPipe log lines on a healthy
 
 ## What a reading means
 
-A session shows a rate only while the camera shows a pulse on a face (the pulse check). On the kinds where the pulse check's withholding rules run (see the rule table), a face with no pulse, a photo or an empty frame gets no rate. The display's first number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best`, the fourth argument, to `display.push`, as the Quickstart and the host do. A rate the pulse check has proven does not wait for that clock: it shows as soon as it is proven, which can be sooner (17 s after the first camera frame in a test with a steady 72 bpm face video).
+A session shows a rate from the pulse check only while a window's line stands above its noise and the three face regions agree on it. The check does not detect a photo or a screen replay of a face, so a face with no pulse can still get a number. The display's first number is the one exception: at about 30 s of face time (never before 25 s) it shows the best estimate it has, so a photo can show a number then. This needs the app to pass `best`, the fourth argument, to `display.push`, as the Quickstart and the host do. A rate the pulse check has proven does not wait for that clock: it shows as soon as it is proven, which can be sooner (17 s after the first camera frame in a test with a steady 72 bpm face video).
 
 In `face_mesh` mode, after 1 s with no face `getMetrics()` reports no reading (`bpm: null`, reason `no_face`), and the window restarts when the face returns.
 
@@ -182,7 +182,7 @@ elata.subscribe("heart_rate", (r) => {
 streak of windows that agree on one pulse across the forehead and both cheeks, then held while the newest windows still
 carry it. `pulseCheck: false` gives the engine's own rate, unchecked.
 
-The check runs eleven rules. They are not session options: a session reads its device kind and runs that kind's
+The check runs six rules. They are not session options: a session reads its device kind and runs that kind's
 defaults.
 
 | Rule | What it does | Default |
@@ -193,11 +193,6 @@ defaults.
 | `steadyLight` | A building number waits while the light on the face stepped several times in its window. | On, except Mac Safari and Windows Firefox. |
 | `tracker` | One tracker over heart-rate bins, read from every face patch, decides whether a number shows and what it is. | Off, except Windows Chromium and iPhone WebKit. |
 | `localSpread` | Each second of the line is scaled by its own spread, so a moment of head movement does not set the noise floor of the whole window. | Off, except Windows Chromium and iPhone WebKit. |
-| `blinkGate` | No rate until the eyes have blinked once since the face appeared. Needs the face mesh. | On; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
-| `roomLight` | A rate the room in the frame's upper corners carries (a lamp) is withheld. | On; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
-| `lightTaint` | A window whose rate the wall beside the face carries is not counted toward the proof. | On; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
-| `slowDouble` | A line at twice a slow heart's rate (30 to 47 bpm) is withheld instead of shown as the double. | On; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
-| `heldFrames` | A window of a picture that holds still between updates (a frozen or low-bitrate stream) is not counted. | On; off for Windows Chromium and Firefox, iPhone WebKit, Android Chromium and Mac Safari. |
 
 ## Per device kind
 

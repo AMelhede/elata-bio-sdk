@@ -50,7 +50,7 @@ function litWall(bpm: number, amp = 0.03): [number, number, number, number][] {
 }
 
 describe("PulseCheck light rules, one switch each", () => {
-	it("the four rules are on unless set to false; tracker, localSpread and the withholding rules are off unless set to true", () => {
+	it("the four rules are on unless set to false; tracker and localSpread are off unless set to true", () => {
 		expect(resolvePulseCheckRules()).toEqual({
 			screenLight: true,
 			clearWindows: true,
@@ -58,11 +58,6 @@ describe("PulseCheck light rules, one switch each", () => {
 			coherentStart: true,
 			tracker: false,
 			localSpread: false,
-			blinkGate: false,
-			roomLight: false,
-			lightTaint: false,
-			slowDouble: false,
-			heldFrames: false,
 		});
 	});
 

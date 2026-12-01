@@ -1,5 +1,5 @@
 // Known answers for the face finder a session starts with (faceMesh "auto"):
-// - no WebGL: the box finder, the landmarker never loaded, blinkGate off (a box has no eyes);
+// - no WebGL: the box finder, the landmarker never loaded;
 // - WebGL present: exactly the landmarker path as before, the box finder never loaded;
 // - no WebGL and the box finder fails to load: the landmarker as before, an error saying why, and the guide input's
 //   noFaceFinder, so the line tells the person this browser cannot track a face, never "No face in view".
@@ -61,7 +61,7 @@ const mockedBox = loadBoxFinder as jest.MockedFunction<typeof loadBoxFinder>;
 const mockedLandmarker = loadFaceLandmarker as jest.MockedFunction<typeof loadFaceLandmarker>;
 const mockedFaceSource = MediaPipeFaceFrameSource as unknown as jest.Mock;
 
-// An iPad: blinkGate is on in its kind's rules with a face mesh, so its being off on the box path is the box's doing.
+// An iPad: a kind that resolves its own rule set on either finder path.
 const IPAD = "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const make = (o: Record<string, unknown> = {}) =>
 	createRppgSession({ video: document.createElement("video"), faceMesh: "auto", autoStart: false, device: { userAgent: IPAD }, ...o });
@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe("the face finder by WebGL", () => {
-	it("no WebGL: the box finder from the default same-origin folder, the landmarker never loaded, blinkGate off", async () => {
+	it("no WebGL: the box finder from the default same-origin folder, the landmarker never loaded", async () => {
 		probe.webgl = false;
 		const s = await make();
 		expect(mockedBox).toHaveBeenCalledTimes(1);
@@ -81,7 +81,6 @@ describe("the face finder by WebGL", () => {
 		expect(mockedLandmarker).not.toHaveBeenCalled();
 		expect(mockedFaceSource.mock.calls[0][1]).toBe(boxFinder);
 		expect(s.faceTrackingMode).toBe("face_mesh");
-		expect(s.getBuildSwitches().pulseCheckRules!.blinkGate).toBe(false);
 		expect(s.lastError).toBeNull();
 		expect(s.getGuideInput(1000).noFaceFinder).toBeUndefined();
 		const other = await make({ noWebglAssets: { assetBase: "/static/nw" } });
@@ -90,12 +89,11 @@ describe("the face finder by WebGL", () => {
 		await other.dispose();
 	});
 
-	it("WebGL present: the landmarker path unchanged, the box finder never loaded, blinkGate as the kind sets it", async () => {
+	it("WebGL present: the landmarker path unchanged, the box finder never loaded", async () => {
 		const s = await make();
 		expect(mockedBox).not.toHaveBeenCalled();
 		expect(mockedLandmarker).toHaveBeenCalledTimes(1);
 		expect(mockedFaceSource.mock.calls[0][1]).toBe(landmarker);
-		expect(s.getBuildSwitches().pulseCheckRules!.blinkGate).toBe(true);
 		expect(s.lastError).toBeNull();
 		expect(s.state.status).toBe("running");
 		expect(s.getGuideInput(1000).noFaceFinder).toBeUndefined();

@@ -70,14 +70,8 @@ export type PulseCheckState = {
 	countingStreak?: number;
 	/** True while the wall beside the face carries the proven rate, so the rate is withheld. */
 	wallMatch: boolean;
-	/** Rule roomLight: true while the room (roomFromFrame) carries the proven rate, so it is withheld. */
-	roomMatch?: boolean;
 	/** headMotion: the head kept time with the held rate (or half of it) in each of the last four windows. */
 	headMatch?: boolean;
-	/** Rule heldFrames: the newest window is a held picture (heldFrameShare at HELD_MAX_SHARE or more): not evidence. */
-	heldFrames?: boolean;
-	/** The room's strongest brightness line in the latest window (as wallLine), when the room was handed over. */
-	roomLine?: { bpm: number; snrDb: number } | null;
 	/**
 	 * The latest one-second window as it is, proven or not: its rate and how far its line
 	 * stands above the noise. For diagnosis only; nothing decides on these two.
@@ -117,8 +111,6 @@ export type PulseCheckState = {
 	buildingBpm?: number | null;
 	/** followRecent: a window rate close to a number shown moments ago, shown while nothing else is; else null. */
 	followBpm?: number | null;
-	/** Rule blinkGate: true while a rate would show but no blink has been seen since the face appeared. */
-	waitingForBlink?: boolean;
 	/** Rule coherentStart: true while a new number is withheld because the recent window rates do not agree with it. */
 	startGated?: boolean;
 	/** Building number: true while a rate proven in the last RELOCK_MS can be returned to (re-lock is open). */
@@ -155,7 +147,7 @@ export type PulseCheckState = {
 	windowHeadTimed?: boolean;
 	/** Rule steadyLight: the window's light steps would hold a building number back. */
 	steadyLightBlocked?: boolean;
-	/** The window's line a rule set aside (the frame-rate ceiling, slowDouble), or null. */
+	/** The window's line a rule set aside (the frame-rate ceiling), or null. */
 	vetoed?: OwnPulseVetoed | null;
 	trackerIn?: { band: Array<[number, number]>; none: boolean; suppress: number[]; capBpm: number | null; recent: Array<[number, number]>; seed: [number, number] | null; /** Diagnostic: each region's own line [bpm, SNR dB], and the combined line's margin over its runner-up (dB). Not read by the tracker. */ regions?: Array<[number, number]>; lineMarginDb?: number | null } | null;
 };
@@ -199,8 +191,7 @@ const WALL_MIN_SNR_DB = 12;
 
 /**
  * The pulse check's per-kind rules (kindPulseCheckRules sets them per device kind). The first four are on unless set to
- * false; tracker, localSpread and the withholding rules (blinkGate, roomLight, lightTaint, slowDouble, heldFrames) off
- * unless set to true.
+ * false; tracker and localSpread off unless set to true.
  */
 export type PulseCheckRules = {
 	/**
@@ -241,28 +232,6 @@ export type PulseCheckRules = {
 	 * window of even noise reads as before.
 	 */
 	localSpread?: boolean;
-	/**
-	 * No rate at any level (proven, building, followed) until the eyes have blinked once since the face appeared
-	 * (BLINK_RISE), and again after the check resets: a photo does not blink. Per session, not per window. Needs the blink
-	 * score in `push`'s head (HeadPosition.blink); with no blink scores handed over it withholds every rate, so the session
-	 * runs it only with the face mesh. Does not catch a video of a face on a screen, which blinks.
-	 */
-	blinkGate?: boolean;
-	/**
-	 * A rate the room carries is withheld: the room is read from the frame's two upper corners clear of the face
-	 * (roomFromFrame) and judged as the wall beside the face, on its own bar (ROOM_MIN_SNR_DB), as a taint on the window
-	 * and over the last windows. Only withholds. Needs the room handed to push in its diagnostics.
-	 */
-	roomLight?: boolean;
-	/** A window whose rate the wall beside the face carries is the light's, not evidence of a pulse: it never counts toward a streak. */
-	lightTaint?: boolean;
-	/**
-	 * A line at twice a slow line (30 to 47 bpm) that the spectrum itself supports, the second harmonic of a heart under
-	 * the band, is withheld instead of shown as the double (pulseCheckCore lineIsSlowDouble). It never shows a slow rate.
-	 */
-	slowDouble?: boolean;
-	/** A window of a picture that holds still between updates (heldFrameShare at HELD_MAX_SHARE or more) is not evidence. */
-	heldFrames?: boolean;
 	/**
 	 * OFF unless true, a per-kind switch (PATCH, named debt, expires with 1.1.0; unprovenTracker.ts): until the session has
 	 * handed out its first proven reading (readingWith, tier 4 or more), an unproven reading (tiers 0 to 3) carries the
@@ -309,102 +278,7 @@ export const PULSE_CHECK_RULE_NAMES = [
 	"steadyLight",
 	"tracker",
 	"localSpread",
-	"blinkGate",
-	"roomLight",
-	"lightTaint",
-	"slowDouble",
-	"heldFrames",
 ] as const;
-
-/**
- * Rule heldFrames: a frame is held when no region's R, G or B changed by more than HELD_EPS of its value since the frame
- * before; held frames count in runs of HELD_RUN_FRAMES or more (a camera sending each of its 15 frames twice at 30 fps
- * makes runs of 2, not evidence of an encoder). HELD_MAX_SHARE of a window's frames held makes it not evidence: a camera's
- * own frames hold none, a low-bitrate encoder's windows well above it.
- */
-export const HELD_EPS = 1e-4;
-export const HELD_RUN_FRAMES = 4;
-export const HELD_MAX_SHARE = 0.1;
-
-/** Rule heldFrames: the share of the window's frames (OWN_PULSE_WINDOW_S up to atMs) held in runs (see HELD_EPS). */
-export function heldFrameShare(
-	samples: readonly (readonly number[])[],
-	atMs: number,
-): number {
-	let i = samples.length - 1;
-	while (i > 0 && samples[i - 1][0] > atMs - OWN_PULSE_WINDOW_S * 1000) i--;
-	const n = samples.length - i;
-	if (n < 2) return 0;
-	let held = 0;
-	let run = 0;
-	for (let k = i + 1; k <= samples.length; k++) {
-		let same = k < samples.length;
-		if (same)
-			for (let c = 1; c <= 9 && same; c++) {
-				const a = samples[k - 1][c];
-				if (Math.abs(samples[k][c] - a) > HELD_EPS * Math.max(1e-9, Math.abs(a))) same = false;
-			}
-		if (same) run++;
-		else {
-			if (run + 1 >= HELD_RUN_FRAMES) held += run + 1;
-			run = 0;
-		}
-	}
-	return held / n;
-}
-
-/**
- * Rule blinkGate: how far the blink score must rise above its own median of the previous BLINK_BASE_MS to start a
- * blink: between the largest rise a photo of a face reaches (a frozen copy, a hand-held photo) and a real blink's. A
- * fixed bar fails: a photo caught with half-shut eyes shakes across it.
- */
-export const BLINK_RISE = 0.1574;
-/** Rule blinkGate: the window whose median is the eyes' own open level. */
-export const BLINK_BASE_MS = 2000;
-/**
- * Rule blinkGate: how long a rate the gate withheld may still show once the eyes blink, a third of the window
- * (OWN_PULSE_WINDOW_S), so it still describes most of the window the check is reading.
- */
-export const BLINK_HOLD_MS = 5000;
-/** Rule blinkGate: a blink ends within this long (a real blink lasts about 100 to 400 ms, Caffier 2003). */
-export const BLINK_MAX_MS = 500;
-
-/**
- * Rule blinkGate: a blink detector over blink scores in time order. Feed every frame's score; `seen` turns true once a
- * score rises BLINK_RISE above the median of the previous BLINK_BASE_MS and falls back under that level plus BLINK_RISE
- * within BLINK_MAX_MS. Needs half of BLINK_BASE_MS covered before it judges (about 1 s at 30 frames a second).
- */
-export class BlinkDetector {
-	private scores: [number, number][] = [];
-	private start: { t: number; base: number } | null = null;
-	seen = false;
-	push(t: number, score: number): void {
-		const prev = this.scores
-			.filter(([u]) => u >= t - BLINK_BASE_MS && u < t)
-			.map(([, v]) => v);
-		this.scores.push([t, score]);
-		while (this.scores.length && this.scores[0][0] < t - BLINK_BASE_MS)
-			this.scores.shift();
-		const covered =
-			prev.length >= 2 && t - this.scores[0][0] >= BLINK_BASE_MS / 2;
-		if (this.start == null) {
-			if (!covered) return;
-			const sorted = [...prev].sort((a, b) => a - b);
-			const n = sorted.length;
-			const base =
-				n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
-			if (score >= base + BLINK_RISE) this.start = { t, base };
-		} else if (score < this.start.base + BLINK_RISE) {
-			if (t - this.start.t <= BLINK_MAX_MS) this.seen = true;
-			this.start = null;
-		}
-	}
-	reset(): void {
-		this.scores = [];
-		this.start = null;
-		this.seen = false;
-	}
-}
 
 /**
  * Re-lock: how long a proven rate stays the one a new streak may return to. Measured on recorded webcam sessions:
@@ -432,7 +306,7 @@ export const FOLLOW_MIN_SNR_DB = -5;
  * five trips of 26 to 28 s). While it refills, once FOLLOW_RESUME_MIN_S of new data are in, the estimate over the data
  * so far is the same heart when it lands within FOLLOW_BPM of the number proven before the break, that number at most
  * FOLLOW_RESUME_MS old (a 26 to 28 s trip plus the data), at FOLLOW_MIN_SNR_DB with at least FOLLOW_RESUME_REGIONS
- * regions agreeing, and the blink gate open again. Recorded sessions: that phone run 62 to 105 seconds with a number,
+ * regions agreeing. Recorded sessions: that phone run 62 to 105 seconds with a number,
  * laptop 48.5 to 49.5 and phone 46.4 to 48.0 per 100 over all files, every reference unchanged; each added second sat a
  * median 1.2 bpm (max 6.5) from the full check's next number; lab unchanged (no breaks).
  */
@@ -461,8 +335,8 @@ export const MOVING_FOLLOW_DB = 2;
 
 /**
  * followRecent: the window's rate when it is the same heart as the number shown last (within FOLLOW_BPM, that
- * number at most FOLLOW_MS old, the window at FOLLOW_MIN_SNR_DB or more), else null. `blocked`: a taint, the blink
- * gate or steadyLight withholds it.
+ * number at most FOLLOW_MS old, the window at FOLLOW_MIN_SNR_DB or more), else null. `blocked`: a taint or steadyLight
+ * withholds it.
  */
 export function followRate(
 	lastShown: { bpm: number; t: number } | null,
@@ -499,7 +373,7 @@ export const RELOCK_MIN_SNR_DB = -4;
  * about 5 (Gielen 2026). Chosen on one set of recorded webcam sessions against a finger reference as the most numbers
  * on screen at a mean error no worse than the ring's, and scored once on others: seconds with a number rose by about
  * a third over three cameras (by half on the two weaker ones) at a mean error of 3.8 bpm against 3.3, while a number
- * showed on about three times as many seconds of block-shuffled no-pulse copies, which the blink gate is for.
+ * showed on about three times as many seconds of block-shuffled no-pulse copies.
  */
 export const BUILDING_MIN_SNR_DB = -5;
 
@@ -609,9 +483,9 @@ export function buildingRate(
  * (or a re-lock) never shows less than the streak behind it would. */
 /**
  * Why a state shows no rate, the check's first blocking cause in a fixed priority, so an app's one instruction comes from what the check itself saw: no face, a flickering light
- * (wall, room, screen or face-flicker rule), the head moving at the rate, no rate in the window (colour damaged and
+ * (wall, screen or face-flicker rule), the head moving at the rate, no rate in the window (colour damaged and
  * the wall too dim for the backup method), a window under the SNR bar, a signal over the bar whose regions do not yet
- * agree, the blink gate waiting, or shown. `faceInView`: the app's own face tracking this second.
+ * agree, or shown. `faceInView`: the app's own face tracking this second.
  */
 export type PulseCheckCause =
 	| "noFace"
@@ -620,7 +494,6 @@ export type PulseCheckCause =
 	| "noRate"
 	| "weakSignal"
 	| "agreeing"
-	| "waitingForBlink"
 	| "headMotion"
 	| "shown";
 export function pulseCheckCause(
@@ -629,10 +502,9 @@ export function pulseCheckCause(
 ): PulseCheckCause {
 	if (!faceInView) return "noFace";
 	if (shownPulseBpm(state) != null) return "shown";
-	if (state.wallMatch || state.roomMatch || state.screenLight)
+	if (state.wallMatch || state.screenLight)
 		return "lightFlicker";
 	if (state.headMatch) return "headMotion";
-	if (state.waitingForBlink) return "waitingForBlink";
 	if (state.collecting) return "collecting";
 	if (state.windowSnrDb == null) return "noRate";
 	if (state.windowSnrDb < OWN_PULSE_MIN_SNR_DB) return "weakSignal";
@@ -708,11 +580,6 @@ export function resolvePulseCheckRules(
 		steadyLight: rules?.steadyLight !== false,
 		tracker: rules?.tracker === true,
 		localSpread: rules?.localSpread === true,
-		blinkGate: rules?.blinkGate === true,
-		roomLight: rules?.roomLight === true,
-		lightTaint: rules?.lightTaint === true,
-		slowDouble: rules?.slowDouble === true,
-		heldFrames: rules?.heldFrames === true,
 		...(rules?.trackerFirstNumber === true ? { trackerFirstNumber: true } : {}),
 	};
 }
@@ -752,7 +619,7 @@ export type HeadPosition = {
 	rollDeg?: number;
 	/**
 	 * How closed the eyes are, 0 open to 1 shut: the mean of the face landmarker's eyeBlinkLeft and eyeBlinkRight
-	 * scores (eyeBlink). Rule blinkGate reads it. Absent when the landmarker gave no blink scores.
+	 * scores (eyeBlink). Recorded only. Absent when the landmarker gave no blink scores.
 	 */
 	blink?: number;
 };
@@ -898,24 +765,6 @@ export function wallCarries(
 	bpm: number,
 ): boolean {
 	return lineCarries(wallLine(wall, atMs, false), bpm);
-}
-
-/**
- * The room's own bar for rule roomLight. A room has no pulse, so its line only has to clear the room's own noise, not the
- * wall's bar: the room vetoes a face rate only when it plainly carries a light at that rate.
- */
-export const ROOM_MIN_SNR_DB = 2.458;
-
-/** Whether the room's line carries the face's rate (rule roomLight): within OWN_PULSE_AGREE_BPM, at or over ROOM_MIN_SNR_DB. */
-export function roomCarries(
-	line: { bpm: number; snrDb: number } | null,
-	bpm: number,
-): boolean {
-	return (
-		line != null &&
-		line.snrDb >= ROOM_MIN_SNR_DB &&
-		Math.abs(line.bpm - bpm) <= OWN_PULSE_AGREE_BPM
-	);
 }
 
 /** wallCarries on a wall line already found (one evaluation reads the same line up to three times). */
@@ -1206,7 +1055,6 @@ export class PulseCheck {
 			patches: this.rules.tracker ? this.patchRows : null,
 			localSpread: this.rules.localSpread,
 			capByRate,
-			slowDouble: this.rules.slowDouble,
 		};
 	}
 
@@ -1214,19 +1062,11 @@ export class PulseCheck {
 	/** Rule tracker: each frame's face patches as colour means (PatchSample), kept as long as the samples. */
 	private patchRows: PatchSample[] = [];
 	private wall: [number, number, number, number][] = [];
-	/** The room (roomFromFrame) as handed over, for rule roomLight, kept as long as the wall. */
-	private room: [number, number, number, number][] = [];
 	private head: HeadRow[] = [];
 	/** A head argument (a position or null) has reached push since the last reset: the movement is judged. */
 	private headHandedOver = false;
 	private history: (OwnPulseEstimate | null)[] = [];
 	private held: number | null = null;
-	/** Rule blinkGate: the blinks seen since the face appeared. */
-	private blinks = new BlinkDetector();
-	/** Rule blinkGate: a blink was seen before the break that reset the check (cleared by every other reset). */
-	private blinkCarried = false;
-	/** Rule blinkGate: the latest rate the gate withheld, and when; shown once when the gate opens (BLINK_HOLD_MS). */
-	private gateHeld: { bpm: number; t: number } | null = null;
 	/** Re-lock: the latest proven rate and when it was proven, or null. */
 	private lastProven: { bpm: number; t: number } | null = null;
 	/** Rule followRecent across a break: the last proven number, kept through a reset (FOLLOW_RESUME_MS). */
@@ -1249,20 +1089,9 @@ export class PulseCheck {
 		wallMatch: false,
 	};
 
-	/**
-	 * Whether a caller should compute push's diagnostics: when rule roomLight needs the room, and always in a
-	 * RecordingPulseCheck, which keeps them.
-	 */
+	/** Whether a caller should compute push's diagnostics: only a RecordingPulseCheck, which keeps them, does. */
 	get wantsDiagnostics(): boolean {
-		return this.rules.roomLight;
-	}
-
-	/**
-	 * Rule blinkGate is satisfied: a blink has been seen since the face appeared, or the rule is off. The face frame
-	 * source reuses a still face's landmarks for longer only then, so the gate is never starved of blink samples.
-	 */
-	get blinkGateOpen(): boolean {
-		return !this.rules.blinkGate || this.blinks.seen;
+		return false;
 	}
 
 	/** Whether a caller should compute the 115 face patches for push's diagnostics: under rule tracker, which reads them. */
@@ -1292,7 +1121,7 @@ export class PulseCheck {
 		 * patch and never rescaled; `wall` is then taken as read.
 		 */
 		wallRaw?: Rgb,
-		/** Recorded (RecordingPulseCheck); the check reads `facePatches` under rule tracker and `room` under rule roomLight. */
+		/** Recorded (RecordingPulseCheck); the check reads `facePatches` under rule tracker. */
 		diag?: PulseCheckFrameDiag,
 	): void {
 		if (this.unproven && Number.isFinite(timestampMs)) this.unproven.frame(timestampMs);
@@ -1330,11 +1159,7 @@ export class PulseCheck {
 			lastHead[0] === last[0] &&
 			sameFaceAcrossGap({ x: lastHead[1], y: lastHead[2], faceWidth: lastHead[3] }, head);
 		if (last && timestampMs - last[0] > FACE_GONE_MS && !bridged) {
-			// Rule blinkGate: frames that stopped (the page hidden) do not take away the blink seen before, for the break's
-			// refill only, when the break is short enough for the kept rate (FOLLOW_RESUME_MS).
-			const carry = this.rules.blinkGate && this.blinks.seen && timestampMs - last[0] <= FOLLOW_RESUME_MS;
 			this.reset();
-			this.blinkCarried = carry;
 		}
 		this.lostSinceMs = null;
 		if (this.faceSinceMs == null) this.faceSinceMs = timestampMs;
@@ -1378,13 +1203,7 @@ export class PulseCheck {
 		if (wall) this.wall.push([timestampMs, wall.r, wall.g, wall.b]);
 		while (this.wall.length && this.wall[0][0] < timestampMs - WALL_KEEP_MS)
 			this.wall.shift();
-		const room = this.rules.roomLight ? combineRoom(diag?.room) : null;
-		if (room) this.room.push([timestampMs, room.r, room.g, room.b]);
-		while (this.room.length && this.room[0][0] < timestampMs - WALL_KEEP_MS)
-			this.room.shift();
 		if (head !== undefined) this.headHandedOver = true;
-		if (this.rules.blinkGate && head?.blink != null && Number.isFinite(head.blink))
-			this.blinks.push(timestampMs, head.blink);
 		if (
 			head &&
 			Number.isFinite(head.x) &&
@@ -1450,36 +1269,20 @@ export class PulseCheck {
 			est?.bpm != null &&
 			windowScreenSteps != null &&
 			windowScreenSteps >= SCREEN_STEPS_PER_WINDOW;
-		// Rule roomLight: the room's line, found and judged exactly as the wall's.
-		const roomLines = new Map<number, ReturnType<typeof wallLine>>();
-		const roomLineAt = (ms: number) => {
-			if (!this.rules.roomLight) return null;
-			if (!roomLines.has(ms)) roomLines.set(ms, wallLine(this.room, ms, false));
-			return roomLines.get(ms) ?? null;
-		};
 		// Rule tracker: the tracker alone decides, so none of the streak's work runs (its verdict, its support window, the
 		// follow and the start gate): run under the tracker and then overridden, it was 9% of the evaluation's time on a
 		// received phone recording and cost slow devices frames, and with them the number (full gate).
 		if (this.rules.tracker) {
-			this.trackerDecides(est, timestampMs, lineAt, roomLineAt, wallFrames, windowScreenSteps);
+			this.trackerDecides(est, timestampMs, lineAt, wallFrames, windowScreenSteps);
 			this.setReading(readingEst, timestampMs, windowScreenSteps, est);
 			this.evaluationCount += 1;
 			return;
 		}
 		// A window whose rate the head keeps time with is the head's, not evidence of a pulse.
 		const headTimed = (bpm: number) => headKeepsTime(this.head, timestampMs, bpm);
-		// Rule heldFrames: a window of a picture that holds still between updates (a video encoder's) is not evidence.
-		const heldPicture =
-			this.rules.heldFrames &&
-			est?.bpm != null &&
-			heldFrameShare(this.samples, timestampMs) >= HELD_MAX_SHARE;
 		const tainted =
 			est?.bpm != null &&
-			(screenLit ||
-				heldPicture ||
-				(this.rules.lightTaint && lineCarries(lineAt(timestampMs), est.bpm)) ||
-				(this.rules.roomLight && roomCarries(roomLineAt(timestampMs), est.bpm)) ||
-				headTimed(est.bpm));
+			(screenLit || headTimed(est.bpm));
 		this.history.push(tainted ? null : est);
 		if (this.history.length > HISTORY_MAX) this.history.shift();
 		// A streak that agrees with a rate proven moments ago is that rate again (re-lock, relockVerdict).
@@ -1496,19 +1299,12 @@ export class PulseCheck {
 			Array.from({ length: OWN_PULSE_STRONG_STREAK }, (_, k) => k).every((k) =>
 				lineCarries(lineAt(timestampMs - k * EVAL_EVERY_MS), held),
 			);
-		const roomMatch =
-			this.rules.roomLight &&
-			held != null &&
-			Array.from({ length: OWN_PULSE_STRONG_STREAK }, (_, k) => k).every((k) =>
-				roomCarries(roomLineAt(timestampMs - k * EVAL_EVERY_MS), held),
-			);
 		const headMatch =
 			held != null &&
 			headKeepsTimeAll(this.head, timestampMs, held);
 		this.followerBpm = null;
-		const roomFields = this.rules.roomLight ? { roomMatch, roomLine: roomLineAt(timestampMs) } : {};
 		this.state =
-			wallMatch || roomMatch || headMatch || heldPicture
+			wallMatch || headMatch
 				? {
 						verdict: "not-measured",
 						bpm: null,
@@ -1517,8 +1313,6 @@ export class PulseCheck {
 						countingStreak: countingStreak(v, this.rules),
 						wallMatch,
 						...(headMatch ? { headMatch } : {}),
-						...(heldPicture ? { heldFrames: true } : {}),
-						...roomFields,
 						windowBpm: est?.bpm ?? null,
 						windowSnrDb: est?.snrDb ?? null,
 						windowMethod: est?.method ?? null,
@@ -1537,7 +1331,6 @@ export class PulseCheck {
 						streak: v.streak,
 						countingStreak: countingStreak(v, this.rules),
 						wallMatch,
-						...roomFields,
 						windowBpm: est?.bpm ?? null,
 						windowSnrDb: est?.snrDb ?? null,
 						windowMethod: est?.method ?? null,
@@ -1562,7 +1355,7 @@ export class PulseCheck {
 		// The building number: a streak long and strong enough to be the check's shortest accepted one, not yet proven.
 		this.state.buildingBpm = buildingRate(
 			{ ...v, verdict: this.state.bpm != null ? "measured" : "not-shown" },
-			wallMatch || roomMatch || headMatch,
+			wallMatch || headMatch,
 			SHORT_BUILDING_STREAK,
 			this.rules.clearWindows,
 		);
@@ -1571,29 +1364,6 @@ export class PulseCheck {
 			!steadyLightAllows(windowScreenSteps, this.rules)
 		)
 			this.state.buildingBpm = null;
-		// Rule blinkGate: nothing shows until the eyes have blinked since the face appeared (a photo does not blink).
-		if (
-			this.rules.blinkGate &&
-			!this.blinks.seen &&
-			(this.state.bpm != null || this.state.buildingBpm != null)
-		) {
-			this.gateHeld = { bpm: (this.state.bpm ?? this.state.buildingBpm) as number, t: timestampMs };
-			this.state.verdict = "not-measured";
-			this.state.bpm = null;
-			this.state.buildingBpm = null;
-			this.state.waitingForBlink = true;
-		}
-		// Rule blinkGate: the blink proves a live face, not the rate, so a rate the gate withheld moments before the blink
-		// shows once when it opens, as the check's shortest accepted streak (buildingBpm), while nothing newer shows.
-		if (this.rules.blinkGate && this.blinks.seen && this.gateHeld != null) {
-			if (
-				this.state.bpm == null &&
-				this.state.buildingBpm == null &&
-				timestampMs - this.gateHeld.t <= BLINK_HOLD_MS
-			)
-				this.state.buildingBpm = this.gateHeld.bpm;
-			this.gateHeld = null;
-		}
 		// The follow: nothing shows, the window is the same heart as a number shown moments ago.
 		this.state.followBpm = null;
 		// Anchored on a proven number only: following a building number carried wrong lab rates on.
@@ -1608,11 +1378,8 @@ export class PulseCheck {
 			this.keptMaxAgeMs = FOLLOW_RESUME_MS;
 		} else {
 			const blocked =
-				this.state.waitingForBlink === true ||
 				wallMatch ||
-				roomMatch ||
 				headMatch ||
-				heldPicture ||
 				(est?.bpm != null && headTimed(est.bpm)) ||
 				!steadyLightAllows(windowScreenSteps, this.rules);
 			// After a break, until the check proves a number again, the rate proven before it is the follow's anchor
@@ -1620,8 +1387,7 @@ export class PulseCheck {
 			// (OWN_PULSE_MIN_SNR_DB).
 			const anchor =
 				this.lastShown ??
-				(this.blinkGateOpen &&
-				(est?.agreeing?.length ?? 0) >= FOLLOW_RESUME_REGIONS &&
+				((est?.agreeing?.length ?? 0) >= FOLLOW_RESUME_REGIONS &&
 				est?.snrDb != null &&
 				est.snrDb >= OWN_PULSE_MIN_SNR_DB
 					? this.followKept
@@ -1649,8 +1415,6 @@ export class PulseCheck {
 				this.state.collecting &&
 				!blocked &&
 				!screenLit &&
-				!heldPicture &&
-				(this.blinkGateOpen || this.blinkCarried) &&
 				kept != null &&
 				timestampMs - kept.t <= this.keptMaxAgeMs &&
 				span >= FOLLOW_RESUME_MIN_S
@@ -1779,7 +1543,6 @@ export class PulseCheck {
 		estIn: OwnPulseEstimate | null,
 		t: number,
 		lineAt: (ms: number) => { bpm: number; snrDb: number } | null,
-		roomLineAt: (ms: number) => { bpm: number; snrDb: number } | null,
 		wallFrames: PulseCheckState["wallFrames"],
 		windowScreenSteps: number | null,
 	): void {
@@ -1825,13 +1588,11 @@ export class PulseCheck {
 		// cells showed no wrong number either way.
 		const steps = windowScreenSteps ?? screenSteps(this.samples, t);
 		const none = band == null || steps >= SCREEN_STEPS_PER_WINDOW;
-		// Rates a source other than the heart carries: the wall's own line past its bar (and, under rule roomLight, the
-		// room's past its own), and the window's line when the head keeps time with it.
+		// Rates a source other than the heart carries: the wall's own line past its bar, and the window's line when the
+		// head keeps time with it.
 		const suppress: number[] = [];
 		const wl = lineAt(t);
 		if (wl && wl.snrDb >= WALL_MIN_SNR_DB) suppress.push(wl.bpm);
-		const rl = roomLineAt(t);
-		if (rl && roomCarries(rl, rl.bpm)) suppress.push(rl.bpm);
 		if (est?.bpm != null && headKeepsTime(this.head, t, est.bpm)) suppress.push(est.bpm);
 		const capBpm = est ? FPS_CEILING_SHARE * est.fps * 60 : null;
 		// The newest TRACKER_RECENT_S seconds, read only once a full window exists (before it, the growing window is recent).
@@ -1847,10 +1608,7 @@ export class PulseCheck {
 				: null;
 		const recent = recentEst?.measuredBand ?? null;
 		const s = this.tracker.step(t, band ?? [], { none, suppressBpm: suppress, capBpm, recent });
-		// Rule blinkGate: nothing shows until the eyes have blinked since the face appeared (a photo does not blink); the
-		// tracker keeps its evidence meanwhile, so the number shows the second the gate opens.
-		const waiting = this.rules.blinkGate && !this.blinks.seen && s.shown;
-		const shown = s.shown && !waiting;
+		const shown = s.shown;
 		this.state = {
 			verdict: shown ? "measured" : est ? "not-measured" : "unknown",
 			bpm: shown ? Math.round(s.bpm * 10) / 10 : null,
@@ -1859,8 +1617,6 @@ export class PulseCheck {
 			streak: 0,
 			countingStreak: 0,
 			wallMatch: false,
-			...(this.rules.roomLight ? { roomMatch: false, roomLine: rl } : {}),
-			...(waiting ? { waitingForBlink: true } : {}),
 			windowBpm: est?.bpm ?? null,
 			windowSnrDb: est?.snrDb ?? null,
 			windowMethod: est?.method ?? null,
@@ -1980,10 +1736,6 @@ export class PulseCheck {
 	reset(): void {
 		this.tracker.reset();
 		this.trackerSeedPending = true;
-		this.blinkCarried = false;
-		this.gateHeld = null;
-		this.blinks.reset();
-		this.room = [];
 		this.samples = [];
 		this.patchRows = [];
 		this.wall = [];
@@ -2122,11 +1874,11 @@ export type RoomCorner = { rgb: Rgb; n: number };
 export type RoomCorners = { left: RoomCorner | null; right: RoomCorner | null };
 
 /**
- * What a recording keeps beside each frame's inputs; the check reads the face patches under rule tracker and the room
- * under rule roomLight.
+ * What a recording keeps beside each frame's inputs; the check reads the face patches under rule tracker. The room is
+ * recorded only.
  */
 export type PulseCheckFrameDiag = {
-	/** The room (roomFromFrame), for rule roomLight. */
+	/** The room (roomFromFrame), recorded only. */
 	room?: RoomCorners | null;
 	patch?: WallPatchDiag | null;
 	/**
@@ -2183,7 +1935,7 @@ export const ROOM_STRIDE = 2;
  * box, with how many pixels it averaged; a corner is null under 25 qualifying pixels or a tenth of those looked at, and
  * the whole is null when both are. Reads every ROOM_STRIDE-th pixel. The corners are kept apart because the face box
  * follows the mesh every frame: when a face reaches a corner, that corner's pixel set changes and its level can step,
- * while the other corner stays a constant set. Rule roomLight reads it, combined (combineRoom).
+ * while the other corner stays a constant set. Recorded only, combined (combineRoom).
  */
 export function roomFromFrame(
 	frame: Frame,

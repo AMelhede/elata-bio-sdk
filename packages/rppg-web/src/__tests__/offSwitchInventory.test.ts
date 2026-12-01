@@ -6,10 +6,10 @@ declare const __dirname: string;
 
 // Off switches are inventory with a carrying cost (Hodgson, "Feature Toggles", martinfowler.com: keep the inventory
 // low and cap the count). Every rule that is off by default is listed here; a new off switch fails this test until its
-// author lists it and raises the cap on purpose. The cap only goes down. tracker, localSpread and the five withholding
-// rules are off in the library and on for the device kinds of the kind table (kindDefaults.ts).
-const OFF_SWITCHES = ["tracker", "localSpread", "blinkGate", "roomLight", "lightTaint", "slowDouble", "heldFrames"];
-const MAX_OFF = 7;
+// author lists it and raises the cap on purpose. The cap only goes down. tracker and localSpread
+// are off in the library and on for the device kinds of the kind table (kindDefaults.ts).
+const OFF_SWITCHES = ["tracker", "localSpread"];
+const MAX_OFF = 2;
 
 describe("off-by-default switch inventory", () => {
 	it("every rule off by default is listed, and nothing listed is gone", () => {

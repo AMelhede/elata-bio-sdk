@@ -949,23 +949,18 @@ export async function createRppgSession(
 			: readLastReading(rateStore, Date.now());
 	// The rules of this device kind (kindDefaults.ts).
 	const kind = kindDefaults(options.device ?? {});
-	// blinkGate reads the face mesh's blink scores: the check is built without it, and rebuilt with it once the mesh loads.
 	const checkOptions = {
 		...options,
-		rules: { ...kind.rules, blinkGate: false },
+		rules: kind.rules,
 		pulseCheckResume:
 			options.pulseCheckResume ?? lastReadingResume(lastReading),
 		// The person's own rate on this device (lastRate.ts), the tracker's prior at each start (rule tracker).
 		...(() => { const p = options.pulseCheck === false ? null : readPersonalPrior(rateStore, Date.now()); return { personalRate: p?.bpm ?? null, personalSpread: p?.sd ?? null }; })(),
 	};
-	let pulseCheck = sessionPulseCheck(checkOptions);
+	const pulseCheck = sessionPulseCheck(checkOptions);
 
 	const faceMeshResult = await resolveFaceMesh(options.faceMesh, options.landmarkerAssets, options.noWebglAssets, pulseCheck != null);
 	if (faceMeshResult.error) pendingErrors.push(faceMeshResult.error);
-	// Rebuilt before any frame, so nothing is lost: without the mesh blinkGate would withhold every rate. The box finder
-	// gives no eyes, so on its path blinkGate stays off.
-	if (pulseCheck && faceMeshResult.faceMesh && kind.rules.blinkGate && faceMeshResult.finder !== "box")
-		pulseCheck = sessionPulseCheck({ ...checkOptions, rules: kind.rules });
 	// Passive readings made (option backgroundEveryMs reads it to know a burst's reading stood).
 	let passiveMade = 0;
 	const passive = passiveReaderFor(

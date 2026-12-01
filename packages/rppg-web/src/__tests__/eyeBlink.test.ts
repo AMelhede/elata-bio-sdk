@@ -1,6 +1,6 @@
 import { eyeBlink } from "../pulseCheck";
 
-// The blink score (HeadPosition.blink), which rule blinkGate reads and the recording keeps: a photo does not blink.
+// The blink score (HeadPosition.blink), which the recording keeps.
 
 describe("eyeBlink", () => {
 	it("is the mean of eyeBlinkLeft and eyeBlinkRight, null when either is missing", () => {

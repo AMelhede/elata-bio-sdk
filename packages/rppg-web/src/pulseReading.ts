@@ -34,12 +34,9 @@ export type ReadingSource = "check" | "window" | "engine" | "peak" | "argmax" | 
 /** A flag that lowers the tier: each is a rule that would withhold the number today. */
 export type ReadingFlag =
 	| "wallMatch"
-	| "roomMatch"
 	| "screenLight"
 	| "headMatch"
-	| "heldFrames"
 	| "startGated"
-	| "waitingForBlink"
 	| "windowHeadTimed"
 	| "steadyLightBlocked"
 	| "vetoed"
@@ -66,7 +63,7 @@ export type PulseReading = {
 export type ReadingWindowLine = { bpm: number; bpmFine: number | null; snrDb: number; capBpm?: number } | null;
 
 /** The check's state fields the reading reads (all optional: a state from before them reads as no window). */
-export type ReadingState = Pick<PulseCheckState, "verdict" | "bpm" | "buildingBpm" | "followBpm" | "startGated" | "wallMatch" | "roomMatch" | "screenLight" | "headMatch" | "heldFrames" | "waitingForBlink"> & {
+export type ReadingState = Pick<PulseCheckState, "verdict" | "bpm" | "buildingBpm" | "followBpm" | "startGated" | "wallMatch" | "screenLight" | "headMatch"> & {
 	windowLine?: ReadingWindowLine;
 	windowAgreeing?: number;
 	windowS?: number | null;
@@ -77,12 +74,9 @@ export type ReadingState = Pick<PulseCheckState, "verdict" | "bpm" | "buildingBp
 
 const FLAG_FIELDS: readonly ReadingFlag[] = [
 	"wallMatch",
-	"roomMatch",
 	"screenLight",
 	"headMatch",
-	"heldFrames",
 	"startGated",
-	"waitingForBlink",
 	"windowHeadTimed",
 	"steadyLightBlocked",
 ];

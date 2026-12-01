@@ -1,7 +1,7 @@
 import { RecordingPulseCheck, parsePulseCheckRecording, replayPulseCheck } from "../pulseCheckRecording";
 import { ROOM_CORNER_SHARE, combineRoom, roomFromFrame } from "../pulseCheck";
 
-// The room in the frame's two upper corners, each corner on its own (rule roomLight reads it).
+// The room in the frame's two upper corners, each corner on its own (recorded only).
 type F = Parameters<typeof roomFromFrame>[0];
 function frame(width: number, height: number, paint: (x: number, y: number) => [number, number, number]): F {
 	const data = new Uint8ClampedArray(width * height * 4);
@@ -73,22 +73,13 @@ describe("the room in a recording", () => {
 	const quiet = () => ({ room: { left: { rgb: { r: 0.4, g: 0.4, b: 0.4 }, n: 3000 }, right: null } });
 	const lamp = (_t: number, p: number) => ({ room: { left: { rgb: { r: 0.4 * (1 + p), g: 0.4 * (1 + p), b: 0.4 * (1 + p) }, n: 3000 }, right: { rgb: { r: 0.3 * (1 + p), g: 0.3 * (1 + p), b: 0.3 * (1 + p) }, n: 3000 } } });
 
-	it("changes no read with roomLight off (planted null over real reads, not empty lists)", () => {
+	it("changes no read: the room is recorded only (planted null over real reads, not empty lists)", () => {
 		const a = record(quiet), b = record(() => undefined), c = record(lamp);
-		const bpms = (r: typeof a) => replayPulseCheck(r, { rules: { ...r.rules, roomLight: false } }).reads.map((x) => x.bpm);
+		const bpms = (r: typeof a) => replayPulseCheck(r).reads.map((x) => x.bpm);
 		expect(bpms(a).length).toBeGreaterThan(30);
 		expect(bpms(a).filter((v) => v != null).length).toBeGreaterThan(5);
 		expect(bpms(a)).toEqual(bpms(b));
 		expect(bpms(c)).toEqual(bpms(b));
-	});
-
-	it("is fed to rule roomLight on replay: a room carrying the face's rate withholds it, a quiet room does not", () => {
-		const on = (r: ReturnType<typeof record>) => replayPulseCheck(r, { rules: { ...r.rules, roomLight: true } }).reads.map((x) => x.bpm);
-		const lampRec = record(lamp), quietRec = record(quiet);
-		// Off, the face's 70 is shown on both; on, the room that carries it withholds it.
-		expect(replayPulseCheck(lampRec, { rules: { ...lampRec.rules, roomLight: false } }).reads.filter((x) => x.bpm != null).length).toBeGreaterThan(5);
-		expect(on(lampRec).filter((v) => v != null)).toEqual([]);
-		expect(on(quietRec)).toEqual(replayPulseCheck(quietRec, { rules: { ...quietRec.rules, roomLight: false } }).reads.map((x) => x.bpm));
 	});
 
 	it("writes each corner to 7 decimals, or null, and the patch as given", () => {
@@ -103,8 +94,6 @@ describe("the room in a recording", () => {
 	it("still replays older recordings, whose room is one quad for both corners", () => {
 		const r = record(lamp);
 		const legacy = { ...r, events: r.events.map((e) => (e[0] === "f" && Array.isArray(e[7]) ? ([...e.slice(0, 7), (e[7] as unknown as number[][])[0], e[8]] as unknown as typeof e) : e)) };
-		expect(replayPulseCheck(legacy, { rules: { ...legacy.rules, roomLight: false } }).reads.filter((x) => x.bpm != null).length).toBeGreaterThan(5);
-		const on = replayPulseCheck(legacy, { rules: { ...legacy.rules, roomLight: true } }).reads.filter((x) => x.bpm != null);
-		expect(on).toEqual([]);
+		expect(replayPulseCheck(legacy).reads.filter((x) => x.bpm != null).length).toBeGreaterThan(5);
 	});
 });

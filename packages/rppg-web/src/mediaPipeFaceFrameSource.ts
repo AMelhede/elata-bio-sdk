@@ -108,12 +108,6 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	private faceStill = false;
 	/** Whether a still face's landmarks may be reused for longer: set by DemoRunner when a pulse check reads the frames. */
 	public stillReuse = false;
-	/**
-	 * Whether the check's blink gate is satisfied (PulseCheck.blinkGateOpen, wired by DemoRunner): the longer reuse waits
-	 * for it, so the finder samples the eyes at least every LANDMARK_REUSE_MAX_MS until the gate has its blink. A photo
-	 * never blinks, so it never gets the longer reuse. True unless wired (no gate to wait for).
-	 */
-	public blinkGateOpen: () => boolean = () => true;
 
 	/**
 	 * Session option backgroundFrames (backgroundFrames.ts): while the page is hidden, frames come from the camera track
@@ -376,7 +370,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		let blendshapes: FrameBlendshape[] | undefined;
 		{
 			// Landmark reuse: the LANDMARK_REUSE_FRAMES frames after a found face reuse its landmarks while fresh.
-			const longer = this.faceStill && this.stillReuse && this.blinkGateOpen();
+			const longer = this.faceStill && this.stillReuse;
 			const maxFrames = longer ? LANDMARK_STILL_REUSE_FRAMES : LANDMARK_REUSE_FRAMES;
 			const maxMs = longer ? LANDMARK_STILL_REUSE_MAX_MS : LANDMARK_REUSE_MAX_MS;
 			const reuse =

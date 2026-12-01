@@ -51,7 +51,6 @@ import {
 	screenLightOffByDefault,
 	trackerByDefault,
 	trackerFirstNumberByDefault,
-	withholdingByDefault,
 	type DeviceClass,
 } from "../kindDefaults";
 import { PULSE_CHECK_RULE_NAMES, resolvePulseCheckRules } from "../pulseCheck";
@@ -165,15 +164,12 @@ describe("the per-kind switches", () => {
 		expect(onKinds(screenLightOffByDefault)).toEqual(["iphone-webkit", "windows-chromium"]);
 		expect(onKinds((c, b) => displaySmoothByDefault(deviceKindName(c, b)))).toEqual(["android-chromium", "windows-chromium"]);
 		expect(onKinds((c) => !landmarkEveryOtherByDefault(c))).toEqual(["mac-chromium", "mac-firefox", "mac-safari"]);
-		expect(onKinds(withholdingByDefault)).toEqual(["android-firefox", "ipad-webkit", "mac-chromium", "mac-firefox", "other"]);
 		expect(onKinds(trackerFirstNumberByDefault)).toEqual(["android-chromium", "mac-chromium", "windows-chromium"]);
 	});
-	// A count that only grows has a ceiling: eight per-kind switches; a ninth fails until raised here on purpose. Raised from
-	// seven to eight on purpose 2026-11-28: trackerFirstNumberByDefault (PATCH, named debt, expires with 1.1.0), Windows
-	// Chromium only.
-	it("the table holds at most eight per-kind switches", () => {
-		expect(PER_KIND_SWITCHES.length).toBeLessThanOrEqual(8);
-		expect(PER_KIND_SWITCHES.length).toBeGreaterThanOrEqual(8);
+	// A count that only grows has a ceiling: seven per-kind switches; an eighth fails until raised here on purpose.
+	it("the table holds at most seven per-kind switches", () => {
+		expect(PER_KIND_SWITCHES.length).toBeLessThanOrEqual(7);
+		expect(PER_KIND_SWITCHES.length).toBeGreaterThanOrEqual(7);
 	});
 });
 
@@ -197,13 +193,11 @@ describe("createRppgSession applies the table", () => {
 		const j = await make({});
 		expect(j.getKindDefaults()?.kind).toBe(deviceKindName(resolveDeviceKind().deviceClass, resolveDeviceKind().browser));
 	});
-	it("an iPad gets the withholding rules, blinkGate only with the face mesh", async () => {
-		const withMesh = (await make({ device: { userAgent: IPAD } })).getBuildSwitches().pulseCheckRules!;
-		expect([withMesh.blinkGate, withMesh.roomLight, withMesh.lightTaint, withMesh.slowDouble, withMesh.heldFrames]).toEqual([true, true, true, true, true]);
-		const noMesh = (await make({ device: { userAgent: IPAD }, faceMesh: "off" })).getBuildSwitches().pulseCheckRules!;
-		expect([noMesh.blinkGate, noMesh.roomLight, noMesh.lightTaint, noMesh.slowDouble, noMesh.heldFrames]).toEqual([false, true, true, true, true]);
+	it("no kind carries a withholding rule: an iPad's and an Android's rule keys differ only by trackerFirstNumber", async () => {
+		const ipad = (await make({ device: { userAgent: IPAD } })).getBuildSwitches().pulseCheckRules!;
 		const android = (await make({ device: { userAgent: ANDROID } })).getBuildSwitches().pulseCheckRules!;
-		expect([android.blinkGate, android.roomLight, android.lightTaint, android.slowDouble, android.heldFrames]).toEqual([false, false, false, false, false]);
+		expect(Object.keys(ipad).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
+		expect(Object.keys(android).sort()).toEqual([...PULSE_CHECK_RULE_NAMES, "trackerFirstNumber"].sort());
 	});
 	it("with pulseCheck: false there is no check and so no rules, whatever the table", async () => {
 		const s = await make({ device: { userAgent: WIN }, pulseCheck: false });

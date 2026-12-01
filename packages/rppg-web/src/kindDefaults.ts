@@ -164,26 +164,6 @@ export function screenLightOffByDefault(cls: DeviceClass, browser?: string): boo
 }
 
 /**
- * The withholding rules (blinkGate, roomLight, lightTaint, slowDouble, heldFrames): on for iPad WebKit, Android Firefox, Mac Chromium,
- * Mac Firefox and every other system, off for the kinds the session's defaults were tested off on (Windows Chromium and
- * Firefox, iPhone WebKit, Android Chromium and Mac Safari). blinkGate also needs the face mesh: the session
- * turns it on only with it (it reads the blink scores).
- */
-export function withholdingByDefault(cls: DeviceClass, browser?: string): boolean {
-	const k = deviceKindName(cls, browser);
-	return !WITHHOLDING_OFF_KINDS.includes(k);
-}
-
-/** The kinds that run without the withholding rules (withholdingByDefault). */
-export const WITHHOLDING_OFF_KINDS: readonly string[] = Object.freeze([
-	"windows-chromium",
-	"windows-firefox",
-	"iphone-webkit",
-	"android-chromium",
-	"mac-safari",
-]);
-
-/**
  * Rule trackerFirstNumber per device kind (PATCH, named debt, expires with 1.1.0; idea next-forced-follow, arm T0): until a
  * session's first proven reading, an unproven reading carries the pulse tracker's rate, and the display (kindDisplayOptions
  * followTracker) shows the newest tracker rate at every view while a number is on screen. Proposed on for Windows Chromium,
@@ -206,14 +186,12 @@ export function landmarkEveryOtherByDefault(cls: DeviceClass): boolean {
 export const AGREEING_RULES_OFF = Object.freeze({ clearWindows: false, coherentStart: false, steadyLight: false } as const);
 
 /**
- * The pulse check's rules for a device kind, every one named: tracker, localSpread, screenLight, the agreeing rules
- * (clearWindows, coherentStart, steadyLight) and the withholding rules (blinkGate, roomLight, lightTaint, slowDouble,
- * heldFrames).
+ * The pulse check's rules for a device kind, every one named: tracker, localSpread, screenLight, and the agreeing rules
+ * (clearWindows, coherentStart, steadyLight).
  */
 export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "browser">): ResolvedPulseCheckRules {
 	const { deviceClass: c, browser: b } = device;
 	const agreeing = !agreeingOffByDefault(c, b);
-	const withholding = withholdingByDefault(c, b);
 	return {
 		screenLight: !screenLightOffByDefault(c, b),
 		clearWindows: agreeing,
@@ -221,11 +199,6 @@ export function kindPulseCheckRules(device: Pick<DeviceKind, "deviceClass" | "br
 		steadyLight: agreeing,
 		tracker: trackerByDefault(c, b),
 		localSpread: localSpreadByDefault(c, b),
-		blinkGate: withholding,
-		roomLight: withholding,
-		lightTaint: withholding,
-		slowDouble: withholding,
-		heldFrames: withholding,
 		// Named only where a kind turns it on, so every other kind's rules are unchanged, key for key.
 		...(trackerFirstNumberByDefault(c, b) ? { trackerFirstNumber: true } : {}),
 	};

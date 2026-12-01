@@ -79,10 +79,10 @@ export type PulseCheckReadReason = "no_face" | "no_frames" | "processor_failed" 
  *   wall was found ("no-room", "skin"), or null. `head`: `[x, y, faceWidth]` (pixels), plus a fourth number,
  *   mouthOpen (share of face width), when the mesh gave the lips, and three more, yaw, pitch and roll in degrees
  *   (mouthOpen then written as null when absent), and an eighth, the blink score (HeadPosition.blink, 0 open to 1
- *   shut; absent fields before it null), which rule blinkGate reads. `null` when the face mesh found no head that
+ *   shut; absent fields before it null), recorded only. `null` when the face mesh found no head that
  *   frame, or `false` when no head was handed over at all. Then two more: the room (the frame's upper corners clear of
  *   the face, roomFromFrame, as [left, right], each [r, g, b, pixels] or null; older files wrote one [r, g, b, pixels]),
- *   which rule roomLight reads, and the wall patch ([x, y, w, h, pixels]), recorded only; each null when none.
+ *   recorded only, and the wall patch ([x, y, w, h, pixels]), recorded only; each null when none.
  * - `["l", t]`: a `faceLost`.
  * - `["s", t]`: written only by builds with a slow-device switch; replay skips it.
  * - `["o", t, bpm]`: written only by older builds (a removed path); replay skips it.
@@ -99,7 +99,7 @@ export type PulseCheckInputEvent =
 			PulseCheckRgb | null,
 			WallMiss | null,
 			[number, number, number] | [number, number, number, number] | [number, number, number, number | null, number, number | null, number | null] | [number, number, number, number | null, number | null, number | null, number | null, number] | null | false,
-			// The room (roomFromFrame), read by rule roomLight and fed to it on replay, as [left, right], each
+			// The room (roomFromFrame), recorded only, as [left, right], each
 			// [r, g, b, pixels] or null (older files wrote one [r, g, b, pixels]); then the wall patch as
 			// [x, y, w, h, pixels], recorded only. Each null when none.
 			([number, number, number, number] | [[number, number, number, number] | null, [number, number, number, number] | null] | null)?,
@@ -226,7 +226,7 @@ export class RecordingPulseCheck extends PulseCheck {
 							: head.mouthOpen != null
 								? [head.x, head.y, head.faceWidth, head.mouthOpen]
 								: [head.x, head.y, head.faceWidth],
-				// The room per corner (roomFromFrame), which rule roomLight reads, to 7 decimals (roomFromFrame rounds, so the
+				// The room per corner (roomFromFrame), recorded only, to 7 decimals (roomFromFrame rounds, so the
 				// record is exactly what the check used); then the wall patch's rectangle and pixel count (recorded only).
 				diag?.room ? [quad(diag.room.left), quad(diag.room.right)] : null,
 				diag?.patch ?? null,
@@ -385,7 +385,7 @@ export function replayPulseCheck(
 				wallMiss ?? undefined,
 				head === false ? undefined : head === null ? null : { x: head[0], y: head[1], faceWidth: head[2], ...(head[7] != null ? { blink: head[7] } : {}) },
 				wallRaw ? toRgb(wallRaw) : undefined,
-				// The room, which only rule roomLight reads; the face patches (field [11]), which only rule tracker reads.
+				// The room, recorded only; the face patches (field [11]), which only rule tracker reads.
 				room || e[11] ? { ...(room ? { room: roomOf(room) } : {}), ...(e[11] ? { facePatches: { box: e[11].slice(0, 4) as [number, number, number, number], values: Uint32Array.from(e[11].slice(4)) } } : {}) } : undefined,
 			);
 			if (check.evaluations !== before) {
