@@ -5,15 +5,18 @@
 ### Changed
 
 - Windows Chromium, Android Chromium and Mac Chromium: until a session's first proven reading, a number on screen is the
-  pulse tracker's rate at that moment, updated at every view (an unproven reading carries the tracker's rate, and the
-  display shows the newest one). When a number shows, its tier, level, state and source are unchanged, and so is every
-  other device kind. Rule `trackerFirstNumber` (per-kind switch `trackerFirstNumberByDefault`; display option
-  `PulseDisplay` `followTracker`, set by `kindDisplayOptions` on those kinds); a patch that expires with 1.1.0.
+  pulse tracker's rate at that moment, updated at every view (an unproven reading carries the tracker's rate, and a
+  display handed that rate shows the newest one). When a number shows, its tier, level, state and source are unchanged,
+  and so is every other device kind. Rule `trackerFirstNumber`, set per device kind.
+- The five withholding rules (`blinkGate`, `roomLight`, `lightTaint`, `slowDouble`, `heldFrames`) are gone on every kind,
+  and so are the options `backgroundWorkerRead`, `fusionProjection` and the session's `requireFace`: the worker read is
+  always on with `backgroundFrames`, the fuser always projects with POS, and a session turns `requireFace` on exactly with
+  the face mesh and no explicit `roi`. A face with no pulse, such as a photo, can show a number on every kind.
 
 ### Added
 
-- `Metrics.trackerBpm` (with rule `trackerFirstNumber` on) and a sixth `PulseDisplay.push` argument, `tracker`, read only
-  by a display with `followTracker`. The library's own host passes it.
+- `Metrics.trackerBpm` (with rule `trackerFirstNumber` on) and a sixth `PulseDisplay.push` argument, `tracker`: hand it
+  `Metrics.trackerBpm` as it is (left out where the kind does not follow the tracker). The library's own host does.
 
 ## 0.3.0
 

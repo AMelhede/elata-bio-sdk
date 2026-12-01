@@ -164,13 +164,13 @@ export function screenLightOffByDefault(cls: DeviceClass, browser?: string): boo
 }
 
 /**
- * Rule trackerFirstNumber per device kind (PATCH, named debt, expires with 1.1.0; idea next-forced-follow, arm T0): until a
- * session's first proven reading, an unproven reading carries the pulse tracker's rate, and the display (kindDisplayOptions
- * followTracker) shows the newest tracker rate at every view while a number is on screen. Proposed on for Windows Chromium,
- * Android Chromium and Mac Chromium, where the received sessions' stored views had more forced seconds within 5 bpm or 10%
- * of the session's own later proven numbers (Windows 80 to 184 of 360, Android 43 to 54 of 75, Mac Chromium 0 to 23 of 34,
- * one person; REPICK-FINAL.md). Off on iPhone WebKit (one typed reference lost, no gain) and on every kind with no
- * received forced second (Mac Safari, the Firefox kinds, iPad, other), which keep their last proven setting.
+ * Rule trackerFirstNumber per device kind: until a session's first proven reading, an unproven reading carries the pulse
+ * tracker's rate (Metrics.trackerBpm), and a display handed it (PulseDisplay.push's `tracker`) shows the newest tracker
+ * rate at every view while a number is on screen. On for Windows Chromium, Android Chromium and Mac Chromium, where the
+ * received sessions' stored views had more forced seconds within 5 bpm or 10% of the session's own later proven numbers
+ * (Windows 80 to 184 of 360, Android 43 to 54 of 75, Mac Chromium 0 to 23 of 34). Off on iPhone WebKit (one typed
+ * reference lost, no gain) and on every kind with no received forced second (Mac Safari, the Firefox kinds, iPad, other),
+ * which keep their last proven setting.
  */
 export const TRACKER_FIRST_NUMBER_KINDS: readonly string[] = Object.freeze(["windows-chromium", "android-chromium", "mac-chromium"]);
 export function trackerFirstNumberByDefault(cls: DeviceClass, browser?: string): boolean {
@@ -213,11 +213,6 @@ export interface KindDisplayOptions {
 	hystBpm: number;
 	smoothS: number;
 	bandBpm: number;
-	/**
-	 * Rule trackerFirstNumber's display half (PulseDisplay followTracker): true exactly where trackerFirstNumberByDefault is,
-	 * and absent, key and all, on every other kind, so their display options are unchanged key for key.
-	 */
-	followTracker?: boolean;
 	/** The reading's level cuts for the kind (LEVEL_CUTS_BY_KIND): kindReadingDisplayOptions adds them; kindDisplayOptions leaves them out. */
 	levelCuts?: Readonly<LevelCuts>;
 }
@@ -282,7 +277,7 @@ export function kindLevelCuts(kind: string): LevelCuts {
 /** The display for a device kind (a name, or the kind of this browser): `new PulseDisplay(kindDisplayOptions())`. */
 export function kindDisplayOptions(kind: string | DeviceKind = resolveDeviceKind()): KindDisplayOptions {
 	const k = typeof kind === "string" ? kind : kind.kind;
-	return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY), ...(TRACKER_FIRST_NUMBER_KINDS.includes(k) ? { followTracker: true } : {}) };
+	return { ...(DISPLAY_BY_KIND[k] ?? DISPLAY_TODAY) };
 }
 
 /**

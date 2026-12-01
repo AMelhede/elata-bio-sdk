@@ -233,7 +233,7 @@ export type DisplaySource = ReadingSource | "last" | null;
  */
 export type CameraState = "alive" | "slow" | "starved" | "off";
 
-/** A reading of this tier or more is proven (pulseReading.ts readingClass); `followTracker` ends at the first one. */
+/** A reading of this tier or more is proven (pulseReading.ts readingClass); the display's following of the tracker rate ends at the first one. */
 export const PULSE_DISPLAY_PROVEN_TIER = 4;
 
 /**
@@ -283,15 +283,14 @@ export class PulseDisplay {
 	private readonly lowSteadyMs: number;
 	private forced = false;
 	/**
-	 * `followTracker` (PATCH, named debt, expires with 1.1.0; rule trackerFirstNumber, idea next-forced-follow arm T0): the
-	 * newest tracker rate pushed, the newest number pushed, and whether a proven reading has been pushed (it ends the rule
-	 * for this display's life; a reset does not clear it, as PulseCheck's own tracker is kept across resets).
+	 * Following the pulse check's tracker (rule trackerFirstNumber): the newest tracker rate pushed, the newest number
+	 * pushed, and whether a proven reading has been pushed (it ends the following for this display's life; a reset does
+	 * not clear it, as PulseCheck's own tracker is kept across resets).
 	 */
-	private readonly followTracker: boolean;
 	private followRate: number | null = null;
 	private followPushed: number | null = null;
 	private followDone = false;
-	/** `followTracker`: a push has carried the `tracker` argument (null included); until one does the rule changes nothing. */
+	/** A push has carried the `tracker` argument (null included); until one does the display follows nothing. */
 	private followFed = false;
 	/** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time, whether it had a face and the camera at the last view, and the face time at the first-number clock's start and at the newest number. */
 	private faceMs = 0;
@@ -347,19 +346,8 @@ export class PulseDisplay {
 			levelCuts?: Readonly<LevelCuts>;
 			/** Rule S's steady run in face time (READING_LOW_STEADY_MS by default; 0 off). */
 			lowSteadyMs?: number;
-			/**
-			 * OFF unless true (PATCH, named debt, expires with 1.1.0; kindDisplayOptions turns it on with rule
-			 * trackerFirstNumber): until a proven reading (tier PULSE_DISPLAY_PROVEN_TIER or more) is pushed, a number on screen
-			 * shows the newest tracker rate pushed (push's `tracker`, Metrics.trackerBpm), else the newest number pushed, at
-			 * every view. It changes only the number in the view: never when a number shows, its state, tier, level or source,
-			 * and never what the display keeps (the forced rules and the median run on the pushed numbers as without it). It
-			 * acts only once a push has carried the `tracker` argument (null included), so an app that does not pass
-			 * Metrics.trackerBpm keeps the display exactly as without the option.
-			 */
-			followTracker?: boolean;
 		} = {},
 	) {
-		this.followTracker = options.followTracker === true;
 		this.levelCuts = options.levelCuts ?? UNCALIBRATED_LEVEL_CUTS;
 		const ls = options.lowSteadyMs ?? READING_LOW_STEADY_MS;
 		if (!(ls >= 0 && Number.isFinite(ls)))
@@ -407,16 +395,21 @@ export class PulseDisplay {
 		tier?: number | null,
 		best?: number | null,
 		source?: ReadingSource | null,
-		/** `followTracker` only: the pulse check's tracker rate at this read (Metrics.trackerBpm), null with none; ignored without it. */
+		/**
+		 * The pulse check's tracker rate at this read (Metrics.trackerBpm), as the metrics give it: a number, null with none,
+		 * left out (undefined) when the session does not follow the tracker. Until a proven reading (tier
+		 * PULSE_DISPLAY_PROVEN_TIER or more) is pushed, a number on screen shows the newest tracker rate pushed, else the
+		 * newest number pushed, at every view. It changes only the number in the view: never when a number shows, its
+		 * state, tier, level or source, and never what the display keeps (the forced rules and the median run on the
+		 * pushed numbers). A display never handed the argument is as without it.
+		 */
 		tracker?: number | null,
 	): void {
-		if (this.followTracker) {
-			// An app that never hands in the tracker rate gets the display as without the option (never a fallback no run tested).
-			if (tracker !== undefined) this.followFed = true;
-			if (tracker != null && Number.isFinite(tracker) && tracker > 0) this.followRate = tracker;
-			if (bpm != null && Number.isFinite(bpm) && bpm > 0) this.followPushed = bpm;
-			if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
-		}
+		// An app that never hands in the tracker rate gets the display unchanged (never a fallback no run tested).
+		if (tracker !== undefined) this.followFed = true;
+		if (tracker != null && Number.isFinite(tracker) && tracker > 0) this.followRate = tracker;
+		if (bpm != null && Number.isFinite(bpm) && bpm > 0) this.followPushed = bpm;
+		if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
 		if (best !== undefined) {
 			// A proven-or-better reading made while frames came fast is the starved state's anchor.
 			if (bpm != null && Number.isFinite(bpm) && bpm > 0 && tier != null && tier >= 1 && this.tickCamera === "alive" && this.aliveSinceMs != null && atMs - this.aliveSinceMs >= STARVED_ANCHOR_HISTORY_MS)
@@ -730,8 +723,8 @@ export class PulseDisplay {
 		if (!this.shown) return { ...v, state: "measuring", ...(this.last && labelled(this.last) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
-		// followTracker: before anything proven, the number shown is the newest tracker rate (else the newest number pushed).
-		const follow = this.followTracker && this.followFed && !this.followDone ? (this.followRate ?? this.followPushed) : null;
+		// Before anything proven, the number shown is the newest tracker rate (else the newest number pushed).
+		const follow = this.followFed && !this.followDone ? (this.followRate ?? this.followPushed) : null;
 		const vb = follow != null && "bpm" in v ? { ...v, bpm: Math.round(follow) } : v;
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (HELD); the age is in the view (agoS).
 		return { ...vb, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };

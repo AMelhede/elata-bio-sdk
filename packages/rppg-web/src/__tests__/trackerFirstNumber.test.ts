@@ -28,12 +28,11 @@ const DEVICES: Record<string, { deviceClass: DeviceClass; browser: string }> = {
 };
 const KINDS = Object.keys(DISPLAY_BY_KIND);
 const kd = (kind: string) => kindDefaults({ ...DEVICES[kind], kind: deviceKindName(DEVICES[kind].deviceClass, DEVICES[kind].browser) });
-// The reading half of the rule alone: the display half (followTracker, followTracker.test.ts) is taken out here, so U1 to U3
-// keep checking the reading on every kind as built for T60 (the display half changes the number at every view by design).
+// The reading half of the rule alone: these pushes never hand the display the tracker rate (followTracker.test.ts does), so
+// U1 to U3 keep checking the reading on every kind.
 const display = (kind: string) => {
 	const d = kd(kind);
-	const { followTracker: _follow, ...opts } = d.display;
-	return new PulseDisplay({ ...opts, levelCuts: d.levelCuts });
+	return new PulseDisplay({ ...d.display, levelCuts: d.levelCuts });
 };
 const hasNumber = (v: PulseDisplayView): v is Extract<PulseDisplayView, { bpm: number }> => v.kind !== "measuring" && Number.isFinite((v as { bpm?: number }).bpm);
 

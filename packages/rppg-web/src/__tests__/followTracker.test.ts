@@ -1,15 +1,16 @@
 import { TRACKER_FIRST_NUMBER_KINDS, kindDisplayOptions, kindLevelCuts, trackerFirstNumberByDefault } from "../kindDefaults";
 import { PULSE_DISPLAY_PROVEN_TIER, PulseDisplay, type PulseDisplayView } from "../pulseDisplay";
 
-// Rule trackerFirstNumber's display half, PulseDisplay followTracker (PATCH, named debt, expires with 1.1.0; idea
-// next-forced-follow, arm T0 of lane/lean/next/repick/repick.mjs): until a proven reading is pushed, a number on screen is the
-// newest tracker rate pushed (else the newest number pushed), at every view. Known answers F1 to F5.
+// Rule trackerFirstNumber's display half: a display handed the tracker rate (push's sixth argument) shows, until a proven
+// reading is pushed, the newest tracker rate pushed (else the newest number pushed) on a number on screen, at every
+// view. A display never handed it is unchanged. Known answers F1 to F6.
 
 type Push = { t: number; bpm: number | null; tier: number | null; tracker: number | null; face?: boolean };
 const run = (pushes: Push[], follow: boolean, kind = "windows-chromium") => {
-	const d = new PulseDisplay({ ...kindDisplayOptions(kind), followTracker: follow, levelCuts: kindLevelCuts(kind) });
+	const d = new PulseDisplay({ ...kindDisplayOptions(kind), levelCuts: kindLevelCuts(kind) });
 	return pushes.map((p) => {
-		d.push(p.t, p.bpm, p.tier, p.bpm, p.bpm == null ? null : "window", p.tracker);
+		// Not following: the argument is left out, as the metrics leave it out where the kind does not follow the tracker.
+		d.push(p.t, p.bpm, p.tier, p.bpm, p.bpm == null ? null : "window", follow ? p.tracker : undefined);
 		return d.view(p.t, p.face ?? true);
 	});
 };
@@ -41,10 +42,10 @@ const series = (): Push[] =>
 		tracker: i < 12 ? null : i >= 70 ? null : i < 45 ? 70 : 74,
 	}));
 
-describe("PulseDisplay followTracker", () => {
-	test("F1 off: the tracker argument changes nothing (views byte-equal with and without it)", () => {
+describe("PulseDisplay following the tracker rate", () => {
+	test("F1 not handed the argument: the tracker series changes nothing (views byte-equal whatever it would have been)", () => {
 		const p = series();
-		const a = run(p, false), b = run(p.map((x) => ({ ...x, tracker: null })), false);
+		const a = run(p, false), b = run(p.map((x) => ({ ...x, tracker: 99 })), false);
 		expect(JSON.stringify(a)).toBe(JSON.stringify(b));
 	});
 	test("F2 on: a number where off has one, every field equal but the number", () => {
@@ -63,14 +64,16 @@ describe("PulseDisplay followTracker", () => {
 		for (let i = 70; i < 90; i++) expect(shown[i]).toBe(num(off[i]));
 		expect(shown).toEqual(armT0(p, off.map(num)));
 	});
-	test("F6 on, but no push ever carries the tracker argument: views byte-equal to off (an app that does not pass Metrics.trackerBpm)", () => {
+	test("F6 a display built from any kind's options and never handed the argument is the display of today, views byte-equal across kinds' options", () => {
 		const p = series();
-		const d = new PulseDisplay({ ...kindDisplayOptions("windows-chromium"), levelCuts: kindLevelCuts("windows-chromium") });
-		const v = p.map((x) => {
-			d.push(x.t, x.bpm, x.tier, x.bpm, x.bpm == null ? null : "window");
-			return d.view(x.t, true);
-		});
-		expect(JSON.stringify(v)).toBe(JSON.stringify(run(p, false)));
+		const viaOptions = (kind: string) => {
+			const d = new PulseDisplay({ ...kindDisplayOptions(kind), levelCuts: kindLevelCuts(kind) });
+			return p.map((x) => {
+				d.push(x.t, x.bpm, x.tier, x.bpm, x.bpm == null ? null : "window");
+				return d.view(x.t, true);
+			});
+		};
+		expect(JSON.stringify(viaOptions("windows-chromium"))).toBe(JSON.stringify(run(p, false)));
 	});
 	test("F4 no face: measuring with or without the rule; the number comes back as the newest tracker rate", () => {
 		const p = series().map((x) => ({ ...x, face: !(x.t >= 40000 && x.t < 43000) }));
@@ -110,15 +113,14 @@ describe("PulseDisplay followTracker", () => {
 	});
 });
 
-describe("kind table: trackerFirstNumber and followTracker on exactly the three Chromium kinds of the REPICK verdict", () => {
+describe("kind table: trackerFirstNumber on exactly three Chromium kinds, and no display option for it", () => {
 	const KINDS = ["windows-chromium", "windows-firefox", "android-chromium", "android-firefox", "iphone-webkit", "ipad-webkit", "mac-chromium", "mac-safari", "mac-firefox", "other"];
-	test("the display half is on where the reading half is, and nowhere else", () => {
+	test("the reading half is on for the three kinds, and the display options carry no switch for it", () => {
 		expect([...TRACKER_FIRST_NUMBER_KINDS].sort()).toEqual(["android-chromium", "mac-chromium", "windows-chromium"]);
-		expect(KINDS.filter((k) => kindDisplayOptions(k).followTracker === true)).toEqual(["windows-chromium", "android-chromium", "mac-chromium"]);
+		expect(KINDS.filter((k) => "followTracker" in kindDisplayOptions(k))).toEqual([]);
 		expect(trackerFirstNumberByDefault("android", "chrome")).toBe(true);
 		expect(trackerFirstNumberByDefault("mac", "chrome")).toBe(true);
 		expect(trackerFirstNumberByDefault("iphone", "safari")).toBe(false);
-		expect(KINDS.filter((k) => "followTracker" in kindDisplayOptions(k))).toEqual(["windows-chromium", "android-chromium", "mac-chromium"]);
 		expect(trackerFirstNumberByDefault("mac", "safari")).toBe(false);
 	});
 });

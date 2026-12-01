@@ -203,7 +203,7 @@ export function createRppgHost(options: RppgHostOptions): RppgHost {
 		const now = Date.now();
 		const m = cam.session.getMetrics();
 		const rd = m.reading ?? null;
-		cam.display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm ?? null);
+		cam.display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);
 		// The first tick: the start-up since the camera's first frame is face time when a face is in view (PulseDisplay.faceFrom).
 		const gapMs = cam.lastTickMs == null ? (cam.firstFrameMs != null && m.faceInView !== false ? Math.max(0, now - cam.firstFrameMs) : 0) : now - cam.lastTickMs;
 		const startup = cam.lastTickMs == null;

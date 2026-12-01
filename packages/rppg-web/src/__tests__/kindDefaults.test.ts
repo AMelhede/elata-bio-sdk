@@ -115,10 +115,8 @@ describe("the per-kind table", () => {
 		if (!trackerFirstNumberByDefault(d.deviceClass, d.browser)) expect("trackerFirstNumber" in d.rules).toBe(false);
 		expect(sorted(resolved)).toEqual(sorted(c.rules));
 		expect(d.landmarkEveryOther).toBe(c.landmarkEveryOther);
-		// followTracker (rule trackerFirstNumber's display half) is named only where that rule is on, and absent elsewhere.
-		const { followTracker, ...display } = d.display;
-		expect(followTracker).toBe(trackerFirstNumberByDefault(d.deviceClass, d.browser) ? true : undefined);
-		expect(sorted(display)).toEqual(sorted(c.display));
+		expect("followTracker" in d.display).toBe(false);
+		expect(sorted(d.display)).toEqual(sorted(c.display));
 	});
 	it("can fail: one rule turned on for a kind that does not have it shows in the comparison", () => {
 		const c = fixture.cases.find((x) => x.kind === "android-chromium")!;
@@ -185,7 +183,7 @@ describe("createRppgSession applies the table", () => {
 		const r = s.getBuildSwitches().pulseCheckRules!;
 		expect([r.tracker, r.localSpread, r.screenLight, r.clearWindows]).toEqual([true, true, false, true]);
 		expect(s.getKindDefaults()?.kind).toBe("windows-chromium");
-		expect(s.getKindDefaults()?.display).toEqual({ ...DISPLAY_SMOOTH, followTracker: true });
+		expect(s.getKindDefaults()?.display).toEqual({ ...DISPLAY_SMOOTH });
 	});
 	it("an Android Chromium device keeps the streak rules; the reading comes from navigator when no device is given", async () => {
 		const a = (await make({ device: { userAgent: ANDROID } })).getBuildSwitches().pulseCheckRules!;
