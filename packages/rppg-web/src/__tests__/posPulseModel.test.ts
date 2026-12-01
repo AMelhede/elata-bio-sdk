@@ -1,4 +1,4 @@
-import { ChromPulseModel, PosPulseModel } from "../rppgSignalModel";
+import { Bandpass, ChromPulseModel, PosPulseModel } from "../rppgSignalModel";
 import { MultiRoiRppgFuser, type RoiRgbSample } from "../multiRoiFusion";
 
 // POS (Wang et al., IEEE TBME 2017): on mean-normalised channels, S1 = G - B and
@@ -76,12 +76,23 @@ describe("MultiRoiRppgFuser projection", () => {
 		return out;
 	};
 
-	test("uses POS by default and CHROM only when asked", () => {
-		const byDefault = run(new MultiRoiRppgFuser(fs));
-		const pos = run(new MultiRoiRppgFuser(fs, 8, 0.5, "pos"));
-		const chrom = run(new MultiRoiRppgFuser(fs, 8, 0.5, "chrom"));
-		expect(byDefault).toEqual(pos);
-		expect(chrom).not.toEqual(pos);
-		expect(ChromPulseModel).toBeDefined();
+	test("reads every region through POS: three equal regions fuse to the band-passed POS signal, not CHROM's", () => {
+		const fused = run(new MultiRoiRppgFuser(fs));
+		const pos = new PosPulseModel();
+		const chrom = new ChromPulseModel();
+		const posBand = new Bandpass(fs, 0.7, 4.0);
+		const chromBand = new Bandpass(fs, 0.7, 4.0);
+		const refPos: number[] = [];
+		const refChrom: number[] = [];
+		for (let i = 0; i < 200; i++) {
+			const t = i / fs;
+			const p = 0.004 * Math.sin(2 * Math.PI * 1.1 * t);
+			const k = 1 + 0.03 * Math.sin(2 * Math.PI * 0.3 * t);
+			const rgb = [180 * k * (1 + 0.33 * p), 120 * k * (1 + 0.77 * p), 100 * k * (1 + 0.53 * p)] as const;
+			refPos.push(posBand.process(pos.process(...rgb)));
+			refChrom.push(chromBand.process(chrom.process(...rgb)));
+		}
+		for (let i = 0; i < 200; i++) expect(fused[i]).toBeCloseTo(refPos[i], 9);
+		expect(refChrom).not.toEqual(refPos);
 	});
 });

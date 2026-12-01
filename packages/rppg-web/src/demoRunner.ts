@@ -18,7 +18,6 @@ import {
 } from "./faceFraming";
 import {
 	FUSION_ROIS,
-	type FusionProjection,
 	type FusionRoiName,
 	type MultiRoiFusionResult,
 	MultiRoiRppgFuser,
@@ -101,11 +100,6 @@ export type DemoRunnerOptions = {
 	 * aggregated-ROI path when sub-ROIs are unavailable.
 	 */
 	multiRoiFusion?: boolean;
-	/**
-	 * Per-region projection inside the fuser: "pos" or "chrom". Left out: "pos" (Wang et al. 2017), the
-	 * method built for the fuser's short windows.
-	 */
-	fusionProjection?: FusionProjection;
 	/**
 	 * Face tracking is on. A frame with no face is
 	 * then dropped (drop reason `no_face`) instead of read. createRppgSession turns it on in
@@ -318,12 +312,7 @@ export class DemoRunner {
 			opts.now ??
 			(() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
 		if (opts.multiRoiFusion !== false) {
-			this.fuser = new MultiRoiRppgFuser(
-				opts.sampleRate ?? 30,
-				8,
-				0.5,
-				opts.fusionProjection ?? "pos",
-			);
+			this.fuser = new MultiRoiRppgFuser(opts.sampleRate ?? 30, 8, 0.5);
 		}
 	}
 

@@ -1044,7 +1044,6 @@ export async function createRppgSession(
 		requireFace:
 			options.requireFace ??
 			(faceTrackingMode === "face_mesh" && options.roi === undefined),
-		fusionProjection: options.fusionProjection,
 		roiPixelSampler: options.roiPixelSampler,
 		onRoiSamples: (samples) => {
 			options.onRoiSamples?.(samples);

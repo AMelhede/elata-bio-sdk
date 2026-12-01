@@ -1,12 +1,8 @@
 import {
 	Bandpass,
-	ChromPulseModel,
 	PosPulseModel,
 	spectralSnr,
 } from "./rppgSignalModel";
-
-/** Per-region pulse projection. POS by default: see {@link PosPulseModel} for the evidence. */
-export type FusionProjection = "pos" | "chrom";
 
 /**
  * Multi-ROI rPPG fusion.
@@ -57,10 +53,8 @@ const MIN_SKIN_FRACTION = 0.1;
 
 export class MultiRoiRppgFuser {
 	private readonly fs: number;
-	private readonly chrom: Record<
-		FusionRoiName,
-		ChromPulseModel | PosPulseModel
-	>;
+	/** The per-region pulse projection: POS, see {@link PosPulseModel} for the evidence. */
+	private readonly pos: Record<FusionRoiName, PosPulseModel>;
 	private readonly band: Record<FusionRoiName, Bandpass>;
 	private buf: Record<FusionRoiName, number[]>;
 	private fusedBuf: number[] = [];
@@ -73,19 +67,12 @@ export class MultiRoiRppgFuser {
 	private readonly updateEvery: number;
 	private readonly weightEma = 0.3;
 
-	constructor(
-		fs = 30,
-		windowSeconds = 8,
-		updateEverySeconds = 0.5,
-		projection: FusionProjection = "pos",
-	) {
+	constructor(fs = 30, windowSeconds = 8, updateEverySeconds = 0.5) {
 		this.fs = fs;
 		this.bufLimit = Math.max(60, Math.round(fs * windowSeconds));
 		this.minSamples = Math.round(fs * 3);
 		this.updateEvery = Math.max(1, Math.round(fs * updateEverySeconds));
-		this.chrom = this.makeRecord(() =>
-			projection === "chrom" ? new ChromPulseModel() : new PosPulseModel(),
-		);
+		this.pos = this.makeRecord(() => new PosPulseModel());
 		this.band = this.makeRecord(() => new Bandpass(fs, 0.7, 4.0));
 		this.buf = this.makeRecord(() => [] as number[]);
 		this.weights = this.makeRecord(() => 1 / FUSION_ROIS.length);
@@ -102,7 +89,7 @@ export class MultiRoiRppgFuser {
 
 	reset() {
 		for (const roi of FUSION_ROIS) {
-			this.chrom[roi].reset();
+			this.pos[roi].reset();
 			this.band[roi].reset();
 			this.buf[roi] = [];
 			this.weights[roi] = 1 / FUSION_ROIS.length;
@@ -137,8 +124,7 @@ export class MultiRoiRppgFuser {
 			) {
 				continue;
 			}
-			const chromVal = this.chrom[roi].process(s.r, s.g, s.b);
-			const f = this.band[roi].process(chromVal);
+			const f = this.band[roi].process(this.pos[roi].process(s.r, s.g, s.b));
 			filtered[roi] = f;
 			const buf = this.buf[roi];
 			buf.push(f);
