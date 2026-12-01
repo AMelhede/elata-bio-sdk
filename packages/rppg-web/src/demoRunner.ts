@@ -197,7 +197,7 @@ export const FRAME_GAP_MS = 1000;
  */
 const STARVED_WINDOW_MS = 5000;
 const STARVED_FRAMES_PER_S = 2;
-/** N1: a reading read at this many analysed frames a second or more, over the same window, is an anchor for the starved state's display. */
+/** A reading read at this many analysed frames a second or more, over the same window, is an anchor for the starved state's display. */
 const ANCHOR_FRAMES_PER_S = 6;
 type FusionSamples = Partial<Record<FusionRoiName, RoiRgbSample>>;
 type ProcessorSample = {
@@ -367,7 +367,7 @@ export class DemoRunner {
 	}
 
 	/**
-	 * N1: under ANCHOR_FRAMES_PER_S analysed frames a second over the last STARVED_WINDOW_MS, with the same history rule as
+	 * Under ANCHOR_FRAMES_PER_S analysed frames a second over the last STARVED_WINDOW_MS, with the same history rule as
 	 * framesStarved. A reading made at this rate is no anchor for the starved state's display.
 	 */
 	framesSlow(nowMs: number = this.now()): boolean {

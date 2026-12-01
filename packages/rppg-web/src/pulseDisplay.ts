@@ -135,7 +135,7 @@ export const READING_FORCE_MARGIN_MAX_MS = 5_000;
  */
 const READING_STARVED_RECOMMIT_MS = 15_000;
 /**
- * N1, the starved state's number (SPEC-NEXT6): while starved, a number the display commits is the first of: the newest reading of
+ * The starved state's number: while starved, a number the display commits is the first of: the newest reading of
  * tier 1 or more made while frames came at 6 a second or more (camera "alive", not "slow"; STARVED_ANCHOR_MAX_MS old at most); the stored
  * or earlier reading; else STARVED_PRIOR_BPM with source "prior" (an episode pick made by frames was right at chance, 13 to 16% against
  * 14.6% uniform, so it was deleted). Re-committed by the forced rules' clocks (at most
@@ -313,7 +313,7 @@ export class PulseDisplay {
 	 * the next new number.
 	 */
 	private heldThroughReturn = false;
-	/** N1: the newest tier 1 or more reading made at 6 frames a second or more; since when the camera has been on. */
+	/** The newest tier 1 or more reading made at 6 frames a second or more; since when the camera has been on. */
 	private anchor: { atMs: number; bpm: number; source: DisplaySource } | null = null;
 	private aliveSinceMs: number | null = null;
 	/**
@@ -418,7 +418,7 @@ export class PulseDisplay {
 			if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
 		}
 		if (best !== undefined) {
-			// N1: a proven-or-better reading made while frames came fast is the starved state's anchor.
+			// A proven-or-better reading made while frames came fast is the starved state's anchor.
 			if (bpm != null && Number.isFinite(bpm) && bpm > 0 && tier != null && tier >= 1 && this.tickCamera === "alive" && this.aliveSinceMs != null && atMs - this.aliveSinceMs >= STARVED_ANCHOR_HISTORY_MS)
 				this.anchor = { atMs, bpm, source: source ?? null };
 			this.machine = true;
@@ -688,9 +688,8 @@ export class PulseDisplay {
 			this.shown == null
 				? (chain != null && chain.source !== "prior") ||
 					(chain != null && faceNext - this.faceAtStartMs >= STARVED_PRIOR_FIRST_MS) ||
-					// S0c's timing, the chain's number: an estimate READING_FORCE_GAP_MS old or less makes the starved state's number due now,
-					// as S0c (2255971) shows that estimate then, so N1's first number is never later than S0c's (T3: a face back after a frame
-					// gap reads starved at its first view with little face time; d37c14ea 35 s against S0c's 8 s, b2443277 49 s against 34 s).
+					// The chain's number is due now when an estimate READING_FORCE_GAP_MS old or less is held, so the first number is never
+					// later than the estimate's own time (a face back after a frame gap reads starved at its first view with little face time).
 					(chain != null && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS) ||
 					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
@@ -738,7 +737,7 @@ export class PulseDisplay {
 		return { ...vb, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };
 	}
 
-	/** N1: the number the starved state commits (see STARVED_ANCHOR_MAX_MS); never null (the last link is the prior). */
+	/** The number the starved state commits (see STARVED_ANCHOR_MAX_MS); never null (the last link is the prior). */
 	private starvedPick(nowMs: number): { bpm: number; source: DisplaySource } {
 		const a = this.anchor;
 		if (a != null && nowMs - a.atMs <= STARVED_ANCHOR_MAX_MS) return { bpm: a.bpm, source: a.source };

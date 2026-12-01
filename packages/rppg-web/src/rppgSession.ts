@@ -719,7 +719,7 @@ export class RppgSession {
 			return "off";
 		}
 		if (this.runner.framesStarved?.() === true) return "starved";
-		// N1: "slow" is alive under 6 analysed frames a second (the display treats it as alive; only a reading made at 6 or more anchors the starved state).
+		// "slow" is alive under 6 analysed frames a second (the display treats it as alive; only a reading made at 6 or more anchors the starved state).
 		return this.runner.framesSlow?.() === true ? "slow" : "alive";
 	}
 
