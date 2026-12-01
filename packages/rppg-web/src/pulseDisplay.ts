@@ -137,16 +137,14 @@ const READING_STARVED_RECOMMIT_MS = 15_000;
 /**
  * N1, the starved state's number (SPEC-NEXT6): while starved, a number the display commits is the first of: the newest reading of
  * tier 1 or more made while frames came at 6 a second or more (camera "alive", not "slow"; STARVED_ANCHOR_MAX_MS old at most); the stored
- * or earlier reading; one pick made by frames in this starved episode (an estimate between STARVED_PICK_MIN_BPM and STARVED_PICK_MAX_BPM,
- * never the band's edge, held for the episode); else STARVED_PRIOR_BPM with source "prior". Re-committed by the forced rules' clocks (at most
+ * or earlier reading; else STARVED_PRIOR_BPM with source "prior" (an episode pick made by frames was right at chance, 13 to 16% against
+ * 14.6% uniform, so it was deleted). Re-committed by the forced rules' clocks (at most
  * READING_FORCE_GAP_MS apart). Outside the starved state none of it is read. Rule count: 1 added (this chain), 1 deleted (the starved
  * re-pick from the 60 s rule's estimate).
  */
 const STARVED_ANCHOR_MAX_MS = 300_000;
 /** The camera state is read at views, up to a call old at a push (READING_FACE_STEP_MAX_MS): the rate's 5 s history plus that margin. */
 const STARVED_ANCHOR_HISTORY_MS = 5_000 + READING_FACE_STEP_MAX_MS;
-const STARVED_PICK_MIN_BPM = 44;
-const STARVED_PICK_MAX_BPM = 178;
 const STARVED_PRIOR_BPM = 72;
 /**
  * The 72 prior (no number on screen, no non-prior link in the chain) shows once the camera is starved and the first-number clock
@@ -315,9 +313,8 @@ export class PulseDisplay {
 	 * the next new number.
 	 */
 	private heldThroughReturn = false;
-	/** N1: the newest tier 1 or more reading made at 6 frames a second or more; the pick of the current starved episode; since when the camera has been on. */
+	/** N1: the newest tier 1 or more reading made at 6 frames a second or more; since when the camera has been on. */
 	private anchor: { atMs: number; bpm: number; source: DisplaySource } | null = null;
-	private episodePick: { bpm: number; source: DisplaySource } | null = null;
 	private aliveSinceMs: number | null = null;
 	/**
 	 * `recentMs`: how long a number stays on screen as recent after the newest, PULSE_DISPLAY_RECENT_MS by default. With
@@ -421,12 +418,9 @@ export class PulseDisplay {
 			if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
 		}
 		if (best !== undefined) {
-			// N1: a proven-or-better reading made while frames came fast is the starved state's anchor; the first interior estimate of a starved episode is its pick.
+			// N1: a proven-or-better reading made while frames came fast is the starved state's anchor.
 			if (bpm != null && Number.isFinite(bpm) && bpm > 0 && tier != null && tier >= 1 && this.tickCamera === "alive" && this.aliveSinceMs != null && atMs - this.aliveSinceMs >= STARVED_ANCHOR_HISTORY_MS)
 				this.anchor = { atMs, bpm, source: source ?? null };
-			const est = bpm != null && Number.isFinite(bpm) ? bpm : best;
-			if (this.tickCamera === "starved" && this.episodePick == null && source !== "prior" && est != null && Number.isFinite(est) && est >= STARVED_PICK_MIN_BPM && est <= STARVED_PICK_MAX_BPM)
-				this.episodePick = { bpm: est, source: source ?? (bpm != null ? null : "engine") };
 			this.machine = true;
 			this.tiered = true;
 			this.startMs ??= atMs;
@@ -594,7 +588,6 @@ export class PulseDisplay {
 		if (camera != null) {
 			if (camera === "off") this.aliveSinceMs = null;
 			else this.aliveSinceMs ??= atMs;
-			if (camera !== "starved") this.episodePick = null;
 		}
 		const step = this.tickMs == null ? null : atMs - this.tickMs;
 		// The camera on at both ends of the step: the whole step is wall time with the last analysed frame's finding.
@@ -750,7 +743,6 @@ export class PulseDisplay {
 		const a = this.anchor;
 		if (a != null && nowMs - a.atMs <= STARVED_ANCHOR_MAX_MS) return { bpm: a.bpm, source: a.source };
 		if (this.last != null) return { bpm: this.last.bpm, source: "last" };
-		if (this.episodePick != null) return this.episodePick;
 		return { bpm: STARVED_PRIOR_BPM, source: "prior" };
 	}
 
@@ -825,7 +817,6 @@ export class PulseDisplay {
 		this.faceAtStartMs = 0;
 		this.faceAtNewMs = 0;
 		this.anchor = null;
-		this.episodePick = null;
 		this.aliveSinceMs = null;
 		this.shownTier = null;
 		this.forced = false;

@@ -127,16 +127,17 @@ describe("N1: the number owed by the deadline while the camera is starved", () =
 		expect(after.filter((r) => bpmOf(r.v) !== 66).slice(0, 3).map((r) => [r.t, bpmOf(r.v)])).toEqual([]);
 	});
 
-	it("KA-N3 no memory, estimates 42, 95, 140: 95 on screen and held, never 42", async () => {
+	it("KA-N3 no memory, estimates 42, 95, 140 starved: 72 with source prior on screen and held (no episode pick)", async () => {
 		const seq = [42, 95, 140];
 		const est = (n: number): Est => ({ bpm: seq[(n - 1) % 3], tier: 0, source: "argmax" });
 		const { run, rows, every } = await setup(est);
 		run(120_000, every(5000), 250);
-		const by = rows.find((r) => r.t >= 30_500);
-		expect(bpmOf((by as Row).v)).toBe(95);
+		const by = rows.find((r) => r.t >= 30_500) as Row;
+		expect(bpmOf(by.v)).toBe(72);
+		expect(sourceOf(by.v)).toBe("prior");
 		const shown = rows.filter((r) => r.t >= 30_500 && hasNumber(r.v));
-		expect(shown.filter((r) => bpmOf(r.v) !== 95).slice(0, 3).map((r) => [r.t, bpmOf(r.v)])).toEqual([]);
-		expect(rows.filter((r) => bpmOf(r.v) === 42)).toEqual([]);
+		expect(shown.filter((r) => bpmOf(r.v) !== 72).slice(0, 3).map((r) => [r.t, bpmOf(r.v)])).toEqual([]);
+		expect(rows.filter((r) => [42, 95, 140].includes(bpmOf(r.v) as number))).toEqual([]);
 	});
 
 	it("KA-N4 no memory and only 42s: 72 with source prior by 30.5 s (and the same with under 4 frames)", async () => {
@@ -172,7 +173,7 @@ describe("N1: the number owed by the deadline while the camera is starved", () =
 		const starved = rows.filter((r) => r.t >= 70_000 && r.camera === "starved");
 		expect(starved.length).toBeGreaterThan(100);
 		expect(starved.filter((r) => bpmOf(r.v) === 43).slice(0, 3).map((r) => [r.t, bpmOf(r.v)])).toEqual([]);
-		expect(bpmOf(starved[starved.length - 1].v)).toBe(98);
+		expect(bpmOf(starved[starved.length - 1].v)).toBe(72);
 	});
 
 	it("KA-N6 30 fps throughout: every view equals the view with no camera state, and the numbers come at the 30 s and 60 s rule", async () => {
