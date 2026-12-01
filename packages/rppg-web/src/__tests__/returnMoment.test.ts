@@ -66,11 +66,18 @@ describe("the return moment", () => {
 		const v = d.view(29 * S + 60 * S, false) as V;
 		expect(v.held).toMatchObject({ bpm: 70, showAge: true, ageText: "1 min ago" });
 	});
-	it("a reading stored by an earlier session (setLast) keeps its age label from the first second", () => {
+	it("a reading stored by an earlier session (setLast) under 60 s old shows as current, no age label; over 60 s it is labelled", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
 		d.setLast({ bpm: 64, atMs: -20 * S });
 		d.push(0, null, null, null);
-		expect(d.view(0, true)).toMatchObject({ kind: "last", bpm: 64, state: "measuring", showAge: true, ageText: "20 s ago" });
+		const young = d.view(0, true) as { showAge?: boolean; ageText?: string; bpm?: number };
+		expect(young.bpm).toBe(64);
+		expect(young.showAge).toBe(false);
+		expect(young.ageText).toBeUndefined();
+		const old = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
+		old.setLast({ bpm: 64, atMs: -61 * S });
+		old.push(0, null, null, null);
+		expect(old.view(0, true)).toMatchObject({ bpm: 64, showAge: true, ageText: "1 min ago" });
 	});
 	it("the host's own visibility listener runs the return step: onVisible on a visible page only, one listener", () => {
 		let fn: (() => void) | null = null;
