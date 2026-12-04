@@ -1,6 +1,7 @@
 // The forced first number counts face time from the camera's first frame, not from the moment the face finder and the
 // engine are ready: a finder that loads 0.9 s after the first frame still paints by 30.0 s of face time, measured from
-// that frame. A first verdict of no face credits nothing, so no face time is claimed unseen.
+// that frame. First verdicts of no face (the finder starting) count from the first face on, at most
+// READING_START_NO_FACE_MS after the first call (firstNumberRoom.test.ts); no face time is claimed before a face is seen.
 export {};
 import { connect } from "../client";
 import { createRppgHost, type HostSession } from "../host";
@@ -85,8 +86,8 @@ describe("the first-number clock starts at the camera's first frame", () => {
 		expect(f!.atMs).toBeLessThanOrEqual(READING_FORCE_FIRST_MS);
 	});
 
-	it("no face at the first verdict: the start-up is not face time, and no number shows until 30 s of face", async () => {
-		// Face from 10 s after the first frame: the number comes by 30 s of face time from then, never earlier.
+	it("no face until 10 s: only the capped start-up counts, so no number shows before 25 s of the person's face", async () => {
+		// Face from 10 s after the first frame: the number comes by 30 s of face time from then, never earlier than 25 s of it.
 		const f = await firstNumber(900, (t) => t >= 10_000);
 		expect(f).not.toBeNull();
 		expect(f!.atMs).toBeGreaterThanOrEqual(10_000 + 25_000);

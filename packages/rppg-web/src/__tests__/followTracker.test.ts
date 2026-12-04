@@ -109,7 +109,7 @@ describe("PulseDisplay following the tracker rate", () => {
 		expect(differ).toBe(0);
 		expect(followed).toBeGreaterThan(1000);
 		// The two views of the deliberate difference above (seed 7): the last reading kept with its age.
-		expect(kept).toBe(2);
+		expect(kept).toBe(13); // 2 before the first forced number was aimed 1 s before 30 s (READING_FORCE_FIRST_ROOM_MS)
 	});
 });
 

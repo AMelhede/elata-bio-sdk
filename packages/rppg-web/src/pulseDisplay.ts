@@ -108,6 +108,20 @@ export type DisplayState = "measuring" | "live" | "held" | "noFace" | "paused";
 export const READING_LIVE_MS = 2_000;
 /** With a face in view this long and no number yet, the best current estimate is shown whatever its level. */
 export const READING_FORCE_FIRST_MS = 30_000;
+/**
+ * Fixed room before READING_FORCE_FIRST_MS: the forced first number is set by 29 s of face time, so the screen's own update
+ * (the page's next paint, its once-a-second record) still lands before 30 s. With room of one call only (about 0.4 s at the
+ * host's 250 ms tick) the bench painted it at 30.2 to 31.4 s after the camera started (evsave late30/WHY.md, 2026-12-04).
+ * The same on every device: it is time on the face clock, not a device's rate.
+ */
+export const READING_FORCE_FIRST_ROOM_MS = 1_000;
+/**
+ * The face finder's start-up: "no face" answers from the camera's first frame to the first "face" count as face time up to
+ * this much (the finder loading and searching is the device's wait, not the person's). Measured on the bench: the first
+ * "face" came 0.2 to 1.6 s after the first frame (late30/WHY.md). Over it, the wait is taken as the person not yet in view,
+ * so a person who arrives late never gets a forced number before about 24 s of their own face time.
+ */
+export const READING_START_NO_FACE_MS = 2_000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export const READING_FORCE_GAP_MS = 60_000;
 /**
@@ -536,8 +550,9 @@ export class PulseDisplay {
 	 * clock starts from it: if the first call that says whether a face is in view says yes, the time from `atMs` to the
 	 * first call counts as face time. The start-up between them (face finder and engine loading, the first detection) is
 	 * the device's wait, not the person's, so the forced first number comes by READING_FORCE_FIRST_MS from the first frame
-	 * on every device, however slow its start-up. A first call with no face credits nothing (no face time is claimed
-	 * unseen). A no-op once a call has been made.
+	 * on every device, however slow its start-up. When the first calls say no face (the finder still starting), the time to
+	 * the first call with a face counts too, the part after the first call at most READING_START_NO_FACE_MS; no face time
+	 * is credited before a face is seen, nor with the camera off. A no-op once a call has been made.
 	 */
 	faceFrom(atMs: number): void {
 		if (this.tickMs != null || !Number.isFinite(atMs)) return;
@@ -573,9 +588,13 @@ export class PulseDisplay {
 	 */
 	private tick(atMs: number, face: boolean | null, camera: CameraState | null): void {
 		this.firstCallMs ??= atMs;
-		if (this.faceFromMs != null && face != null) {
-			// faceFrom: the start-up before the first call is face time when the first face verdict is a face.
-			if (face && this.firstCallMs > this.faceFromMs) this.faceMs += this.firstCallMs - this.faceFromMs;
+		if (this.faceFromMs != null && (face === true || camera === "off")) {
+			// faceFrom: the start-up from the first frame to the first face verdict is face time: all of it up to the first
+			// call, then the finder's "no face" start-up answers up to READING_START_NO_FACE_MS. The camera off ends it unpaid.
+			if (face === true && camera !== "off" && atMs > this.faceFromMs) {
+				const beforeCall = Math.max(0, this.firstCallMs - this.faceFromMs);
+				this.faceMs += Math.min(atMs - this.faceFromMs, beforeCall + READING_START_NO_FACE_MS);
+			}
 			this.faceFromMs = null;
 		}
 		if (camera != null) {
@@ -684,11 +703,11 @@ export class PulseDisplay {
 					// The chain's number is due now when an estimate READING_FORCE_GAP_MS old or less is held, so the first number is never
 					// later than the estimate's own time (a face back after a frame gap reads starved at its first view with little face time).
 					(chain != null && b != null && nowMs - b.atMs <= READING_FORCE_GAP_MS) ||
-					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS ||
+					faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS - READING_FORCE_FIRST_ROOM_MS ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS
 				: (starved && faceNext - this.faceAtNewMs >= READING_STARVED_RECOMMIT_MS) ||
 					faceNext - this.faceAtNewMs >= READING_FORCE_GAP_MS ||
-					(this.heldThroughReturn && faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS);
+					(this.heldThroughReturn && faceNext - this.faceAtStartMs >= READING_FORCE_FIRST_MS - READING_FORCE_FIRST_ROOM_MS);
 		if (due) {
 			// A due number is the most accurate one the signal gives, the first link that exists:
 			// the best estimate (the session's chain: the reading, the spectrum's peak or argmax, the own prior only with no usable

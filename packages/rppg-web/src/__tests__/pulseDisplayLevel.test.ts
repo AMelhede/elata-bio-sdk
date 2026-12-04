@@ -1,5 +1,5 @@
 import { DISPLAY_SMOOTH, DISPLAY_TODAY } from "../kindDefaults";
-import { formatAge, PULSE_DISPLAY_LIVE_MS, PulseDisplay, READING_FORCE_FIRST_MS, READING_FORCE_GAP_MS, READING_HELD_LOW_MS } from "../pulseDisplay";
+import { formatAge, PULSE_DISPLAY_LIVE_MS, PulseDisplay, READING_FORCE_FIRST_MS, READING_FORCE_FIRST_ROOM_MS, READING_FORCE_GAP_MS, READING_HELD_LOW_MS } from "../pulseDisplay";
 
 // The display of a reading with its tier: a higher tier takes the screen at
 // once, a lower one waits while the higher is live, a number held past 10 s is low, and no face is the one "measuring".
@@ -76,13 +76,14 @@ describe("8. the state machine's forced rules", () => {
 	it("first number by 30 s: with a face in view and no reading, the best estimate shows by 30 s (on the last call before it) at the lowest level", () => {
 		expect(READING_FORCE_FIRST_MS).toBe(30 * S);
 		const d = new PulseDisplay({ levelCuts: { high: 5, medium: 0 } });
-		for (let t = 0; t < 29.5 * S; t += 500) {
+		expect(READING_FORCE_FIRST_ROOM_MS).toBe(1 * S);
+		for (let t = 0; t < 28.5 * S; t += 500) {
 			d.push(t, null, null, t >= 20 * S ? 74 : null);
 			expect([t, d.view(t)]).toEqual([t, { kind: "measuring", state: "measuring" }]);
 		}
-		// Calls every 500 ms: at 29.5 s the next call would be at 30 s, so the number shows now.
-		d.push(29.5 * S, null, null, 75);
-		expect(d.view(29.5 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 29.5 * S, source: "engine" });
+		// Calls every 500 ms, aimed 1 s before 30 s (READING_FORCE_FIRST_ROOM_MS): at 28.5 s the next call would be at 29 s, so the number shows now.
+		d.push(28.5 * S, null, null, 75);
+		expect(d.view(28.5 * S)).toEqual({ kind: "live", bpm: 75, tier: 0, level: "low", forced: true, state: "live", showAge: false, atMs: 28.5 * S, source: "engine" });
 		// A reading of any tier replaces the forced number at once.
 		d.push(31 * S, 70, 1, 70);
 		expect(d.view(31 * S)).toEqual({ kind: "live", bpm: 70, tier: 1, level: "medium", state: "live", showAge: false, atMs: 31 * S, source: null });
@@ -127,7 +128,7 @@ describe("8. the state machine's forced rules", () => {
 					news.push(d.faceTimeMs());
 				}
 			}
-			expect([stepMs, blinks, news[0] <= READING_FORCE_FIRST_MS, news[0] > READING_FORCE_FIRST_MS - 2 * stepMs]).toEqual([stepMs, blinks, true, true]);
+			expect([stepMs, blinks, news[0] <= READING_FORCE_FIRST_MS - READING_FORCE_FIRST_ROOM_MS, news[0] > READING_FORCE_FIRST_MS - READING_FORCE_FIRST_ROOM_MS - 2 * stepMs]).toEqual([stepMs, blinks, true, true]);
 			const gaps = news.slice(1).map((x, i) => x - news[i]);
 			expect([stepMs, blinks, gaps.length >= 3, Math.max(...gaps) <= READING_FORCE_GAP_MS]).toEqual([stepMs, blinks, true, true]);
 		}

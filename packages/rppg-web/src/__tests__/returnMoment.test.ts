@@ -42,13 +42,14 @@ function run(opts: { hiddenFrom: number; hiddenTo: number; framesWhileHidden: bo
 
 describe("the return moment", () => {
 	// A burst read the whole hidden span (backgroundFrames): no hole, the face clock never stops, only the visibility signal says
-	// the person is back. Forced numbers at 29 and 88 s (60 face-s apart, one margin early). Then a hidden page with no frames:
-	// 19 s away (over READING_RETURN_RESTART_MS), and 8 s away with the number 14 s old at the hide.
+	// the person is back. Forced numbers at 28 and 87 s (the first 1 s of room before 30 s, READING_FORCE_FIRST_ROOM_MS; then 60 face-s apart,
+	// one margin early). Then a hidden page with no frames: 19 s away (over READING_RETURN_RESTART_MS), and 8 s away with the
+	// number 15 s old at the hide.
 	const cases: [string, Parameters<typeof run>[0], number][] = [
-		["1. no hole, the number 19 s old at the return", { hiddenFrom: 47, hiddenTo: 107, framesWhileHidden: true }, 88],
-		["2. no hole, the number 14 s old at the return", { hiddenFrom: 42, hiddenTo: 102, framesWhileHidden: true }, 88],
-		["3. 19 s hidden without frames, the number 12 s old at the hide", { hiddenFrom: 41, hiddenTo: 60, framesWhileHidden: false }, 29],
-		["4. 8 s hidden without frames, the number 14 s old at the hide", { hiddenFrom: 43, hiddenTo: 51, framesWhileHidden: false }, 29],
+		["1. no hole, the number 20 s old at the return", { hiddenFrom: 47, hiddenTo: 107, framesWhileHidden: true }, 87],
+		["2. no hole, the number 15 s old at the return", { hiddenFrom: 42, hiddenTo: 102, framesWhileHidden: true }, 87],
+		["3. 19 s hidden without frames, the number 13 s old at the hide", { hiddenFrom: 41, hiddenTo: 60, framesWhileHidden: false }, 28],
+		["4. 8 s hidden without frames, the number 15 s old at the hide", { hiddenFrom: 43, hiddenTo: 51, framesWhileHidden: false }, 28],
 	];
 	for (const [name, opts, shownAtS] of cases)
 		it(`${name}: a new number within 30 face-s of the return, no age label under 60 s`, () => {
@@ -62,8 +63,9 @@ describe("the return moment", () => {
 		for (let t = 0; t <= 30; t++) { d.push(t * S, 70, 1, 70); d.view(t * S, true); }
 		mark(d, 31 * S);
 		expect(d.view(31 * S, false)).toMatchObject({ kind: "measuring", state: "noFace", held: { bpm: 70, showAge: false } });
-		expect((d.view(29 * S + 59 * S, false) as V).held).toMatchObject({ showAge: false });
-		const v = d.view(29 * S + 60 * S, false) as V;
+		// The forced number went on at 28 s (1 s of room before 30 s).
+		expect((d.view(28 * S + 59 * S, false) as V).held).toMatchObject({ showAge: false });
+		const v = d.view(28 * S + 60 * S, false) as V;
 		expect(v.held).toMatchObject({ bpm: 70, showAge: true, ageText: "1 min ago" });
 	});
 	it("a reading stored by an earlier session (setLast) under 60 s old shows as current, no age label; over 60 s it is labelled", () => {

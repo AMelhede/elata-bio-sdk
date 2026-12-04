@@ -162,7 +162,7 @@ describe("4. the forced rules on face time", () => {
 		}
 		expect(at[35]).toBe("measuring");
 		expect(forcedAt).not.toBeNull();
-		expect(Math.abs((forcedAt ?? 0) - 63)).toBeLessThanOrEqual(1);
+		expect(Math.abs((forcedAt ?? 0) - 62)).toBeLessThanOrEqual(1); // 29 s of face time: 1 s of room before 30 s (READING_FORCE_FIRST_ROOM_MS)
 		expect(READING_FACE_STEP_MAX_MS).toBe(2000);
 	});
 	it("a number, no face for 70 s, a face again: the last reading with its age, state measuring, until a new number", () => {
@@ -212,7 +212,7 @@ describe("a low number waits for the forced points, medium and high show at once
 			const v = d.view(t * S, true);
 			if (first == null && v.kind !== "measuring" && v.kind !== "last") first = t;
 		}
-		expect(first).toBe(29);
+		expect(first).toBe(28); // 1 s of room before 30 s (READING_FORCE_FIRST_ROOM_MS)
 		expect(d.view(30 * S, true)).toMatchObject({ bpm: 71, level: "low", forced: true });
 	});
 	it("a proven number (medium on an untested kind) at 10 s shows at once; later low numbers wait for the 60 s floor", () => {
@@ -246,8 +246,8 @@ describe("the camera off by evidence: both clocks pause, PAUSED keeps the last n
 			if (t === 23) expect(v).toMatchObject({ kind: "measuring", reason: "noFrames", state: "paused" });
 			if (first == null && v.kind !== "measuring" && v.kind !== "last") first = t;
 		}
-		// Face time: 0..20 (20 s), then from 45 the step 44->45 is a hole; 30 s of face time at wall 55.
-		expect(first).toBe(54);
+		// Face time: 0..20 (20 s), then from 45 the step 44->45 is a hole; 30 s of face time at wall 55, the number 1 s before.
+		expect(first).toBe(53);
 	});
 	it("a 25 s gap after a number: PAUSED with the number and no label under 60 s; on return the last number with its age, then the 30 s clock restarts on frames (READING_RETURN_RESTART_MS)", () => {
 		expect(READING_RETURN_RESTART_MS).toBe(10_000);
@@ -267,7 +267,7 @@ describe("the camera off by evidence: both clocks pause, PAUSED keeps the last n
 		expect(d.view(56 * S, true)).toMatchObject({ kind: "last", bpm: 72, agoS: 46 });
 		let next: number | null = null;
 		for (let t = 57; t <= 100; t++) { d.push(t * S, 80, 2, 80); const w = d.view(t * S, true) as { bpm?: number; kind: string }; if (next == null && w.kind !== "last" && w.bpm === 80) next = t; }
-		expect(next).toBe(85);
+		expect(next).toBe(84); // 1 s of room before the 30 s from the return
 	});
 	it("a 5 s gap (under READING_RETURN_RESTART_MS): both clocks resume where they paused, the number stays", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
@@ -304,7 +304,7 @@ describe("the forced number after a gap", () => {
 			if (first == null && (v.kind === "live" || v.kind === "recent")) first = { t, v };
 		}
 		// Face time reaches 30 s at back + 6 (24 + 6) with nothing fresh: the newest best (70, from before the gap) is forced.
-		expect(first?.t).toBe(back + 5);
+		expect(first?.t).toBe(back + 4); // 1 s of room before 30 s of face time
 		expect(first?.v).toMatchObject({ bpm: 70, level: "low", forced: true });
 	});
 	it("2. the engine rate after a hole (stale until 8 s of face time): with nothing fresh at 30 s of face time the newest best is forced then, not 2 s later", () => {
@@ -317,7 +317,7 @@ describe("the forced number after a gap", () => {
 			const v = d.view(t * S, true) as V;
 			if (v.kind === "live" || v.kind === "recent") hit = { s: t - back, v };
 		}
-		expect(hit).toMatchObject({ s: 5, v: { bpm: 71, forced: true, level: "low" } });
+		expect(hit).toMatchObject({ s: 4, v: { bpm: 71, forced: true, level: "low" } });
 	});
 	it("3. G3: a proven number at face second 5, low bests to face 55, a 15 s break: the last number, then forced 10 s after the return (60 s since the new number); a break at face 33: forced 30 s after", () => {
 		const run = (breakAt: number) => {
@@ -335,7 +335,7 @@ describe("the forced number after a gap", () => {
 			return null;
 		};
 		expect(run(55)).toMatchObject({ after: 9, v: { bpm: 80, level: "low" } });
-		expect(run(33)).toMatchObject({ after: 29, v: { bpm: 80, level: "low" } });
+		expect(run(33)).toMatchObject({ after: 28, v: { bpm: 80, level: "low" } });
 	});
 	it("4. a 5 s hole with a number 20 s old on screen: held, no age, clocks paused", () => {
 		const d = new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS });
@@ -622,14 +622,14 @@ describe("a number always comes", () => {
 		dl.setLast({ bpm: 64, atMs: -3_600_000 });
 		const last = drive(dl);
 		expect(last.firstFaceS).toBe(0); // the stored reading shows with its age while measuring
-		expect(last.news.slice(0, 2).map((n) => [n.t, n.bpm, n.source])).toEqual([[29_600, 64, "last"], [89_200, 64, "last"]]);
+		expect(last.news.slice(0, 2).map((n) => [n.t, n.bpm, n.source])).toEqual([[28_400, 64, "last"], [88_000, 64, "last"]]); // aimed 1 s before 30 s (READING_FORCE_FIRST_ROOM_MS)
 		// Link 3 through the check: one frame (no usable spectrum), the person's own rate 58 is the reading, source prior.
 		const check = new PulseCheck({ personalRate: 58 });
 		check.push(0, [{ r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }, { r: 150, g: 110, b: 90 }]);
 		const r = check.readingWith(null);
 		expect(r).toMatchObject({ bpm: 58, tier: 0, source: "prior" });
 		const own = drive(new PulseDisplay({ levelCuts: UNTESTED_LEVEL_CUTS }), r!.bpm, "prior");
-		expect(own.news[0]).toMatchObject({ t: 29_600, bpm: 58, source: "prior" });
+		expect(own.news[0]).toMatchObject({ t: 28_400, bpm: 58, source: "prior" });
 	});
 	it("2c. 1.5 fps, a 72 bpm pulse plus noise: the 30 s force shows the spectrum's estimate (peak or argmax at that read), not a constant", () => {
 		let seed = 5;
