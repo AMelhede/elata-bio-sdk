@@ -19,7 +19,6 @@ const session = await createRppgSession({
   experimental: {
     waveformReconstructor,
     inferenceIntervalMs: 1000,
-    useReconstructedBpmEvidence: false,
   },
 });
 

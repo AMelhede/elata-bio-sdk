@@ -12,6 +12,8 @@
   and so are the options `backgroundWorkerRead`, `fusionProjection` and the session's `requireFace`: the worker read is
   always on with `backgroundFrames`, the fuser always projects with POS, and a session turns `requireFace` on exactly with
   the face mesh and no explicit `roi`. A face with no pulse, such as a photo, can show a number on every kind.
+- The option `experimental.useReconstructedBpmEvidence` is gone. It only accepted `false` and nothing read it; a
+  reconstructed waveform still cannot feed BPM. Remove the key from `experimental` if you set it.
 
 ### Added
 

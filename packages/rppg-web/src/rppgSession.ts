@@ -237,8 +237,6 @@ export type CreateRppgSessionOptions = Omit<
 	experimental?: {
 		waveformReconstructor: WaveformReconstructor;
 		inferenceIntervalMs?: number;
-		/** Reserved for later validation; reconstructed BPM evidence is disabled. */
-		useReconstructedBpmEvidence?: false;
 	};
 	sampleRate?: number;
 	windowSec?: number;
