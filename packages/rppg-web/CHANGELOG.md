@@ -12,6 +12,13 @@
   and so are the options `backgroundWorkerRead`, `fusionProjection` and the session's `requireFace`: the worker read is
   always on with `backgroundFrames`, the fuser always projects with POS, and a session turns `requireFace` on exactly with
   the face mesh and no explicit `roi`. A face with no pulse, such as a photo, can show a number on every kind.
+- The first number is on screen by 30 s from the camera's first frame. The face finder's start-up "no face" answers
+  count as face time (up to 2 s after the first call), and the forced first number is aimed 1 s before the 30 s mark.
+- The 30 s and 60 s clocks run on wall time while the camera is on and the last analysed frame found a face, so a slow
+  device that analyses frames seconds apart still gets a number by 30 s and a new one every 60 s.
+- On a starved device (under about 2 frames a second) the screen shows the held number, else the stored rate, else a
+  prior of 72, rather than nothing. These numbers can be wrong and carry tier 0.
+- A stored number under 60 s old shows as current with no age label. The age label starts at 60 s for every number.
 - The option `experimental.useReconstructedBpmEvidence` is gone. It only accepted `false` and nothing read it; a
   reconstructed waveform still cannot feed BPM. Remove the key from `experimental` if you set it.
 
