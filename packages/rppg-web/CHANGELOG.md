@@ -8,6 +8,9 @@
   pulse tracker's rate at that moment, updated at every view (an unproven reading carries the tracker's rate, and a
   display handed that rate shows the newest one). When a number shows, its tier, level, state and source are unchanged,
   and so is every other device kind. Rule `trackerFirstNumber`, set per device kind.
+- On those three kinds, before the first proven reading the shown number stays as it is until the tracker's rate differs
+  from it by more than 5 bpm, then it takes the tracker's rate (one view is enough). A face or frame loss, and the first
+  proven reading, end the hold; nothing after the first proven reading changes. No new option.
 - The five withholding rules (`blinkGate`, `roomLight`, `lightTaint`, `slowDouble`, `heldFrames`) are gone on every kind,
   and so are the options `backgroundWorkerRead`, `fusionProjection` and the session's `requireFace`: the worker read is
   always on with `backgroundFrames`, the fuser always projects with POS, and a session turns `requireFace` on exactly with

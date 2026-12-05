@@ -247,6 +247,8 @@ export type DisplaySource = ReadingSource | "last" | null;
  */
 export type CameraState = "alive" | "slow" | "starved" | "off";
 
+/** Before the first proven reading, the followed number stays on screen until the tracker rate differs from it by more than this many bpm (TRIED.md 2026-12-05 HOLD THE SHOWN NUMBER). */
+export const FOLLOW_HOLD_BPM = 5;
 /** A reading of this tier or more is proven (pulseReading.ts readingClass); the display's following of the tracker rate ends at the first one. */
 export const PULSE_DISPLAY_PROVEN_TIER = 4;
 
@@ -304,6 +306,8 @@ export class PulseDisplay {
 	private followRate: number | null = null;
 	private followPushed: number | null = null;
 	private followDone = false;
+	/** The number held on screen in the zone before the first proven reading (FOLLOW_HOLD_BPM); null at a face loss, with no number, or once the zone ends. */
+	private followHeld: number | null = null;
 	/** A push has carried the `tracker` argument (null included); until one does the display follows nothing. */
 	private followFed = false;
 	/** Face time (READING_FACE_STEP_MAX_MS): the total, the last call's time, whether it had a face and the camera at the last view, and the face time at the first-number clock's start and at the newest number. */
@@ -576,6 +580,7 @@ export class PulseDisplay {
 	 */
 	view(nowMs: number, faceInView = true, camera: CameraState = "alive"): PulseDisplayView {
 		this.tick(nowMs, faceInView, camera);
+		if (!faceInView || camera === "off") this.followHeld = null; // a face or frame loss resets the held number
 		if (this.machine) return this.machineView(nowMs, faceInView, camera);
 		if (!faceInView || camera === "off") return { kind: "measuring", reason: camera === "off" ? "noFrames" : "noFace" };
 		return this.plainView(nowMs);
@@ -736,15 +741,24 @@ export class PulseDisplay {
 			}
 		}
 		const v = this.plainView(nowMs);
-		if (v.kind === "measuring") return { kind: "measuring", state: "measuring" };
+		if (v.kind === "measuring") {
+			this.followHeld = null;
+			return { kind: "measuring", state: "measuring" };
+		}
 		// No number of this session yet: the last reading while measuring, with its age (a stored one from the first second, one
 		// from a return from READING_AGE_LABEL_MS).
+		if (!this.shown) this.followHeld = null;
 		if (!this.shown) return { ...v, state: "measuring", ...(this.last && labelled(this.last) ? { showAge: true, ageText: formatAge(nowMs - this.last.atMs) } : { showAge: false }) };
 		const age = nowMs - this.shown.atMs;
 		const state: DisplayState = age <= READING_LIVE_MS ? "live" : "held";
 		// Before anything proven, the number shown is the newest tracker rate (else the newest number pushed).
 		const follow = this.followFed && !this.followDone ? (this.followRate ?? this.followPushed) : null;
-		const vb = follow != null && "bpm" in v ? { ...v, bpm: Math.round(follow) } : v;
+		// The shown number stays until the followed rate differs from it by more than FOLLOW_HOLD_BPM, then takes it (1 s is enough).
+		if (follow != null && "bpm" in v) {
+			const f = Math.round(follow);
+			if (this.followHeld == null || Math.abs(f - this.followHeld) > FOLLOW_HOLD_BPM) this.followHeld = f;
+		} else this.followHeld = null;
+		const vb = follow != null && "bpm" in v && this.followHeld != null ? { ...v, bpm: this.followHeld } : v;
 		// A held number under READING_FORCE_GAP_MS shows as current, no age label (HELD); the age is in the view (agoS).
 		return { ...vb, ...(this.forced ? { level: "low" as const, forced: true } : {}), state, showAge: false, atMs: this.shown.atMs, source: this.shownSource };
 	}

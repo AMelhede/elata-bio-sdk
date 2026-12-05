@@ -23,13 +23,17 @@ const strip = (v: PulseDisplayView) => ("bpm" in v ? { ...v, bpm: 0 } : v);
  * its age, e.g. "1 min ago" after a return) keeps that reading, never a fresh tracker rate under an old age label.
  */
 const armT0 = (pushes: Push[], screen: (number | null)[], lastOnly: boolean[] = []) => {
-	let trk: number | null = null, eng: number | null = null, proven = false;
+	let trk: number | null = null, eng: number | null = null, proven = false, held: number | null = null;
 	return pushes.map((p, i) => {
 		if (p.tracker != null) trk = p.tracker;
 		if (p.bpm != null) eng = p.bpm;
 		if (p.tier != null && p.tier >= PULSE_DISPLAY_PROVEN_TIER) proven = true;
 		const zone = screen[i] != null && !proven && !lastOnly[i];
-		return zone ? Math.round(trk ?? eng ?? (screen[i] as number)) : screen[i];
+		if (!zone) { held = null; return screen[i]; }
+		const v = Math.round(trk ?? eng ?? (screen[i] as number));
+		// Hold (tools/t0sum.mjs hold(v, 5, 1)): the first value stays until one differs by more than 5 bpm.
+		if (held == null || Math.abs(v - held) > 5) held = v;
+		return held;
 	});
 };
 
@@ -60,7 +64,7 @@ describe("PulseDisplay following the tracker rate", () => {
 		const shown = on.map(num);
 		const firstNum = shown.findIndex((x) => x != null);
 		expect(firstNum).toBeGreaterThan(0);
-		for (let i = firstNum; i < 70; i++) expect(shown[i]).toBe(i < 12 ? 80 : i < 45 ? 70 : 74);
+		for (let i = firstNum; i < 70; i++) expect(shown[i]).toBe(i < 12 ? 80 : 70); // the 70 to 74 move (4 bpm) is held
 		for (let i = 70; i < 90; i++) expect(shown[i]).toBe(num(off[i]));
 		expect(shown).toEqual(armT0(p, off.map(num)));
 	});
@@ -79,7 +83,37 @@ describe("PulseDisplay following the tracker rate", () => {
 		const p = series().map((x) => ({ ...x, face: !(x.t >= 40000 && x.t < 43000) }));
 		const on = run(p, true);
 		for (let i = 40; i < 43; i++) expect(on[i].kind).toBe("measuring");
-		expect(num(on[50])).toBe(74);
+		expect(num(on[50])).toBe(70);
+	});
+	test("H1 hold: a 3 bpm wobble keeps the shown number, a 6 bpm move takes the tracker rate at once", () => {
+		const p = series().map((x, i) => ({ ...x, tracker: i < 12 || i >= 70 ? null : i < 30 ? 70 : i < 40 ? 73 : i < 50 ? 67 : i < 60 ? 61 : 67 }));
+		const shown = run(p, true).map(num);
+		expect(shown[29]).toBe(70);
+		expect(shown[35]).toBe(70); // 73: 3 off
+		expect(shown[45]).toBe(70); // 67: 3 off
+		expect(shown[55]).toBe(61); // 61: 9 off, taken at once
+		expect(shown[65]).toBe(67); // 67: 6 off 61, taken
+		// without the hold the number would follow the wobble
+		expect(new Set(shown.slice(28, 70)).size).toBe(3);
+	});
+	test("H2 hold: exactly 5 bpm off is held, 6 is not", () => {
+		const p = series().map((x, i) => ({ ...x, tracker: i < 12 || i >= 70 ? null : i < 30 ? 70 : i < 40 ? 75 : 81 }));
+		const shown = run(p, true).map(num);
+		expect(shown[35]).toBe(70);
+		expect(shown[45]).toBe(81);
+	});
+	test("H3 hold: a face loss resets the held number", () => {
+		const p = series().map((x, i) => ({ ...x, tracker: i < 12 || i >= 70 ? null : i < 47 ? 70 : 74, face: !(i >= 44 && i < 47) }));
+		const shown = run(p, true).map(num);
+		expect(shown[43]).toBe(70);
+		expect(shown[50]).toBe(74); // the 4 bpm move would be held, but the loss reset the held 70: the first value after it is taken
+	});
+	test("H4 hold: not handed the tracker (other kinds) is unchanged, and after the first proven reading the display's own number shows", () => {
+		const p = series().map((x, i) => ({ ...x, tracker: i < 12 || i >= 70 ? null : i < 45 ? 70 : 74 }));
+		const off = run(p, false).map(num);
+		expect(off.slice(12, 70).some((x, i, a) => x !== a[0])).toBe(true); // the display's own number moves; the tracker is not followed
+		const on = run(p, true).map(num);
+		for (let i = 70; i < 90; i++) expect(on[i]).toBe(off[i]);
 	});
 	test("F5 property: 200 seeded random series, on equals the screened arm T0 at every view and off but for the number", () => {
 		let seed = 7;
