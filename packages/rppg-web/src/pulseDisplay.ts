@@ -247,7 +247,7 @@ export type DisplaySource = ReadingSource | "last" | null;
  */
 export type CameraState = "alive" | "slow" | "starved" | "off";
 
-/** Before the first proven reading, the followed number stays on screen until the tracker rate differs from it by more than this many bpm (TRIED.md 2026-12-05 HOLD THE SHOWN NUMBER). */
+/** Before the first proven reading, the followed number stays on screen until the tracker rate differs from it by more than this many bpm. */
 export const FOLLOW_HOLD_BPM = 5;
 /** A reading of this tier or more is proven (pulseReading.ts readingClass); the display's following of the tracker rate ends at the first one. */
 export const PULSE_DISPLAY_PROVEN_TIER = 4;
