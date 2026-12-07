@@ -5,22 +5,6 @@ All notable changes to `@elata-biosciences/rppg-web` will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## 1.0.1 - 2026-12-07
-
-No change to any number, timing or behaviour: the compiled code equals 1.0.0's apart from comments.
-
-### Added
-
-- This changelog ships in the package.
-- README, llms.txt, SKILL.md and api.json document `Metrics.trackerBpm`, the sixth `PulseDisplay.push` argument `tracker`
-  and rule `trackerFirstNumber`. The Quickstart now passes `m.trackerBpm`, so an app copied from it gets the first-number
-  hold on Windows Chromium, Android Chromium and Mac Chromium.
-
-### Fixed
-
-- Code comments shipped in `dist` named files that are not part of the package; they now describe the measurement in
-  plain words.
-
 ## 1.0.0 - 2026-12-05
 
 ### Changed
@@ -50,6 +34,10 @@ No change to any number, timing or behaviour: the compiled code equals 1.0.0's a
 
 - `Metrics.trackerBpm` (with rule `trackerFirstNumber` on) and a sixth `PulseDisplay.push` argument, `tracker`: hand it
   `Metrics.trackerBpm` as it is (left out where the kind does not follow the tracker). The library's own host does.
+- README, llms.txt, SKILL.md and api.json document `Metrics.trackerBpm`, the sixth `PulseDisplay.push` argument `tracker`
+  and rule `trackerFirstNumber`. The Quickstart passes `m.trackerBpm`, so an app copied from it gets the first-number
+  hold on Windows Chromium, Android Chromium and Mac Chromium.
+- This changelog ships in the package.
 
 ### Known issues
 
