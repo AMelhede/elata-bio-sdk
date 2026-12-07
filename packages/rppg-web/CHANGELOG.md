@@ -30,6 +30,21 @@
 - `Metrics.trackerBpm` (with rule `trackerFirstNumber` on) and a sixth `PulseDisplay.push` argument, `tracker`: hand it
   `Metrics.trackerBpm` as it is (left out where the kind does not follow the tracker). The library's own host does.
 
+### Known issues
+
+Measured against the previous release in the test bench, with the numbers from the test runs. None of these were seen on
+real recordings, where the first-number hold cut Windows number changes from 197 to 49 and raised the Android score.
+
+- A far, strongly denoised, low-light 30 fps clip with no readable pulse: the hold keeps a wrong number on screen for about
+  7 more seconds in 100.
+- With strong added noise, Windows Chromium scores slightly lower and Android Chromium's mean error rises from about 5.1
+  to 6.9 bpm.
+- Old browser engines at 7.5 frames a second (Safari 14) read with a larger mean error (12.8 to 14.8 bpm), and the old
+  WebView and Samsung Internet 14 to 15 group scores lower in the bench. Both come from the rest of this release, not
+  from the hold.
+- Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
+  Mac WebKit.
+
 ## 0.3.0
 
 ### Minor Changes
