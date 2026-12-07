@@ -27,8 +27,9 @@ and a snippet; `llms.txt` is the short context file.
    `import wasmBinaryUrl from "@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url"`.
 4. Build the display from the device kind:
    `const kd = session.getKindDefaults(); new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions())`.
-   Every 250 ms push `rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null` with
-   `rd = session.getMetrics().reading`, then draw `display.view(now, m.faceInView)`: `measuring` ("Measuring", or
+   Every 250 ms push `rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm` with
+   `m = session.getMetrics()` and `rd = m.reading` (the sixth argument, `tracker`, is `m.trackerBpm` as it is: it gives
+   the first-number hold on Windows, Android and Mac Chromium, and is absent elsewhere), then draw `display.view(now, m.faceInView)`: `measuring` ("Measuring", or
    "No face in view" when `reason === "noFace"`, with the last reading when `held` is set), `live`, `recent` (greyed)
    or `last`. Write `ageText` only when `showAge` is true.
 5. Stop in the cleanup with `await session.dispose()`, then `for (const t of video.srcObject.getTracks()) t.stop()`: the app

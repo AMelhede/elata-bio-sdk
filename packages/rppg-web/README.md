@@ -50,7 +50,7 @@ const timer = setInterval(() => {
   const now = Date.now();
   const m = session.getMetrics();
   const rd = m.reading ?? null;
-  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);
   const v = display.view(now, m.faceInView);
   document.getElementById("hr")!.textContent =
     v.kind === "measuring"
@@ -67,7 +67,7 @@ export async function stop() {
 }
 ```
 
-`display.push(now, bpm, tier, best, source)` takes the time, the rate to show, its tier (how well the check has proven it), the best estimate there is, and where the number came from. The session's `reading` is that best estimate with its tier, so the Quickstart passes `rd?.bpm` twice: as the rate, which goes on screen unless its tier is low, and as `best`, which the display keeps and falls back on for its first number at about 30 s and after a long gap (passing `best`, null included, turns that on).
+`display.push(now, bpm, tier, best, source, tracker)` takes the time, the rate to show, its tier (how well the check has proven it), the best estimate there is, where the number came from, and the pulse tracker's rate. The session's `reading` is that best estimate with its tier, so the Quickstart passes `rd?.bpm` twice: as the rate, which goes on screen unless its tier is low, and as `best`, which the display keeps and falls back on for its first number at about 30 s and after a long gap (passing `best`, null included, turns that on). Pass `m.trackerBpm` as `tracker` as it is: on the device kinds with rule `trackerFirstNumber` (Windows Chromium, Android Chromium and Mac Chromium) it is the pulse tracker's rate until the first proven reading, and the number on screen follows it, held until it differs by more than 5 bpm; elsewhere, and once a reading is proven, it is absent and changes nothing. An app that leaves it out never gets that first-number behaviour.
 
 When it works, `session.backendMode === "wasm"`, `session.faceTrackingMode === "face_mesh"`, and the screen reads "Measuring" until a still, lit face has been in view for about 30 s, often sooner. A number never needs more than 30 s of face time, and a face that leaves the frame stops that clock. React StrictMode runs an effect twice in development: stop the session in the cleanup and ignore a start that finished after the cleanup.
 
@@ -182,7 +182,7 @@ elata.subscribe("heart_rate", (r) => {
 streak of windows that agree on one pulse across the forehead and both cheeks, then held while the newest windows still
 carry it. `pulseCheck: false` gives the engine's own rate, unchecked.
 
-The check runs six rules. They are not session options: a session reads its device kind and runs that kind's
+The check runs seven rules. They are not session options: a session reads its device kind and runs that kind's
 defaults.
 
 | Rule | What it does | Default |
@@ -193,6 +193,7 @@ defaults.
 | `steadyLight` | A building number waits while the light on the face stepped several times in its window. | On, except Mac Safari and Windows Firefox. |
 | `tracker` | One tracker over heart-rate bins, read from every face patch, decides whether a number shows and what it is. | Off, except Windows Chromium and iPhone WebKit. |
 | `localSpread` | Each second of the line is scaled by its own spread, so a moment of head movement does not set the noise floor of the whole window. | Off, except Windows Chromium and iPhone WebKit. |
+| `trackerFirstNumber` | Until the first proven reading, a number on screen is the pulse tracker's rate (`Metrics.trackerBpm`, handed to `PulseDisplay.push` as `tracker`), held until the tracker differs from it by more than 5 bpm. It never changes a tier, a source, or when a number shows. | Off, except Windows Chromium, Android Chromium and Mac Chromium. |
 
 ## Per device kind
 
@@ -223,7 +224,7 @@ setInterval(() => {
   const now = Date.now();
   const m = session.getMetrics();
   const rd = m.reading ?? null;
-  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);
   const view = display.view(now, m.faceInView);
   const { text } = guide.next(now, session.getGuideInput(now), view.kind === "live");
   render(view, text); // text is null unless the person must act: add light, center the face, hold still

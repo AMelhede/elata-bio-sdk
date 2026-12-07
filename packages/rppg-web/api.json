@@ -54,10 +54,11 @@
 			"members": [
 				"RppgSession.getKindDefaults",
 				"PulseDisplay.push",
-				"PulseDisplay.view"
+				"PulseDisplay.view",
+				"Metrics.trackerBpm"
 			],
-			"snippet": "import { kindReadingDisplayOptions, PulseDisplay } from \"@elata-biosciences/rppg-web\";\n\nconst kd = session.getKindDefaults();\nconst display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions());\nsetInterval(() => {\n  const now = Date.now();\n  const m = session.getMetrics();\n  const rd = m.reading ?? null;\n  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);\n  const v = display.view(now, m.faceInView); // kind: measuring, live, recent (show greyed) or last\n  el.textContent = v.kind === \"measuring\" ? \"Measuring\" : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : \"\"}`;\n}, 250);",
-			"notes": "Never show getMetrics().reading.bpm directly; push it through PulseDisplay. Pass the fourth argument (best) or the first number at about 30 s of face time never shows. A measuring view with reason \"noFace\" reads \"No face in view\", with the last reading when `held` is set.",
+			"snippet": "import { kindReadingDisplayOptions, PulseDisplay } from \"@elata-biosciences/rppg-web\";\n\nconst kd = session.getKindDefaults();\nconst display = new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions());\nsetInterval(() => {\n  const now = Date.now();\n  const m = session.getMetrics();\n  const rd = m.reading ?? null;\n  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);\n  const v = display.view(now, m.faceInView); // kind: measuring, live, recent (show greyed) or last\n  el.textContent = v.kind === \"measuring\" ? \"Measuring\" : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : \"\"}`;\n}, 250);",
+			"notes": "Never show getMetrics().reading.bpm directly; push it through PulseDisplay. Pass the fourth argument (best) or the first number at about 30 s of face time never shows. Pass the sixth (tracker, Metrics.trackerBpm as it is) or the first-number hold of rule trackerFirstNumber (Windows, Android and Mac Chromium) never runs. A measuring view with reason \"noFace\" reads \"No face in view\", with the last reading when `held` is set.",
 			"example": "examples/vite-react"
 		},
 		{
@@ -114,7 +115,7 @@
 				"RppgSession.getDiagnostics"
 			],
 			"snippet": "import { normalizeRppgError } from \"@elata-biosciences/rppg-web\";\n\n// working: backendMode \"wasm\", faceTrackingMode \"face_mesh\", getState().status \"running\"\nconsole.info(session.backendMode, session.faceTrackingMode, JSON.stringify(session.getState()));\nconst err = normalizeRppgError(session.lastError, session.getDiagnostics());\nif (err) console.warn(err.code, err.message, err.guidance);",
-			"notes": "Do not judge success by bpm != null. onError codes: backend_init_failed, face_mesh_init_failed, no_face_finder_assets (face finder files not served; run npx elata-rppg-assets public), capture_error, processor_error. getState().status is running, degraded or failed."
+			"notes": "Do not judge success by bpm != null. onError codes: backend_init_failed, face_mesh_init_failed, capture_error, processor_error. getState().status is running, degraded or failed."
 		},
 		{
 			"job": "Keep and clear the person's last reading",
@@ -181,7 +182,7 @@
 				"RppgClient.subscribe",
 				"RppgClient.stop"
 			],
-			"snippet": "import rppgWasmJsUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url\";\nimport rppgWasmBinaryUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url\";\nimport { createRppgHost } from \"@elata-biosciences/rppg-web/host\";\nimport { connect } from \"@elata-biosciences/rppg-web/client\";\n\nconst host = createRppgHost({\n  mount: document.getElementById(\"camera\")!,\n  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl },\n});\nconst elata = await connect({ inline: host });\nawait elata.start(); // rejects with code denied, no_camera, not_supported or failed (also when the engine did not load)\nconst off = elata.subscribe(\"heart_rate\", (r) => console.log(r.value, r.state, r.ageMs));\n// later: off(); await elata.stop();",
+			"snippet": "import rppgWasmJsUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url\";\nimport rppgWasmBinaryUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url\";\nimport { createRppgHost } from \"@elata-biosciences/rppg-web/host\";\nimport { connect } from \"@elata-biosciences/rppg-web/client\";\n\nconst host = createRppgHost({\n  mount: document.getElementById(\"camera\")!,\n  assets: { wasmJsUrl: rppgWasmJsUrl, wasmBinaryUrl: rppgWasmBinaryUrl },\n});\nconst elata = await connect({ inline: host });\nawait elata.start(); // rejects with code denied, no_camera, not_supported or failed\nconst off = elata.subscribe(\"heart_rate\", (r) => console.log(r.value, r.state, r.ageMs));\n// later: off(); await elata.stop();",
 			"notes": "./client is covered by the stability promise; ./host is not. In an app frame, connect({ appId, want: [\"heart_rate\"] }) takes the port the shell hands it with host.serve(iframe, { appId }).",
 			"example": "examples/client-host"
 		}

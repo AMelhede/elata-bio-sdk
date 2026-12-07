@@ -1,6 +1,6 @@
 {
 	"name": "@elata-biosciences/rppg-web",
-	"version": "0.14.0",
+	"version": "1.0.1",
 	"description": "Contactless heart rate from a webcam or phone camera, in the browser, no wearable and no server: a health and wellness metric from camera rPPG with a WASM engine, a per-device pulse check and a ready display.",
 	"license": "MIT",
 	"author": "Elata",
@@ -98,7 +98,8 @@
 		"SKILL.md",
 		"LICENSE",
 		"PRIVACY.md",
-		"SECURITY.md"
+		"SECURITY.md",
+		"CHANGELOG.md"
 	],
 	"peerDependencies": {
 		"@mediapipe/tasks-vision": "0.10.18"

@@ -52,7 +52,7 @@ const JOBS = [
 		job: "Draw the heart rate number the person sees",
 		entry: ".",
 		exports: ["PulseDisplay", "kindReadingDisplayOptions", "PulseDisplayView"],
-		members: ["RppgSession.getKindDefaults", "PulseDisplay.push", "PulseDisplay.view"],
+		members: ["RppgSession.getKindDefaults", "PulseDisplay.push", "PulseDisplay.view", "Metrics.trackerBpm"],
 		snippet: [
 			`import { kindReadingDisplayOptions, PulseDisplay } from "${ROOT}";`,
 			"",
@@ -62,12 +62,12 @@ const JOBS = [
 			"  const now = Date.now();",
 			"  const m = session.getMetrics();",
 			"  const rd = m.reading ?? null;",
-			"  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);",
+			"  display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);",
 			"  const v = display.view(now, m.faceInView); // kind: measuring, live, recent (show greyed) or last",
 			"  el.textContent = v.kind === \"measuring\" ? \"Measuring\" : `${Math.round(v.bpm)} bpm${v.showAge ? ` (${v.ageText})` : \"\"}`;",
 			"}, 250);",
 		],
-		notes: "Never show getMetrics().reading.bpm directly; push it through PulseDisplay. Pass the fourth argument (best) or the first number at about 30 s of face time never shows. A measuring view with reason \"noFace\" reads \"No face in view\", with the last reading when `held` is set.",
+		notes: "Never show getMetrics().reading.bpm directly; push it through PulseDisplay. Pass the fourth argument (best) or the first number at about 30 s of face time never shows. Pass the sixth (tracker, Metrics.trackerBpm as it is) or the first-number hold of rule trackerFirstNumber (Windows, Android and Mac Chromium) never runs. A measuring view with reason \"noFace\" reads \"No face in view\", with the last reading when `held` is set.",
 		example: "examples/vite-react",
 	},
 	{

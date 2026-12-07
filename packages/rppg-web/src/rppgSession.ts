@@ -893,7 +893,7 @@ export class RppgSession {
 	 * Hands this frame's diagnostics to onDiagnostics. An app that reads getDiagnostics() inside that callback (a debug page
 	 * does, on every frame) gets the same object back instead of a second full analysis: the debug
 	 * snapshot re-reads the engine's metrics, 7.5 ms of an HD frame on a slowed laptop CPU and about a tenth of its main
-	 * thread (cost bench, an old laptop emulated). Nothing runs between the two calls, so every
+	 * thread (measured with an old laptop's CPU emulated). Nothing runs between the two calls, so every
 	 * value is the one a second call would compute, apart from the clock-read fields (lastSampleAgeMs, and faceGone and
 	 * framesStopped at their exact limit) a few microseconds apart. getDiagnostics(nowMs) with a time always computes.
 	 * Only with the engine's rate tracker off (reuseDiagnosticsInCallback): with it on, every engine read is a tracker

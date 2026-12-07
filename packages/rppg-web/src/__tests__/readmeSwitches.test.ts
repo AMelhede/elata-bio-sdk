@@ -19,12 +19,19 @@ describe("README and llms.txt", () => {
 	it.each([...PULSE_CHECK_RULE_NAMES])("the README's rule table has a row for %s", (name) => {
 		expect(rules).toMatch(new RegExp(`^\\| \`${name}\` \\|`, "m"));
 	});
+	it("the README and llms.txt name rule trackerFirstNumber and the push's sixth argument", () => {
+		expect(rules).toMatch(/^\| `trackerFirstNumber` \|/m);
+		expect(llms).toMatch(/`trackerFirstNumber`/);
+		expect(readme).toMatch(/rd\?\.source \?\? null, m\.trackerBpm\)/);
+		expect(llms).toMatch(/m\.trackerBpm/);
+		expect(readme).toMatch(/seven rules/);
+	});
 	it.each([...PULSE_CHECK_RULE_NAMES])("llms.txt names rule %s", (name) => {
 		expect(llms).toMatch(new RegExp(`\`${name}\``));
 	});
 	it("the rule table lists no rule the check does not have", () => {
 		const rows = [...rules.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]);
-		expect(rows.sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
+		expect(rows.sort()).toEqual([...PULSE_CHECK_RULE_NAMES, "trackerFirstNumber"].sort());
 		expect(Object.keys(new PulseCheck().rules).sort()).toEqual([...PULSE_CHECK_RULE_NAMES].sort());
 	});
 	it("every entry point package.json exports has a row, and the one outside the promise says so", () => {

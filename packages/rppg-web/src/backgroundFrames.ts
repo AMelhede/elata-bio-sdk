@@ -5,7 +5,7 @@
  * Why: a hidden page gets no requestVideoFrameCallback and no animation frames (0 a second, bare Chromium behind a
  * second tab), so the frame source stops. The camera track itself keeps
  * delivering: a MediaStreamTrackProcessor read in a dedicated worker gets every frame hidden (20 of 20 a second for
- * 7 minutes, same bench), and the page's main thread still handles one worker message per frame at the camera's full
+ * 7 minutes, same test), and the page's main thread still handles one worker message per frame at the camera's full
  * rate hidden, the frame drawn and read back included (30 of 30 a second at 640x480, 7 minutes hidden). So the worker only reads the track and hands each frame over; everything after (face finder,
  * regions, pulse check, passive reader) runs where it runs today, unchanged.
  *
@@ -107,7 +107,7 @@ onmessage = async (e) => {
 
 /**
  * The clock way's tick period: twice the camera's 30 a second, so a new frame waits at most about 17 ms. At one tick a
- * frame (33 ms), Firefox 159 hidden drew 26.2 of its fake camera's 30 new frames a second (bench bgprobe.html, 145 s).
+ * frame (33 ms), Firefox 159 hidden drew 26.2 of its fake camera's 30 new frames a second (automated browser test, 145 s).
  */
 export const BACKGROUND_CLOCK_MS = 16;
 
@@ -122,7 +122,7 @@ const CHECK_H = 12;
  * - a MediaStreamTrackProcessor on the page, its readable transferred (Chromium);
  * - the track transferred to the worker and the processor made there (Safari 18+, which has the processor only in
  *   dedicated workers: WebKitGTK 2.52.6 with Safari's default for it, on, read 19.3 of its mock camera's 19.3 frames a
- *   second hidden for 145 s, bench bgprobe.html);
+ *   second hidden for 145 s in an automated browser test);
  * - the clock, where there is no processor anywhere (Firefox 159: none on the page or in a worker, and its tracks are
  *   not transferable): a hidden page's worker timers and messages keep their rate while its own timers fall to 1 a
  *   second, so the worker ticks and on each tick the page draws `video` and hands the drawing over when it differs

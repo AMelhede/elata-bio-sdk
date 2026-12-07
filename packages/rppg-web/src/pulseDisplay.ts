@@ -111,14 +111,14 @@ export const READING_FORCE_FIRST_MS = 30_000;
 /**
  * Fixed room before READING_FORCE_FIRST_MS: the forced first number is set by 29 s of face time, so the screen's own update
  * (the page's next paint, its once-a-second record) still lands before 30 s. With room of one call only (about 0.4 s at the
- * host's 250 ms tick) the bench painted it at 30.2 to 31.4 s after the camera started (evsave late30/WHY.md, 2026-12-04).
+ * host's 250 ms tick) it was painted 30.2 to 31.4 s after the camera started in automated browser tests.
  * The same on every device: it is time on the face clock, not a device's rate.
  */
 export const READING_FORCE_FIRST_ROOM_MS = 1_000;
 /**
  * The face finder's start-up: "no face" answers from the camera's first frame to the first "face" count as face time up to
- * this much (the finder loading and searching is the device's wait, not the person's). Measured on the bench: the first
- * "face" came 0.2 to 1.6 s after the first frame (late30/WHY.md). Over it, the wait is taken as the person not yet in view,
+ * this much (the finder loading and searching is the device's wait, not the person's). Measured in automated browser tests: the first
+ * "face" came 0.2 to 1.6 s after the first frame. Over it, the wait is taken as the person not yet in view,
  * so a person who arrives late never gets a forced number before about 24 s of their own face time.
  */
 export const READING_START_NO_FACE_MS = 2_000;

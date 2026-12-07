@@ -1,6 +1,27 @@
 # Changelog
 
-## 1.0.0
+All notable changes to `@elata-biosciences/rppg-web` will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## 1.0.1 - 2026-12-07
+
+No change to any number, timing or behaviour: the compiled code equals 1.0.0's apart from comments.
+
+### Added
+
+- This changelog ships in the package.
+- README, llms.txt, SKILL.md and api.json document `Metrics.trackerBpm`, the sixth `PulseDisplay.push` argument `tracker`
+  and rule `trackerFirstNumber`. The Quickstart now passes `m.trackerBpm`, so an app copied from it gets the first-number
+  hold on Windows Chromium, Android Chromium and Mac Chromium.
+
+### Fixed
+
+- Code comments shipped in `dist` named files that are not part of the package; they now describe the measurement in
+  plain words.
+
+## 1.0.0 - 2026-12-05
 
 ### Changed
 
@@ -32,7 +53,7 @@
 
 ### Known issues
 
-Measured against the previous release in the test bench, with the numbers from the test runs. None of these were seen on
+Measured against the previous release in automated browser tests, with the numbers from the test runs. None of these were seen on
 real recordings, where the first-number hold cut Windows number changes from 197 to 49 and raised the Android score.
 
 - A far, strongly denoised, low-light 30 fps clip with no readable pulse: the hold keeps a wrong number on screen for about
@@ -40,7 +61,7 @@ real recordings, where the first-number hold cut Windows number changes from 197
 - With strong added noise, Windows Chromium scores slightly lower and Android Chromium's mean error rises from about 5.1
   to 6.9 bpm.
 - Old browser engines at 7.5 frames a second (Safari 14) read with a larger mean error (12.8 to 14.8 bpm), and the old
-  WebView and Samsung Internet 14 to 15 group scores lower in the bench. Both come from the rest of this release, not
+  WebView and Samsung Internet 14 to 15 group scores lower in those tests. Both come from the rest of this release, not
   from the hold.
 - Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
   Mac WebKit.
@@ -69,11 +90,6 @@ real recordings, where the first-number hold cut Windows number changes from 197
   to fail closed after fatal backend errors instead of reusing a broken WASM
   pipeline, and clarify that browser apps should prefer the session wrapper over
   raw generated WASM exports.
-
-All notable changes to `@elata-biosciences/rppg-web` will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/),
-and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [0.1.1] - 2024-01-01
 
