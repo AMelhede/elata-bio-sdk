@@ -165,7 +165,7 @@ const STARVED_PRIOR_BPM = 72;
  * has run this much face time, not at the 30 s clock, which left no margin for call jitter (T2a: first number 31.5 s against a
  * 30.5 s deadline). The logged cameras turn starved only about 18 s in, so the time since the start is the clock, not the time
  * starved. 20 s: the longest call step in the T2a logs is a few seconds, so 10 s of room to the 30 s clock covers it.
- * The 20 s is a code margin from that bench, not a rule on the earliest first number. The prior can show sooner: when a fresh
+ * The 20 s is a code margin measured on the T2a logs, not a rule on the earliest first number. The prior can show sooner: when a fresh
  * estimate exists and the camera is starved, the first number is not later than the estimate's own time (commit 699d7ef; the
  * Windows Chromium files d37c14ea and b2443277 read later without it). The first number still lands by 30 s on every kind.
  */
