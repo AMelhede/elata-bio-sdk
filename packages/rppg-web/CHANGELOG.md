@@ -5,7 +5,46 @@ All notable changes to `@elata-biosciences/rppg-web` will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 - 2026-12-05
+## 1.0.0 - unreleased (the date is set on the day it is published)
+
+The base for every comparison below is 1.0.0-beta.2.
+
+### Breaking
+
+Each item breaks code written against 1.0.0-beta.2. Where TypeScript shows an error it is named; where plain JavaScript keeps
+running it is said what changes.
+
+- `PulseDisplay.view(now, face, reason?)`: the third argument was `"noFrames"` in beta.2 and is now a camera state
+  (`"alive"`, `"slow"`, `"starved"` or `"off"`). In beta.2 `view(now, face, "noFrames")` gave the paused view. In 1.0.0
+  TypeScript reports an error; plain JavaScript treats `"noFrames"` as a live camera and returns `measuring` with reason
+  `noFace`, with no error. Pass `"off"` where you passed `"noFrames"`.
+- `MediaPipeFaceFrameSource.backgroundFrames` and `.landmarkEveryOther` are no longer in the type declarations (they are
+  internal). TypeScript reports that the property does not exist. The session sets them itself.
+- `MultiRoiRppgFuser` no longer takes a fourth constructor argument. In beta.2, `new MultiRoiRppgFuser(a, b, c, "chrom")`
+  chose the projection; in 1.0.0 the fuser always uses POS, TypeScript reports "Expected 0-3 arguments", and plain
+  JavaScript ignores the fourth argument. The type `FusionProjection` is gone.
+- `PulseCheckState` no longer has `roomMatch`, `heldFrames`, `roomLine` or `waitingForBlink`. `ReadingFlag` no longer has
+  `roomMatch`, `heldFrames` or `waitingForBlink`, and `PulseCheckCause` no longer has `waitingForBlink`. TypeScript
+  reports a missing property or a comparison with no overlap; remove the checks.
+- `RppgSessionErrorCode` and `RppgNormalizedErrorCode` have a new value, `"no_face_finder_assets"`. A session reports it
+  when the face landmarker files are not served and the pulse check is on. A `switch` over the codes with a `never`
+  default stops compiling until the case is handled.
+
+### Behaviour changes
+
+No type changes; code that compiled against beta.2 behaves differently.
+
+- `host.serve(iframe, options)` used to post the port to any origin (`"*"`). It now posts to the origin of `iframe.src`,
+  and throws `RppgClientError` with code `failed` for a frame with no http or https `src` (`srcdoc`, `about:blank`,
+  `blob:`). Pass `targetOrigin` for such frames.
+- The host builds its session with the WASM backend only. If the WASM engine fails to load, `start()` rejects with code
+  `failed` and a `message`; in beta.2 the session carried on with the JavaScript fallback.
+- `getMetrics()` reports `no_frames` only with evidence: the camera track ended or is muted, the page is hidden, or no
+  frame has ever arrived. A camera that is on but delivers frames seconds apart is a slow device, not `no_frames`.
+- `writeLastReading` now deletes a stored rate older than the personal-rate age limit (`PERSONAL_RATE_MAX_AGE_MS`) when it
+  writes.
+- WASM start-up calls the engine's `init` with the object form `{ module_or_path }`. The bundled `pkg/` glue supports it; a
+  custom `wasmJsUrl` that points at older wasm-bindgen glue does not.
 
 ### Changed
 
@@ -41,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Known issues
 
-Measured against the previous release in automated browser tests, with the numbers from the test runs. None of these were seen on
+Measured against 1.0.0-beta.2 in automated browser tests, with the numbers from the test runs. None of these were seen on
 real recordings, where the first-number hold cut Windows number changes from 197 to 49 and raised the Android score.
 
 - A far, strongly denoised, low-light 30 fps clip with no readable pulse: the hold keeps a wrong number on screen for about
@@ -53,6 +92,12 @@ real recordings, where the first-number hold cut Windows number changes from 197
   from the hold.
 - Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
   Mac WebKit.
+
+## Releases between 0.3.0 and 1.0.0
+
+This file has no entries for them. The package.json version was set to 0.14.0 on 2026-08-30 with no changelog entry.
+1.0.0-beta.1 and 1.0.0-beta.2 were published as beta releases: see their release notes. A 1.0.1 was prepared on
+2026-12-07 and then renumbered to 1.0.0; no release of 1.0.1 exists.
 
 ## 0.3.0
 
