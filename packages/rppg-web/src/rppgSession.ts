@@ -606,7 +606,7 @@ export class RppgSession {
 
 	/**
 	 * The device kind this session read and the rules and display that kind gets (kindDefaults.ts). The rules the
-	 * check runs are getBuildSwitches().pulseCheckRules; the display is the app's to build: `new PulseDisplay(session.getKindDefaults()?.display)`.
+	 * check runs are getBuildSwitches().pulseCheckRules; the display is the app's to build: `const kd = session.getKindDefaults(); new PulseDisplay(kd ? { ...kd.display, levelCuts: kd.levelCuts } : kindReadingDisplayOptions())`.
 	 */
 	getKindDefaults(): KindDefaults | null {
 		return this.internals.kindDefaults ?? null;

@@ -322,7 +322,7 @@ The landmarker needs WebGL. With no WebGL context (hardware acceleration off, a 
 the session, `assets.nowebgl` on `createRppgHost`); with WebGL that folder is never requested. To fill it, also
 `npm i -D onnxruntime-web@1.31.1` before `elata-rppg-assets`, which then copies the onnxruntime files and downloads
 `ultraface-rfb-320.onnx` (UltraFace RFB-320, MIT, pinned sha256; 16 MB, 5 MB gzipped). Without onnxruntime-web the
-command skips that folder. The box finder cannot check blinks. If it cannot load, `getGuideInput()` carries `noFaceFinder: true` and the advice, and the
+command skips that folder. The box finder gives no landmarks, so the recorded blink score and head position are absent. If it cannot load, `getGuideInput()` carries `noFaceFinder: true` and the advice, and the
 reading's `guidance`, is `no_face_finder` ("Use a different browser to get a reading").
 
 `face_landmarker.task` is Google's MediaPipe Face Landmarker, Apache 2.0 per Google's model cards:

@@ -308,7 +308,7 @@ export function createBackgroundFrameFeed(track: MediaStreamTrack, video?: HTMLV
  * end background readings in Safari. Bursts start every everyMs, counted from the last burst's start. The first burst starts when the
  * page is hidden, with the check as it was (a person who just left the page has its window full). A burst after a rest
  * starts with nothing kept: the frames stopped for longer than the check's and the reader's gap rules allow
- * (FACE_GONE_MS in pulseCheck.ts, PASSIVE_RESET_GAP_MS), so both start afresh, blink gate included.
+ * (FACE_GONE_MS in pulseCheck.ts, PASSIVE_RESET_GAP_MS), so both start afresh.
  */
 export interface BackgroundDutyOptions {
 	everyMs: number;
