@@ -366,9 +366,11 @@ export function replayPulseCheck(
 	options: { rules?: PulseCheckRules; personalRate?: number | null; personalSpread?: number | null } = {},
 ): PulseCheckReplay {
 	checkHeader(recording);
-	const own: PulseCheckRules = Object.fromEntries(
-		PULSE_CHECK_RULE_NAMES.map((name) => [name, recording.rules[name] === true]),
-	);
+	const own: PulseCheckRules = {
+		...Object.fromEntries(PULSE_CHECK_RULE_NAMES.map((name) => [name, recording.rules[name] === true])),
+		// trackerFirstNumber is not in PULSE_CHECK_RULE_NAMES (named only where it is on); a recording that ran it replays it.
+		...(recording.rules.trackerFirstNumber === true ? { trackerFirstNumber: true } : {}),
+	};
 	// personalRate: the person's own rate to replay with (an evaluation handing each recording the rate the person's
 	// earlier recordings left, as the device would have); left out, the one the recording carries.
 	const check = new PulseCheck({ rules: options.rules ?? own, resumeAt: recording.resume ?? null, personalRate: options.personalRate !== undefined ? options.personalRate : (recording.prior ?? null), personalSpread: options.personalRate !== undefined ? (options.personalSpread ?? null) : (recording.priorSd ?? null) });

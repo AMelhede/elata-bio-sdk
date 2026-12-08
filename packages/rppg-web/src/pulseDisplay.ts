@@ -299,8 +299,8 @@ export class PulseDisplay {
 	private readonly lowSteadyMs: number;
 	private forced = false;
 	/**
-	 * Following the pulse check's tracker (rule trackerFirstNumber): the newest tracker rate pushed, the newest number
-	 * pushed, and whether a proven reading has been pushed (it ends the following for this display's life; a reset does
+	 * Following the pulse check's tracker (rule trackerFirstNumber): the newest tracker rate pushed and the newest number
+	 * pushed (both forgotten at a face or frame loss and a reset; the rate also at a null tracker push), and whether a proven reading has been pushed (it ends the following for this display's life; a reset does
 	 * not clear it, as PulseCheck's own tracker is kept across resets).
 	 */
 	private followRate: number | null = null;
@@ -425,7 +425,9 @@ export class PulseDisplay {
 	): void {
 		// An app that never hands in the tracker rate gets the display unchanged (never a fallback no run tested).
 		if (tracker !== undefined) this.followFed = true;
-		if (tracker != null && Number.isFinite(tracker) && tracker > 0) this.followRate = tracker;
+		// A null tracker (no fresh window, or none since the face came back) ends the rate it had: the newest number leads.
+		if (tracker === null) this.followRate = null;
+		else if (tracker != null && Number.isFinite(tracker) && tracker > 0) this.followRate = tracker;
 		if (bpm != null && Number.isFinite(bpm) && bpm > 0) this.followPushed = bpm;
 		if (tier != null && Number.isFinite(tier) && tier >= PULSE_DISPLAY_PROVEN_TIER) this.followDone = true;
 		if (best !== undefined) {
@@ -580,7 +582,12 @@ export class PulseDisplay {
 	 */
 	view(nowMs: number, faceInView = true, camera: CameraState = "alive"): PulseDisplayView {
 		this.tick(nowMs, faceInView, camera);
-		if (!faceInView || camera === "off") this.followHeld = null; // a face or frame loss resets the held number
+		if (!faceInView || camera === "off") {
+			// A face or frame loss resets the held number and forgets the rates followed before it (review F4).
+			this.followHeld = null;
+			this.followRate = null;
+			this.followPushed = null;
+		}
 		if (this.machine) return this.machineView(nowMs, faceInView, camera);
 		if (!faceInView || camera === "off") return { kind: "measuring", reason: camera === "off" ? "noFrames" : "noFace" };
 		return this.plainView(nowMs);
@@ -852,5 +859,9 @@ export class PulseDisplay {
 		this.lastRefreshMs = Number.NEGATIVE_INFINITY;
 		this.hystPending = null;
 		this.smooth = null;
+		// The followed rates and the held number go; followDone and followFed stay (see followRate).
+		this.followRate = null;
+		this.followPushed = null;
+		this.followHeld = null;
 	}
 }
