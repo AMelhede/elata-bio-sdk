@@ -140,19 +140,35 @@ describe("N1: the number owed by the deadline while the camera is starved", () =
 		expect(rows.filter((r) => [42, 95, 140].includes(bpmOf(r.v) as number))).toEqual([]);
 	});
 
-	it("KA-N4 no memory and only 42s: 72 with source prior by 30.5 s (and the same with under 4 frames)", async () => {
+	it("KA-N4 no memory and only 42s: 72 with source prior by 30.5 s (and with 3 frames then none, the camera off from 10 s after the last: the number on screen held, no new one)", async () => {
 		const est = (): Est => ({ bpm: 42, tier: 0, source: "argmax" });
 		const a = await setup(est);
 		a.run(120_000, a.every(5000), 250);
 		const by = a.rows.find((r) => r.t >= 30_500) as Row;
 		expect(bpmOf(by.v)).toBe(72);
 		expect(sourceOf(by.v)).toBe("prior");
+		// 3 frames (0, 5 s, 10 s), then none with the track live: a stopped camera. No frame for 10 s is the stopped bar, so from
+		// 20.5 s the camera is off (noFrames) and no new number comes; the number already on screen (the starved prior 72, shown
+		// just before the stop) stays as current, no age label under 60 s. Before the fix new numbers kept coming from the last
+		// frame's finding (72 re-committed at 30.5 s).
 		const b = await setup(est);
-		b.run(12_000, b.every(5000), 250); // 3 frames
+		b.run(12_000, b.every(5000), 250);
 		b.run(60_000, () => false, 250);
-		const byB = b.rows.find((r) => r.t >= 30_500) as Row;
-		expect(bpmOf(byB.v)).toBe(72);
-		expect(sourceOf(byB.v)).toBe("prior");
+		const after = b.rows.filter((r) => r.t >= 20_500);
+		expect(after.length).toBeGreaterThan(100);
+		const heldOf = (r: Row) => (r.v as { held?: { bpm: number; atMs: number; showAge: boolean } }).held;
+		const h0 = heldOf(after[0]);
+		expect(h0).toMatchObject({ bpm: 72, showAge: false });
+		expect(h0?.atMs).toBeLessThanOrEqual(20_010);
+		const bad = after.filter(
+			(r) =>
+				r.camera !== "off" ||
+				hasNumber(r.v) ||
+				(r.v as { reason?: string }).reason !== "noFrames" ||
+				heldOf(r)?.atMs !== h0?.atMs ||
+				heldOf(r)?.showAge !== false,
+		);
+		expect(bad.slice(0, 3).map((r) => [r.t, r.camera, JSON.stringify(r.v)])).toEqual([]);
 	});
 
 	it("KA-N4b no memory, starved from 3 s, only 42s: the prior 72 is on screen by 25 s (a margin before the 30 s clock)", async () => {

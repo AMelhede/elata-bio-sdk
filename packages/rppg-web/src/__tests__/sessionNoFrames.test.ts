@@ -1,5 +1,6 @@
 import { DemoRunner } from "../demoRunner";
 import type { Frame, FrameSource } from "../frameSource";
+import { type CameraState, PulseDisplay } from "../pulseDisplay";
 import { RppgProcessor } from "../rppgProcessor";
 import { RppgSession } from "../rppgSession";
 
@@ -37,7 +38,7 @@ function face(tMs: number): Frame {
 	return { data, width: 20, height: 20, timestampMs: tMs, roi: { x: 5, y: 5, w: 10, h: 10 } };
 }
 
-async function setup(opts: { checkSaysMeasured?: boolean } = {}) {
+async function setup(opts: { checkSaysMeasured?: boolean; reading?: { bpm: number; tier: number; source: string } } = {}) {
 	const pipeline = {
 		push_sample: jest.fn(),
 		push_sample_rgb_meta: jest.fn(),
@@ -52,9 +53,12 @@ async function setup(opts: { checkSaysMeasured?: boolean } = {}) {
 		requireFace: true,
 		now: () => clock.ms,
 	});
-	const pulseCheck = opts.checkSaysMeasured
-		? ({ getState: () => ({ verdict: "measured", bpm: 70, snrDb: 6, streak: 8, wallMatch: false }) } as never)
-		: undefined;
+	const reading = opts.reading;
+	const pulseCheck = reading
+		? ({ getState: () => ({ verdict: "measured", bpm: reading.bpm }), readingWith: () => reading, resumePoint: () => null } as never)
+		: opts.checkSaysMeasured
+			? ({ getState: () => ({ verdict: "measured", bpm: 70, snrDb: 6, streak: 8, wallMatch: false }) } as never)
+			: undefined;
 	const track = { readyState: "live", muted: false };
 	const video = { srcObject: { getVideoTracks: () => [track] } } as never;
 	const session = new RppgSession(src, processor, runner, "wasm", "face_mesh", {
@@ -109,13 +113,71 @@ describe("RppgSession when the camera stops sending frames", () => {
 		frames(3);
 		const before = session.getMetrics();
 		expect(before.bpm).toBe(70);
-		wait(12_000);
+		wait(10_000);
 		const held = session.getMetrics();
 		expect(held.bpm).toBe(before.bpm);
 		expect(held.faceInView).toBe(true);
 		expect(held.reason_codes).not.toContain("no_frames");
 		expect(session.cameraState()).toBe("starved");
 		expect(session.getDiagnostics().framesStopped).toBe(false);
+	});
+
+	it("with the camera on and no frame for over 10 s (a frozen driver, track live and unmuted), reports no heart rate however long, and reads again when frames return", async () => {
+		const { session, frames, wait } = await setup({ checkSaysMeasured: true });
+		frames(3);
+		expect(session.getMetrics().bpm).toBe(70);
+		wait(10_001);
+		const stopped = session.getMetrics();
+		expect(stopped.bpm).toBeNull();
+		expect(stopped.faceInView).toBe(false);
+		expect(stopped.reason_codes).toContain("no_frames");
+		expect(session.cameraState()).toBe("off");
+		expect(session.getDiagnostics().framesStopped).toBe(true);
+		wait(600_000);
+		expect(session.getMetrics().bpm).toBeNull();
+		frames(0.1);
+		expect(session.getMetrics().reason_codes).not.toContain("no_frames");
+		expect(session.getDiagnostics().framesStopped).toBe(false);
+	});
+
+	it("a frozen camera with its track live: from 10 s after the last frame no new number, the number held as current beside the camera stopped reason, its age label once 60 s old", async () => {
+		const { session, frames, clock } = await setup({ reading: { bpm: 70, tier: 5, source: "argmax" } });
+		const display = new PulseDisplay();
+		const tick = () => {
+			const m = session.getMetrics();
+			const rd = m.reading ?? null;
+			display.push(clock.ms, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+			return display.view(clock.ms, m.faceInView ?? true, session.cameraState() as CameraState);
+		};
+		frames(3);
+		expect(tick()).toMatchObject({ kind: "live", bpm: 70 });
+		const t = clock.ms;
+		// The camera freezes: no frame, the track stays live and unmuted, the page keeps its 250 ms timer.
+		const run = (untilMs: number) => {
+			let v = tick();
+			while (clock.ms < untilMs) {
+				clock.ms += 250;
+				v = tick();
+			}
+			return v;
+		};
+		const at10 = run(t + 10_500);
+		// No new reading after the stop: the session reports no_frames and the view is no longer live.
+		expect(session.getMetrics().reason_codes).toContain("no_frames");
+		expect(at10.kind).not.toBe("live");
+		// The same number stays on screen as current (no age label under 60 s) beside the camera stopped reason (noFrames).
+		expect(at10).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, showAge: false } });
+		// Its time is the last push before the stop (the stalled reading is re-pushed up to 10 s after the last frame), never later.
+		const heldAt = (at10 as { held: { atMs: number } }).held.atMs;
+		expect(heldAt).toBeLessThanOrEqual(t + 10_000);
+		const at61 = run(t + 61_000);
+		expect(at61).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, atMs: heldAt } });
+		// The age label comes once the held number is 60 s old, and not before.
+		const before = run(heldAt + 59_900);
+		expect(before).toMatchObject({ held: { atMs: heldAt, showAge: false } });
+		const labelled = run(heldAt + 60_250);
+		expect(labelled).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, atMs: heldAt, showAge: true } });
+		expect((labelled as { held: { ageText?: string } }).held.ageText).toBeTruthy();
 	});
 
 	it("does not show the pulse check's proven rate while no frames arrive from an ended track", async () => {

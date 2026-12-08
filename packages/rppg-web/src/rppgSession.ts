@@ -340,6 +340,13 @@ type SessionInternals = {
 	light?: boolean;
 };
 
+/**
+ * No frame for longer than this by the wall clock and the camera is off (`no_frames`) even with its track live and unmuted: a
+ * frozen driver or virtual camera sends nothing and says nothing. The bar is the camera-stopped line within 10 s of the last
+ * frame and no number after it; a slow device that analyses frames seconds apart stays under it.
+ */
+const FRAMES_STOPPED_MS = 10_000;
+
 const WITHHELD_VITALS = {
 	hrv_rmssd: null,
 	respiration_rate: null,
@@ -698,7 +705,8 @@ export class RppgSession {
 
 	/**
 	 * The camera by evidence, for `PulseDisplay.view` (cheap; it runs no analysis). "off": no frame for over FRAME_GAP_MS and
-	 * evidence that none is coming (the track ended or is muted, the page is hidden, or no frame ever came): what `getMetrics()`
+	 * evidence that none is coming (the track ended or is muted, the page is hidden, no frame ever came, or none for over
+	 * FRAMES_STOPPED_MS): what `getMetrics()`
 	 * reports as `no_frames`, and before the first analysed frame; the frame-rate history starts again at the next analysed frame. "starved": the camera on and under
 	 * 2 analysed frames a second over the last 5 s (DemoRunner.framesStarved), a state read at each call: the display's forced
 	 * rules fire early while it holds. "slow": alive, under 6 analysed frames a second. "alive": otherwise.
@@ -716,13 +724,18 @@ export class RppgSession {
 	}
 
 	/**
-	 * Presence only. "alive": a frame arrived within FRAME_GAP_MS. "off": as cameraState. "stalled": no frame for over
-	 * FRAME_GAP_MS with the camera still on (a slow or busy device analyses frames seconds apart). A frame that does not
+	 * Presence only. "alive": a frame arrived within FRAME_GAP_MS. "off": as cameraState, or no frame for over FRAMES_STOPPED_MS
+	 * whatever the track says. "stalled": no frame for over FRAME_GAP_MS and up to FRAMES_STOPPED_MS with the camera still on (a
+	 * slow or busy device analyses frames seconds apart). A frame that does not
 	 * arrive is no evidence that the face left, so while stalled the last analysed frame's finding holds.
 	 */
 	private frameState(): "alive" | "stalled" | "off" {
-		if ((this.runner.framesAbsentMs?.() ?? 0) <= FRAME_GAP_MS) return "alive";
+		const absentMs = this.runner.framesAbsentMs?.() ?? 0;
+		if (absentMs <= FRAME_GAP_MS) return "alive";
 		if (this.trackOff() || pageHidden() || !(this.runner.getDiagnostics().framesSeen > 0)) return "off";
+		// A camera that sends nothing for FRAMES_STOPPED_MS is off whatever the track says (a frozen driver or virtual
+		// camera keeps its track live and unmuted): the last analysed frame's finding no longer stands for now.
+		if (absentMs > FRAMES_STOPPED_MS) return "off";
 		return "stalled";
 	}
 

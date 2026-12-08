@@ -90,11 +90,30 @@ describe("the first number by 30 s of wall time on a device that analyses few fr
 		expect(first as number).toBeLessThanOrEqual(30_500);
 	});
 
-	it.each([1100, 5000, 12_000, 31_000])("is there by 30.5 s with an analysed frame every %i ms", async (gapMs) => {
+	it.each([1100, 5000, 9500])("is there by 30.5 s with an analysed frame every %i ms", async (gapMs) => {
 		const { run } = await setup();
 		const { first } = run(40_000, gapMs);
 		expect(first).not.toBeNull();
 		expect(first as number).toBeLessThanOrEqual(30_500);
+	});
+
+	// Over 10 s between analysed frames is a stopped camera by the wall clock (a frozen driver keeps its track live): from 10 s
+	// after each frame the camera is off (noFrames), no new number comes and the 30 s clock does not run, until the next frame.
+	// A number already on screen stays there (held, its own time unchanged).
+	it.each([12_000, 31_000])("with an analysed frame every %i ms, the camera is off from 10 s after each frame and no new number comes while it is", async (gapMs) => {
+		const { run, session, clock, tick } = await setup();
+		run(40_000, gapMs);
+		const lastFrame = Math.floor(40_000 / gapMs) * gapMs;
+		let heldAt: number | undefined;
+		for (let t = lastFrame + 10_010; t < lastFrame + gapMs && t <= lastFrame + 20_000; t += 250) {
+			clock.ms = t;
+			expect(session.cameraState()).toBe("off");
+			const v = tick(true);
+			expect(v).toMatchObject({ kind: "measuring", reason: "noFrames" });
+			const at = (v as { held?: { atMs: number } }).held?.atMs;
+			heldAt ??= at;
+			expect(at).toBe(heldAt);
+		}
 	});
 
 	it("is there by 30.5 s when the page's own timer also runs only every 3 s", async () => {
