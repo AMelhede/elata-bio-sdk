@@ -43,6 +43,11 @@ No type changes; code that compiled against beta.2 behaves differently.
   frame has ever arrived. A camera that is on but delivers frames seconds apart is a slow device, not `no_frames`.
 - `writeLastReading` now deletes a stored rate older than the personal-rate age limit (`PERSONAL_RATE_MAX_AGE_MS`) when it
   writes.
+- `PulseDisplay.push`: on a device kind without the `trackerFirstNumber` rule, leave the sixth argument `undefined` or
+  omit it. `null` turns the follow on for every kind (in the review's probe, 6 of 71 views differ on iphone-webkit and
+  mac-safari: 72 where `undefined` shows 66), so do not write `m.trackerBpm ?? null`; pass `m.trackerBpm` as it is.
+- The follow holds a number until the followed rate differs from it by more than 5 bpm, compared after rounding to a whole
+  number: held 70, followed 75.4 rounds to 75 and holds.
 - WASM start-up calls the engine's `init` with the object form `{ module_or_path }`. The bundled `pkg/` glue supports it; a
   custom `wasmJsUrl` that points at older wasm-bindgen glue does not.
 
