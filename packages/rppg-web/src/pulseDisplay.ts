@@ -580,8 +580,13 @@ export class PulseDisplay {
 	 * reason noFace, the one time a number is withheld; the held number comes back with its age when the face returns.
 	 * `camera` (RppgSession.cameraState; "alive" when left out): "off" is reason noFrames and PAUSED, and the clocks stop;
 	 * "starved" fires the forced rules early (READING_STARVED_RECOMMIT_MS) while it holds.
+	 * `frozenMs` (RppgSession.framesFrozenMs): with the camera off only because no frame came for that long while its track stayed
+	 * live, the number on screen dates from the last frame, not from the last re-push of the stalled reading, so its age label comes
+	 * 60 s after it was made. Read only at the first view with the camera off; left out, nothing changes.
 	 */
-	view(nowMs: number, faceInView = true, camera: CameraState = "alive"): PulseDisplayView {
+	view(nowMs: number, faceInView = true, camera: CameraState = "alive", frozenMs?: number | null): PulseDisplayView {
+		if (camera === "off" && this.tickCamera !== "off" && frozenMs != null && frozenMs > 0 && this.shown && this.shown.atMs > nowMs - frozenMs)
+			this.shown = { ...this.shown, atMs: nowMs - frozenMs };
 		this.tick(nowMs, faceInView, camera);
 		if (!faceInView || camera === "off") this.followHeld = null; // a face or frame loss resets the held number
 		if (this.machine) return this.machineView(nowMs, faceInView, camera);

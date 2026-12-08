@@ -744,6 +744,16 @@ export class RppgSession {
 		return this.frameState() === "off";
 	}
 
+	/**
+	 * With the camera off only because no frame came for over FRAMES_STOPPED_MS while its track stayed live (a frozen driver),
+	 * the wall time since the last frame, ms; null otherwise. For `PulseDisplay.view`, so the number on screen dates from the last frame.
+	 */
+	framesFrozenMs(): number | null {
+		const absentMs = this.runner.framesAbsentMs?.() ?? 0;
+		if (absentMs <= FRAMES_STOPPED_MS || this.trackOff() || pageHidden() || !(this.runner.getDiagnostics().framesSeen > 0)) return null;
+		return absentMs;
+	}
+
 	/** The video track ended or is muted (the browser says no frames are coming); false where no track is known. */
 	private trackOff(): boolean {
 		try {

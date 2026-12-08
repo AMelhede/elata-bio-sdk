@@ -140,19 +140,21 @@ describe("RppgSession when the camera stops sending frames", () => {
 		expect(session.getDiagnostics().framesStopped).toBe(false);
 	});
 
-	it("a frozen camera with its track live: from 10 s after the last frame no new number, the number held as current beside the camera stopped reason, its age label once 60 s old", async () => {
+	it("a frozen camera with its track live: from 10 s after the last frame no new number; at t + 10.5 s the number shown with noFrames and no age label, at t + 61 s with its age label", async () => {
 		const { session, frames, clock } = await setup({ reading: { bpm: 70, tier: 5, source: "argmax" } });
 		const display = new PulseDisplay();
 		const tick = () => {
 			const m = session.getMetrics();
 			const rd = m.reading ?? null;
 			display.push(clock.ms, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
-			return display.view(clock.ms, m.faceInView ?? true, session.cameraState() as CameraState);
+			return display.view(clock.ms, m.faceInView ?? true, session.cameraState() as CameraState, session.framesFrozenMs());
 		};
 		frames(3);
 		expect(tick()).toMatchObject({ kind: "live", bpm: 70 });
+		// t: the last frame and the reading made from it.
 		const t = clock.ms;
-		// The camera freezes: no frame, the track stays live and unmuted, the page keeps its 250 ms timer.
+		// The camera freezes: no frame, the track stays live and unmuted, the page keeps its 250 ms timer (the session re-sends
+		// the stalled reading for the first 10 s).
 		const run = (untilMs: number) => {
 			let v = tick();
 			while (clock.ms < untilMs) {
@@ -162,22 +164,30 @@ describe("RppgSession when the camera stops sending frames", () => {
 			return v;
 		};
 		const at10 = run(t + 10_500);
-		// No new reading after the stop: the session reports no_frames and the view is no longer live.
 		expect(session.getMetrics().reason_codes).toContain("no_frames");
 		expect(at10.kind).not.toBe("live");
-		// The same number stays on screen as current (no age label under 60 s) beside the camera stopped reason (noFrames).
+		// The same number on screen as current (no age label under 60 s) beside the camera stopped reason, dated from the last frame.
+		const heldAt = (v: unknown) => (v as { held: { atMs: number } }).held.atMs;
 		expect(at10).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, showAge: false } });
-		// Its time is the last push before the stop (the stalled reading is re-pushed up to 10 s after the last frame), never later.
-		const heldAt = (at10 as { held: { atMs: number } }).held.atMs;
-		expect(heldAt).toBeLessThanOrEqual(t + 10_000);
+		expect(heldAt(at10)).toBeCloseTo(t, 3);
+		const at59 = run(t + 59_750);
+		expect(at59).toMatchObject({ held: { bpm: 70, showAge: false } });
 		const at61 = run(t + 61_000);
-		expect(at61).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, atMs: heldAt } });
-		// The age label comes once the held number is 60 s old, and not before.
-		const before = run(heldAt + 59_900);
-		expect(before).toMatchObject({ held: { atMs: heldAt, showAge: false } });
-		const labelled = run(heldAt + 60_250);
-		expect(labelled).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, atMs: heldAt, showAge: true } });
-		expect((labelled as { held: { ageText?: string } }).held.ageText).toBeTruthy();
+		expect(at61).toMatchObject({ kind: "measuring", reason: "noFrames", held: { bpm: 70, showAge: true } });
+		expect(heldAt(at61)).toBeCloseTo(t, 3);
+		expect((at61 as { held: { ageText?: string } }).held.ageText).toBeTruthy();
+	});
+
+	it("a muted track is not the frozen path: framesFrozenMs is null and the held number keeps its own time", async () => {
+		const { session, frames, wait, track } = await setup({ reading: { bpm: 70, tier: 5, source: "argmax" } });
+		frames(3);
+		track.muted = true;
+		wait(20_000);
+		expect(session.cameraState()).toBe("off");
+		expect(session.framesFrozenMs()).toBeNull();
+		track.muted = false;
+		wait(1);
+		expect(session.framesFrozenMs()).toBeCloseTo(20_001, 3);
 	});
 
 	it("does not show the pulse check's proven rate while no frames arrive from an ended track", async () => {
