@@ -122,6 +122,13 @@ export const READING_FORCE_FIRST_ROOM_MS = 1_000;
  * so a person who arrives late never gets a forced number before about 24 s of their own face time.
  */
 export const READING_START_NO_FACE_MS = 2_000;
+/**
+ * The device's start-up before its first analysed frame (RppgSession.cameraState() "off" with no call alive yet: the engine and
+ * the face finder loading) is face time up to this much, with or without faceFrom (a display wired by hand starts the clock at
+ * its first call), counted from the first call. Measured in automated browser tests: the face clock started up to 3.4 s after
+ * the first frame on 4 to 8 frame a second devices. Over it, the camera is taken as off: a camera that sends nothing for longer is no face time.
+ */
+export const READING_START_OFF_MS = 5_000;
 /** With a face in view, never longer than this between new numbers: the best current estimate is shown at the lowest level. */
 export const READING_FORCE_GAP_MS = 60_000;
 /**
@@ -327,6 +334,8 @@ export class PulseDisplay {
 	/** faceFrom: the moment the camera's first frame was there, credited as face time at the first call with a face (null: none pending). */
 	private faceFromMs: number | null = null;
 	private firstCallMs: number | null = null;
+	/** The first call with the camera not "off" (the device's start-up ends there; READING_START_OFF_MS). */
+	private firstLiveMs: number | null = null;
 	/**
 	 * A number kept on screen through a return (READING_RETURN_RESTART_MS, the return moment): the restarted first-number
 	 * clock also forces a new one, and the kept number retires with its age once over READING_FORCE_GAP_MS old. Cleared by
@@ -600,12 +609,18 @@ export class PulseDisplay {
 	 * READING_FORCE_GAP_MS old becomes the last reading with its age and the first-number clock restarts, as at a session start.
 	 */
 	private tick(atMs: number, face: boolean | null, camera: CameraState | null): void {
+		// No faceFrom: the start-up is counted from the first call (a display wired by hand).
+		if (this.firstCallMs == null && this.faceFromMs == null && this.tickMs == null) this.faceFromMs = atMs;
 		this.firstCallMs ??= atMs;
-		if (this.faceFromMs != null && (face === true || camera === "off")) {
+		// The camera "off" before any call alive is the device's start-up (no analysed frame yet), not evidence it is off.
+		const starting = camera === "off" && this.firstLiveMs == null && this.faceFromMs != null && atMs - this.firstCallMs <= READING_START_OFF_MS;
+		if (camera != null && camera !== "off") this.firstLiveMs ??= atMs;
+		if (this.faceFromMs != null && (face === true || camera === "off") && !starting) {
 			// faceFrom: the start-up from the first frame to the first face verdict is face time: all of it up to the first
-			// call, then the finder's "no face" start-up answers up to READING_START_NO_FACE_MS. The camera off ends it unpaid.
+			// call, the device's start-up to its first live call (READING_START_OFF_MS), then the finder's "no face" start-up
+			// answers up to READING_START_NO_FACE_MS. The camera off after that ends it unpaid.
 			if (face === true && camera !== "off" && atMs > this.faceFromMs) {
-				const beforeCall = Math.max(0, this.firstCallMs - this.faceFromMs);
+				const beforeCall = Math.max(0, (this.firstLiveMs ?? atMs) - this.faceFromMs);
 				this.faceMs += Math.min(atMs - this.faceFromMs, beforeCall + READING_START_NO_FACE_MS);
 			}
 			this.faceFromMs = null;
@@ -839,6 +854,7 @@ export class PulseDisplay {
 		this.faceMs = 0;
 		this.faceFromMs = null;
 		this.firstCallMs = null;
+		this.firstLiveMs = null;
 		this.steps = [];
 		this.tickMs = null;
 		this.tickFace = true;
