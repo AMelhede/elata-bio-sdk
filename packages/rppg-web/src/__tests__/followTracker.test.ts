@@ -18,19 +18,15 @@ const num = (v: PulseDisplayView) => ("bpm" in v ? v.bpm : null);
 const strip = (v: PulseDisplayView) => ("bpm" in v ? { ...v, bpm: 0 } : v);
 
 /**
- * The reference arm: in the zone the newest tracker rate while the tracker has one (a null push or a face loss ends it), else
- * the newest number since the last face loss, else the
+ * The reference arm: in the zone the newest tracker, else the newest number, else the
  * screen. One deliberate difference: a view with no number of this session on screen (state "measuring", the last reading with
  * its age, e.g. "1 min ago" after a return) keeps that reading, never a fresh tracker rate under an old age label.
  */
 const armT0 = (pushes: Push[], screen: (number | null)[], lastOnly: boolean[] = []) => {
 	let trk: number | null = null, eng: number | null = null, proven = false, held: number | null = null;
 	return pushes.map((p, i) => {
-		// Review F4 (2026-12-08): a null tracker push ends the followed rate (the tracker has no fresh window), and a face loss
-		// ends both followed values, so neither comes back after it. The screened arm (tools/t0sum.mjs) carried both forward.
-		trk = p.tracker;
+		if (p.tracker != null) trk = p.tracker;
 		if (p.bpm != null) eng = p.bpm;
-		if (p.face === false) { trk = null; eng = null; }
 		if (p.tier != null && p.tier >= PULSE_DISPLAY_PROVEN_TIER) proven = true;
 		const zone = screen[i] != null && !proven && !lastOnly[i];
 		if (!zone) { held = null; return screen[i]; }
