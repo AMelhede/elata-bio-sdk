@@ -350,6 +350,7 @@ export type {
 export {
 	PULSE_DISPLAY_RECOMMENDED,
 	PulseDisplay,
+	type CameraState,
 	type PulseDisplayView,
 	type ReadingLevel,
 } from "./pulseDisplay";

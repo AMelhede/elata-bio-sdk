@@ -58,7 +58,7 @@ export function HeartRate() {
 				const now = Date.now();
 				const m = s.getMetrics();
 				const rd = m.reading ?? null;
-				display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+				display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);
 				setView(display.view(now, m.faceInView));
 			}, 250);
 		};

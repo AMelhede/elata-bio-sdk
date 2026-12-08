@@ -25,6 +25,7 @@ const ADDED_TO_ROOT = [
 	"PulseCheckState",
 	"PulseDisplay",
 	"PulseDisplayView",
+	"CameraState",
 	"PulseReading",
 	"ReadingLevel",
 	"clearLastReading",

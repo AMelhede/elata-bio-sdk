@@ -18,7 +18,7 @@ const timer = setInterval(() => {
 	const now = Date.now();
 	const m = session.getMetrics();
 	const rd = m.reading ?? null;
-	display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null);
+	display.push(now, rd?.bpm ?? null, rd?.tier ?? null, rd?.bpm ?? null, rd?.source ?? null, m.trackerBpm);
 	const v = display.view(now, m.faceInView);
 	document.getElementById("hr")!.textContent =
 		v.kind === "measuring"

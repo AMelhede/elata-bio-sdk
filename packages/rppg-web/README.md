@@ -128,7 +128,7 @@ The npm package ships `dist/` and the built WASM in `pkg/`. From a clone of the 
 | `@elata-biosciences/rppg-web/client` | `connect`: an app asks a host for metrics and receives readings. No engine, camera code or face finder. | Covered. |
 | `@elata-biosciences/rppg-web/host` | `createRppgHost`: the camera, engine and display behind the client, and the recording writer and reader (`serializePulseCheckRecording`, `parsePulseCheckRecording`). | Not covered: it may change in a minor release. |
 
-Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`,
+Added to the root over the engine API: `PulseDisplay`, `PULSE_DISPLAY_RECOMMENDED` and the types `PulseDisplayView`, `CameraState` (the third argument of `view`),
 `ReadingLevel`, `PulseReading` and `PulseCheckState` (what to put on screen); `kindDisplayOptions`,
 `kindReadingDisplayOptions` and the types `KindDefaults` and `KindDisplayOptions` (the per-kind display settings);
 `clearLastReading` and the types `LastRateStore` and `LastReading` (the kept last reading); `DEFAULT_LANDMARKER_ASSET_BASE`,
