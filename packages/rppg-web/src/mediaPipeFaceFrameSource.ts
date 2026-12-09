@@ -20,6 +20,7 @@ import {
 	FUSION_ROI_NAMES,
 	type RoiGeometryProfile,
 } from "./roiProfile";
+import { ZoomFinder } from "./zoomFinder";
 
 /**
  * Frame source backed by MediaPipe FaceLandmarker (tasks-vision). Each frame
@@ -136,12 +137,28 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	private lastTs: number | null = null;
 	private lastTsWall = 0;
 
+	/**
+	 * The face finder as the frames call it: the landmarker behind the small-face zoom (zoomFinder.ts), which shows the
+	 * finder half-frame windows while it finds no face in the whole frame, so a face too small for its detector is found.
+	 */
+	private finder: ZoomFinder;
+
+	/** Small-face zoom on (default) or off: off, every frame goes to the landmarker whole, as before 1.0.0g. */
+	public get smallFaceZoom(): boolean {
+		return this.finder.enabled;
+	}
+	public set smallFaceZoom(on: boolean) {
+		this.finder.enabled = on;
+		if (!on) this.finder.window = null;
+	}
+
 	constructor(
 		private video: HTMLVideoElement,
-		private faceLandmarker: FaceLandmarkerLike,
+		faceLandmarker: FaceLandmarkerLike,
 		private fps = 30,
 		private roiGeometryProfile: RoiGeometryProfile = ELATA_FACE_YCBCR_V1_PROFILE,
 	) {
+		this.finder = new ZoomFinder(faceLandmarker);
 		this.canvas = document.createElement("canvas") as HTMLCanvasElement;
 		const size = this.frameSize(
 			video.videoWidth || (video as any).width || 320,
@@ -382,7 +399,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 				this.reuseRun += 1;
 			} else try {
 				this.reuseRun = 0;
-				const result = this.faceLandmarker.detectForVideo(
+				const result = this.finder.detectForVideo(
 					this.canvas,
 					now,
 				);
