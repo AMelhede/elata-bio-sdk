@@ -2,7 +2,7 @@ import { ZOOM_AFTER_MS, ZoomFinder, type ZoomWindow, zoomWindows } from "../zoom
 import type { FaceLandmarkerResult } from "../mediapipeLoader";
 
 // A 640x480 frame with one face of `facePx` pixels wide centred at (fx, fy) in frame pixels. The fake finder sees a face only
-// when it is at least `minPx` wide at its 128 px input (BlazeFace short-range: about 15 px found, 8 px never; TRIED 2026-12-09).
+// when it is at least `minPx` wide at its 128 px input (BlazeFace short-range: about 15 px found, 8 px never; measured 2026-12-09).
 const W = 640, H = 480;
 type Img = { width: number; height: number; win?: ZoomWindow };
 const whole: Img = { width: W, height: H };

@@ -1,10 +1,10 @@
 /**
  * Small-face zoom for the face finder.
  *
- * Long-term mechanism: the face finder's own reach. MediaPipe's FaceLandmarker finds a face with BlazeFace short-range,
+ * Mechanism: the face finder's own reach. MediaPipe's FaceLandmarker finds a face with BlazeFace short-range,
  * which scales the whole frame to 128x128 before it looks, so a face is found only when it is about 15 px or more at
- * that input: about 75 px in a 640 wide frame, about 150 px in a 1280 wide one (TRIED 2026-12-09 gate F CORE: 40 px in
- * 640 never found, 75 to 85 px found). The landmark model that follows works on a crop around the face at its own
+ * that input: about 75 px in a 640 wide frame, about 150 px in a 1280 wide one (measured in automated browser tests: a
+ * 40 px face in a 640 frame is never found, 75 to 85 px is found). The landmark model that follows works on a crop around the face at its own
  * size, so a small face, once placed, is tracked. This wrapper gives the detector a closer look when it finds nothing:
  * after ZOOM_AFTER_MS with no face in the whole frame, every other call shows the finder one window of half the frame's
  * width and height (2x: the face is twice its size at the detector's input), the centre first, then the four
