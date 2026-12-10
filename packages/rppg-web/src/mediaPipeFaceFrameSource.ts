@@ -143,7 +143,7 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 	 */
 	private finder: ZoomFinder;
 
-	/** Small-face zoom on (default) or off: off, every frame goes to the landmarker whole, as before 1.0.0g. */
+	/** Small-face zoom on (default) or off: off, every frame goes to the landmarker whole (the session's `smallFaceZoom`). */
 	public get smallFaceZoom(): boolean {
 		return this.finder.enabled;
 	}

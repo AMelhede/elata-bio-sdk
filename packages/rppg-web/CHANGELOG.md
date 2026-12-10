@@ -71,6 +71,12 @@ No type changes; code that compiled against beta.2 behaves differently.
 - On a starved device (under about 2 frames a second) the screen shows the held number, else the stored rate, else a
   prior of 72, rather than nothing. These numbers can be wrong and carry tier 0.
 - A stored number under 60 s old shows as current with no age label. The age label starts at 60 s for every number.
+- Small-face zoom, on by default on every kind: after 2 s in which the face finder finds no face in the whole frame,
+  every other finder call looks in one half-frame window (the centre, then the four quadrants), so a face too small for
+  the finder (about 40 px wide in a 640 px frame, far from a low-resolution camera) is found. A window that finds a face
+  follows it and its landmarks are mapped back to the whole frame; a face that grows, reaches the window's edge or is lost
+  sends the finder back to the whole frame. One finder call per frame as before. A face the finder finds in the whole
+  frame never sees a window, at any call rate.
 - The option `experimental.useReconstructedBpmEvidence` is gone. It only accepted `false` and nothing read it; a
   reconstructed waveform still cannot feed BPM. Remove the key from `experimental` if you set it.
 
@@ -81,6 +87,8 @@ No type changes; code that compiled against beta.2 behaves differently.
 - README, llms.txt, SKILL.md and api.json document `Metrics.trackerBpm`, the sixth `PulseDisplay.push` argument `tracker`
   and rule `trackerFirstNumber`. The Quickstart passes `m.trackerBpm`, so an app copied from it gets the first-number
   hold on Windows Chromium, Android Chromium and Mac Chromium.
+- Session option `smallFaceZoom` (on unless `false`) and `MediaPipeFaceFrameSource.smallFaceZoom`: `false` sends every
+  frame to the face finder whole, as before the small-face zoom.
 - This changelog ships in the package.
 
 ### Known issues
@@ -95,6 +103,10 @@ real recordings, where the first-number hold cut Windows number changes from 197
 - Old browser engines at 7.5 frames a second (Safari 14) read with a larger mean error (12.8 to 14.8 bpm), and the old
   WebView and Samsung Internet 14 to 15 group scores lower in those tests. Both come from the rest of this release, not
   from the hold.
+- Small-face zoom: no real-device run on any kind yet. In automated browser tests with a face about 40 px wide in a
+  640 px frame, a first number now comes by about 30 s on the four kinds tested (none came before), but those numbers are
+  rough: 57 to 73% of them within the accuracy bar, mean error 5.0 to 6.8 bpm. The lab recordings and received files
+  cannot show the change (they replay face regions, not camera pixels).
 - Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
   Mac WebKit.
 

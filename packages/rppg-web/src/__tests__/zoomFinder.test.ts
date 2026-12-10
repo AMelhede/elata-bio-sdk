@@ -118,6 +118,56 @@ describe("zoomFinder", () => {
 		expect(s.calls.every((c) => c.win == null)).toBe(true);
 	});
 
+	// Review of 2026-12-10 (B1): the 2 s clock ran from the last whole-frame face, so a finder called 2 s or more apart (a slow
+	// device, landmark reuse) sent every other call to a window, which gave "no face" for a normal face. The clock now starts
+	// at the first whole-frame miss: a face found whole takes the old path at any cadence, with no window call.
+	it.each([133, 1000, 1900, 2000, 2500, 5000].flatMap((every) => [200, 300].map((px) => [every, px])))(
+		"a %i ms call cadence with a %i px face: the face on every call, never a window",
+		(every, px) => {
+			const s = scene({ fx: 320, fy: 240, px });
+			const z = new ZoomFinder(s.finder, crop);
+			const got = run(z, every * 12, every);
+			expect(got.length).toBe(13);
+			expect(got.every((l) => l != null)).toBe(true);
+			expect(s.calls.every((c) => c.win == null)).toBe(true);
+			expect(z.zoomedCalls).toBe(0);
+		},
+	);
+
+	it.each([50, 133, 1000])("a 40 px face at a %i ms cadence: the zoom engages after 2 s of whole-frame misses", (every) => {
+		const s = scene({ fx: 320, fy: 240, px: 40 });
+		const z = new ZoomFinder(s.finder, crop);
+		const got = run(z, 8000, every);
+		const first = got.findIndex((l) => l != null) * every;
+		expect(first).toBeGreaterThanOrEqual(ZOOM_AFTER_MS);
+		expect(first).toBeLessThanOrEqual(ZOOM_AFTER_MS + 3 * every);
+		expect(z.zoomedCalls).toBeGreaterThan(0);
+	});
+
+	it("a face found whole after misses stops the clock: the next misses wait 2 s again", () => {
+		let hide = true;
+		const s = scene({ fx: 320, fy: 240, px: 200 });
+		const z = new ZoomFinder({ detectForVideo: (i: unknown, t: number) => (hide ? { faceLandmarks: [] } : s.finder.detectForVideo(i, t)) }, crop);
+		run(z, 1500);
+		hide = false;
+		z.detectForVideo(whole as unknown as HTMLCanvasElement, 1550);
+		hide = true;
+		const before = s.calls.length;
+		for (let t = 1600; t < 1600 + ZOOM_AFTER_MS; t += 50) z.detectForVideo(whole as unknown as HTMLCanvasElement, t);
+		expect(s.calls.slice(before).every((c) => c.win == null)).toBe(true);
+	});
+
+	it("a new frame size drops a kept window", () => {
+		const s = scene({ fx: 320, fy: 240, px: 40 });
+		const z = new ZoomFinder(s.finder, crop);
+		run(z, 3000);
+		expect(z.window).toEqual({ x: 160, y: 120, w: 320, h: 240 });
+		z.detectForVideo({ width: 1280, height: 720 } as unknown as HTMLCanvasElement, 3050);
+		const last = s.calls[s.calls.length - 1];
+		expect(last.win == null || last.win.w === 640).toBe(true);
+		expect(z.window == null || z.window.w === 640).toBe(true);
+	});
+
 	it("a face lost in its window is looked for in that window again first", () => {
 		let hide = false;
 		const s = scene({ fx: 320, fy: 240, px: 40 });

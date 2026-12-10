@@ -218,6 +218,12 @@ export type CreateRppgSessionOptions = Omit<
 	 * Left out or 0: all the time, as before.
 	 */
 	backgroundEveryMs?: number;
+	/**
+	 * Small-face zoom (zoomFinder.ts), on unless false: after 2 s with no face in the whole frame, every other face finder
+	 * call looks in a half-frame window, so a face too small for the finder (far from a low-resolution camera) is found.
+	 * With the face mesh only. False: every frame goes to the finder whole.
+	 */
+	smallFaceZoom?: boolean;
 	/** With `passive`, called with each passive reading as it is made. */
 	onPassiveReading?: (reading: PassiveReading) => void;
 	/**
@@ -1001,6 +1007,7 @@ export async function createRppgSession(
 			)
 		: new MediaPipeFrameSource(options.video, { fps: sampleRate });
 	if (source instanceof MediaPipeFaceFrameSource) source.landmarkEveryOther = kind.landmarkEveryOther;
+	if (source instanceof MediaPipeFaceFrameSource && options.smallFaceZoom === false) source.smallFaceZoom = false;
 	if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
 		source.backgroundFrames = true;
 		if ((options.backgroundEveryMs ?? 0) > 0) {

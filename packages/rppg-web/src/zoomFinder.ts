@@ -6,7 +6,8 @@
  * that input: about 75 px in a 640 wide frame, about 150 px in a 1280 wide one (measured in automated browser tests: a
  * 40 px face in a 640 frame is never found, 75 to 85 px is found). The landmark model that follows works on a crop around the face at its own
  * size, so a small face, once placed, is tracked. This wrapper gives the detector a closer look when it finds nothing:
- * after ZOOM_AFTER_MS with no face in the whole frame, every other call shows the finder one window of half the frame's
+ * after ZOOM_AFTER_MS of whole-frame misses (the clock starts at the first miss and stops at any whole-frame face, so a
+ * face found whole at any call cadence never sees a window), every other call shows the finder one window of half the frame's
  * width and height (2x: the face is twice its size at the detector's input), the centre first, then the four
  * quadrants. When a window finds a face, the finder keeps reading that window (its own tracking works in the window),
  * the window follows the face, and the landmarks are mapped back to the whole frame. A face that grows past
@@ -32,13 +33,6 @@ export const ZOOM_RECENTRE = 0.2;
 export type ZoomWindow = { x: number; y: number; w: number; h: number };
 
 type Img = HTMLCanvasElement | HTMLVideoElement;
-
-/** Width and height of the image the finder is given. */
-function sizeOf(image: Img): { w: number; h: number } {
-	const v = image as HTMLVideoElement;
-	if (typeof v.videoWidth === "number" && v.videoWidth > 0) return { w: v.videoWidth, h: v.videoHeight };
-	return { w: (image as HTMLCanvasElement).width, h: (image as HTMLCanvasElement).height };
-}
 
 /** The windows tried in turn while no face is found: centre, then the four quadrants (they cover the frame). */
 export function zoomWindows(w: number, h: number, share = ZOOM_WINDOW): ZoomWindow[] {
@@ -89,10 +83,12 @@ const EMPTY: FaceLandmarkerResult = { faceLandmarks: [] };
 export class ZoomFinder implements FaceLandmarkerLike {
 	/** The window being read (a face was found in it), or null: the whole frame. */
 	public window: ZoomWindow | null = null;
-	/** Calls answered from a window (diagnostics). */
+	/** Calls answered from a window: 0 proves the zoom never engaged (a gate reads it). */
 	public zoomedCalls = 0;
-	private lastWholeFace = Number.NEGATIVE_INFINITY;
-	private firstCall: number | null = null;
+	/** Time of the first whole-frame miss since the last whole-frame face, or null (the last whole-frame call found a face). */
+	private missSince: number | null = null;
+	/** The frame size the window was chosen in: a new size drops the window. */
+	private size = "";
 	private turn = 0;
 	private nextWindow = 0;
 	/** A window that lost its face (or moved onto it) is tried again first. */
@@ -104,22 +100,22 @@ export class ZoomFinder implements FaceLandmarkerLike {
 		public enabled = true,
 	) {}
 
-	close(): void {
-		this.inner.close?.();
-	}
-
 	detectForVideo(image: Img, timestampMs: number): FaceLandmarkerResult {
 		if (!this.enabled) return this.inner.detectForVideo(image, timestampMs);
-		if (this.firstCall == null) this.firstCall = timestampMs;
-		const { w, h } = sizeOf(image);
+		// The finder is always handed the frame source's canvas (a video's width is its attribute, 0: never a window).
+		const w = (image as HTMLCanvasElement).width, h = (image as HTMLCanvasElement).height;
+		if (`${w}x${h}` !== this.size) {
+			this.size = `${w}x${h}`;
+			this.window = this.retry = null;
+		}
 		if (this.window) return this.fromWindow(image, timestampMs, this.window, w, h);
 
-		// The whole frame, every call until ZOOM_AFTER_MS has passed with no face, then every other call.
-		const since = Math.min(timestampMs - this.lastWholeFace, timestampMs - this.firstCall);
-		const tryWindow = w > 0 && h > 0 && since >= ZOOM_AFTER_MS && this.turn++ % 2 === 1;
+		// The whole frame on every call until ZOOM_AFTER_MS of whole-frame misses, then every other call.
+		const tryWindow = w > 0 && h > 0 && this.missSince != null && timestampMs - this.missSince >= ZOOM_AFTER_MS && this.turn++ % 2 === 1;
 		if (!tryWindow) {
 			const result = this.inner.detectForVideo(image, timestampMs);
-			if (result?.faceLandmarks?.[0]?.length) this.lastWholeFace = timestampMs;
+			if (result?.faceLandmarks?.[0]?.length) this.missSince = null;
+			else if (this.missSince == null) this.missSince = timestampMs;
 			return result;
 		}
 		let win = this.retry;
@@ -150,7 +146,7 @@ export class ZoomFinder implements FaceLandmarkerLike {
 			this.window = null;
 			this.retry = null;
 			this.nextWindow = 0;
-			this.lastWholeFace = ts;
+			this.missSince = null;
 			return EMPTY;
 		}
 		this.zoomedCalls += 1;
