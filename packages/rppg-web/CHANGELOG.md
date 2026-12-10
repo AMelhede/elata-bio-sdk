@@ -105,8 +105,9 @@ real recordings, where the first-number hold cut Windows number changes from 197
   from the hold.
 - Small-face zoom: no real-device run on any kind yet. In automated browser tests with a face about 40 px wide in a
   640 px frame, a first number now comes by about 30 s on the four kinds tested (none came before), but those numbers are
-  rough: 57 to 73% of them within the accuracy bar, mean error 5.0 to 6.8 bpm. The lab recordings and received files
-  cannot show the change (they replay face regions, not camera pixels).
+  rough: in the median run on Mac Chromium, iPhone WebKit and Windows Chromium 61 to 70% of them are within 5 bpm or 10%,
+  with a mean error of 5.2 to 5.9 bpm. The lab recordings and received files cannot show the change (they replay face
+  regions, not camera pixels).
 - Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
   Mac WebKit.
 
