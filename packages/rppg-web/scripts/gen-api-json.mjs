@@ -29,7 +29,7 @@ const JOBS = [
 		job: "Start a heart rate session on a video element in my own page",
 		entry: ".",
 		exports: ["createRppgSession", "RppgSession", "CreateRppgSessionOptions"],
-		members: ["RppgSession.getMetrics", "RppgSession.stop", "CreateRppgSessionOptions.wasmJsUrl", "CreateRppgSessionOptions.wasmBinaryUrl", "CreateRppgSessionOptions.onError"],
+		members: ["RppgSession.getMetrics", "RppgSession.stop", "CreateRppgSessionOptions.wasmJsUrl", "CreateRppgSessionOptions.wasmBinaryUrl", "CreateRppgSessionOptions.onError", "CreateRppgSessionOptions.smallFaceZoom"],
 		snippet: [
 			...WASM_URLS,
 			`import { createRppgSession } from "${ROOT}";`,
@@ -45,7 +45,7 @@ const JOBS = [
 			"});",
 			"// later: await session.stop();",
 		],
-		notes: "Vite 7 or later. Run `npx elata-rppg-assets public` first, or the face finder never loads and no rate shows. Without wasmJsUrl and wasmBinaryUrl the session fetches /pkg/rppg_wasm.js and /pkg/rppg_wasm_bg.wasm.",
+		notes: "Vite 7 or later. Run `npx elata-rppg-assets public` first, or the face finder never loads and no rate shows. Without wasmJsUrl and wasmBinaryUrl the session fetches /pkg/rppg_wasm.js and /pkg/rppg_wasm_bg.wasm. smallFaceZoom (on unless false) looks for a small face in half-frame windows after 2 s with none, around the library's own face finder only; a faceMesh object the app passes is zoomed only with smallFaceZoom: true.",
 		example: "examples/plain-esm",
 	},
 	{

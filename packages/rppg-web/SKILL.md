@@ -47,6 +47,8 @@ code `failed` and a message naming the URLs tried. The one on-screen instruction
   `dbg is not a function` (`face_mesh_init_failed`).
 - Judge success by `bpm != null`. Check `backendMode`, `faceTrackingMode` and `getState()`.
 - Set `faceMesh: "off"` with the pulse check on. Turn both off together (`pulseCheck: false`).
+- Set `smallFaceZoom: true` with your own `faceMesh` object unless it answers for the picture it is handed in the same
+  call. The small-face zoom (on unless `false`) runs around the library's own face finder only.
 - Send camera frames or readings to a server. The package sends nothing off the device.
 - Add `vite-plugin-top-level-await`, or load the engine from `/public` with `import(url)` under Vite 7.
 

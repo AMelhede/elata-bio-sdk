@@ -13,6 +13,12 @@
  * the window follows the face, and the landmarks are mapped back to the whole frame. A face that grows past
  * ZOOM_OUT_FACE of the window, touches its edge, or is lost sends the finder back to the whole frame.
  *
+ * Which finders: only one that answers for the picture it is handed, in the same call (the SDK's own MediaPipe landmarker).
+ * A finder that answers late, with the result of an earlier call's picture (the no-WebGL BoxFinder, which runs its model
+ * asynchronously), cannot be zoomed: whole frames and windows alternate, so a whole-frame answer would be read as a window's and
+ * placed at half size in the wrong place. Such a finder says so (`answersLate: true`) and the zoom stays off for it; a finder
+ * an app passes in is zoomed only when the app asks (`smallFaceZoomFor`).
+ *
  * Physics, not a device switch: the trigger is the face's size at the detector's input (no face found), the same on
  * every camera, resolution and browser; no constant names a camera, device or person. Calls per frame are unchanged
  * (one finder call per frame, whole frame and window alternating while no face is found), so it costs no CPU.
@@ -78,12 +84,28 @@ function bounds(lm: readonly FaceLandmarkerPoint[]): { x0: number; x1: number; y
 	return { x0, x1, y0, y1 };
 }
 
+/**
+ * Whether a session zooms its face finder. The SDK's own landmarker: on unless the app sets `smallFaceZoom: false`. The no-WebGL
+ * box finder: never (it answers late). A finder the app passes in: only with `smallFaceZoom: true` (the SDK cannot tell whether
+ * it answers for the picture it is handed).
+ */
+export function smallFaceZoomFor(o: { option?: boolean; finder?: "landmarks" | "box"; appFinder: boolean }): boolean {
+	if (o.finder === "box") return false;
+	if (o.appFinder) return o.option === true;
+	return o.option !== false;
+}
+
+/** A finder that answers with an earlier call's picture (BoxFinder): never zoomed. */
+function answersLate(f: FaceLandmarkerLike): boolean {
+	return (f as { answersLate?: unknown }).answersLate === true;
+}
+
 const EMPTY: FaceLandmarkerResult = { faceLandmarks: [] };
 
 export class ZoomFinder implements FaceLandmarkerLike {
 	/** The window being read (a face was found in it), or null: the whole frame. */
 	public window: ZoomWindow | null = null;
-	/** Calls answered from a window: 0 proves the zoom never engaged (a gate reads it). */
+	/** Calls answered from a window: 0 proves the zoom never engaged (the session's diagnostics carry it as `zoomedCalls`). */
 	public zoomedCalls = 0;
 	/** Time of the first whole-frame miss since the last whole-frame face, or null (the last whole-frame call found a face). */
 	private missSince: number | null = null;
@@ -101,7 +123,7 @@ export class ZoomFinder implements FaceLandmarkerLike {
 	) {}
 
 	detectForVideo(image: Img, timestampMs: number): FaceLandmarkerResult {
-		if (!this.enabled) return this.inner.detectForVideo(image, timestampMs);
+		if (!this.enabled || answersLate(this.inner)) return this.inner.detectForVideo(image, timestampMs);
 		// The finder is always handed the frame source's canvas (a video's width is its attribute, 0: never a window).
 		const w = (image as HTMLCanvasElement).width, h = (image as HTMLCanvasElement).height;
 		if (`${w}x${h}` !== this.size) {

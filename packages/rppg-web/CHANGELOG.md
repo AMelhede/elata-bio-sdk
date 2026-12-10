@@ -76,7 +76,9 @@ No type changes; code that compiled against beta.2 behaves differently.
   the finder (about 40 px wide in a 640 px frame, far from a low-resolution camera) is found. A window that finds a face
   follows it and its landmarks are mapped back to the whole frame; a face that grows, reaches the window's edge or is lost
   sends the finder back to the whole frame. One finder call per frame as before. A face the finder finds in the whole
-  frame never sees a window, at any call rate.
+  frame never sees a window, at any call rate. It runs only around the library's own face landmarker: never with the
+  WebGL-free box finder (it answers with an earlier frame's picture, so a window could not be told from the whole
+  frame), and around a `faceMesh` object an app passes in only with `smallFaceZoom: true`.
 - The option `experimental.useReconstructedBpmEvidence` is gone. It only accepted `false` and nothing read it; a
   reconstructed waveform still cannot feed BPM. Remove the key from `experimental` if you set it.
 
@@ -88,7 +90,8 @@ No type changes; code that compiled against beta.2 behaves differently.
   and rule `trackerFirstNumber`. The Quickstart passes `m.trackerBpm`, so an app copied from it gets the first-number
   hold on Windows Chromium, Android Chromium and Mac Chromium.
 - Session option `smallFaceZoom` (on unless `false`) and `MediaPipeFaceFrameSource.smallFaceZoom`: `false` sends every
-  frame to the face finder whole, as before the small-face zoom.
+  frame to the face finder whole, as before the small-face zoom. `MediaPipeFaceFrameSource.zoomedCalls` counts the finder
+  calls answered from a window (0: the zoom never engaged).
 - This changelog ships in the package.
 
 ### Known issues
@@ -105,9 +108,11 @@ real recordings, where the first-number hold cut Windows number changes from 197
   from the hold.
 - Small-face zoom: no real-device run on any kind yet. In automated browser tests with a face about 40 px wide in a
   640 px frame, a first number now comes by about 30 s on the four kinds tested (none came before), but those numbers are
-  rough: in the median run on Mac Chromium, iPhone WebKit and Windows Chromium 61 to 70% of them are within 5 bpm or 10%,
-  with a mean error of 5.2 to 5.9 bpm. The lab recordings and received files cannot show the change (they replay face
-  regions, not camera pixels).
+  rough: in the median run on Mac Chromium, iPhone WebKit and Windows Chromium about 60 to 70% of them are within 5 bpm
+  or 10%, with a mean error of about 5 to 6.5 bpm. The lab recordings and received files cannot show the change (they
+  replay face regions, not camera pixels).
+- Small-face zoom: a face about 40 px wide that sits across the line between two quadrants, outside the centre window,
+  is still not found (about 14% of positions in a 640 px frame), as before this release.
 - Not tested on a real device: the starved-device numbers (held, stored, prior of 72) on Mac Chromium, Android Gecko and
   Mac WebKit.
 

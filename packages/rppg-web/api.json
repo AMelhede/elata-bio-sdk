@@ -37,10 +37,11 @@
 				"RppgSession.stop",
 				"CreateRppgSessionOptions.wasmJsUrl",
 				"CreateRppgSessionOptions.wasmBinaryUrl",
-				"CreateRppgSessionOptions.onError"
+				"CreateRppgSessionOptions.onError",
+				"CreateRppgSessionOptions.smallFaceZoom"
 			],
 			"snippet": "import rppgWasmJsUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm.js?url\";\nimport rppgWasmBinaryUrl from \"@elata-biosciences/rppg-web/pkg/rppg_wasm_bg.wasm?url\";\nimport { createRppgSession } from \"@elata-biosciences/rppg-web\";\n\nconst video = document.querySelector(\"video\")!; // muted, playsInline\nvideo.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });\nawait video.play();\nconst session = await createRppgSession({\n  video,\n  wasmJsUrl: rppgWasmJsUrl,\n  wasmBinaryUrl: rppgWasmBinaryUrl,\n  onError: (e) => console.error(e.code, e.message),\n});\n// later: await session.stop();",
-			"notes": "Vite 7 or later. Run `npx elata-rppg-assets public` first, or the face finder never loads and no rate shows. Without wasmJsUrl and wasmBinaryUrl the session fetches /pkg/rppg_wasm.js and /pkg/rppg_wasm_bg.wasm.",
+			"notes": "Vite 7 or later. Run `npx elata-rppg-assets public` first, or the face finder never loads and no rate shows. Without wasmJsUrl and wasmBinaryUrl the session fetches /pkg/rppg_wasm.js and /pkg/rppg_wasm_bg.wasm. smallFaceZoom (on unless false) looks for a small face in half-frame windows after 2 s with none, around the library's own face finder only; a faceMesh object the app passes is zoomed only with smallFaceZoom: true.",
 			"example": "examples/plain-esm"
 		},
 		{

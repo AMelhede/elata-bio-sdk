@@ -1,5 +1,6 @@
 import { ZOOM_AFTER_MS, ZoomFinder, type ZoomWindow, zoomWindows } from "../zoomFinder";
 import type { FaceLandmarkerResult } from "../mediapipeLoader";
+import { BoxFinder } from "../boxFinder";
 
 // A 640x480 frame with one face of `facePx` pixels wide centred at (fx, fy) in frame pixels. The fake finder sees a face only
 // when it is at least `minPx` wide at its 128 px input (BlazeFace short-range: about 15 px found, 8 px never; measured 2026-12-09).
@@ -181,5 +182,70 @@ describe("zoomFinder", () => {
 		const a = z.detectForVideo(whole as unknown as HTMLCanvasElement, 3100);
 		const b = z.detectForVideo(whole as unknown as HTMLCanvasElement, 3150);
 		expect([a, b].some((r) => r.faceLandmarks.length === 1)).toBe(true);
+	});
+});
+
+// The no-WebGL box finder under the zoom (review of candidate G2, blocker 1). BoxFinder answers with the newest finished run of
+// an earlier call's picture, so the zoom must stay off for it: with the zoom on, whole frames and windows alternate after 2 s with
+// no face, and a whole-frame box is read as a window's (placed at half size in the wrong place). Known answers measured with the
+// review's simulation (boxsim.mjs, same fake model and clock, 40 seeds): zoom on, a 100 or 150 px face at about 133 ms a frame,
+// 0.0% right and 33.2% wrong boxes, every run over 1 s without a right box; zoom off (F), 99.3% right, 0 wrong, longest 0.2 s.
+describe("zoomFinder over the no-WebGL box finder", () => {
+	const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+	const rng = (seed: number) => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
+
+	// A face of `px` pixels at (fx, fy) appears at 3 s (none before); 20 s after it, every call is scored: right (box centre within
+	// a quarter face width, width 0.6 to 1.6 of the face), wrong (a box elsewhere) or none.
+	async function sim(o: { px: number; fx: number; fy: number; runMs: number; every: number; seed: number }) {
+		const r = rng(o.seed); let T = 0; const appearAt = 3000, total = 23000;
+		const pending: { at: number; res: (b: unknown) => void; box: unknown }[] = [];
+		type Pic = { win?: ZoomWindow; face: { fx: number; fy: number; px: number } | null };
+		const model = (d: unknown) => new Promise<never>((res) => {
+			const pic = d as Pic, f = pic.face, win = pic.win ?? { x: 0, y: 0, w: W, h: H }; let box = null;
+			if (f) {
+				const half = f.px / 2, x0 = (f.fx - half - win.x) / win.w, x1 = (f.fx + half - win.x) / win.w, y0 = (f.fy - half - win.y) / win.h, y1 = (f.fy + half - win.y) / win.h;
+				if (f.px * (320 / win.w) >= 10 && x0 >= 0 && x1 <= 1 && y0 >= 0 && y1 <= 1) box = { x0, y0, x1, y1, score: 0.9 };
+			}
+			pending.push({ at: T + o.runMs * (0.7 + 0.6 * r()), res: res as (b: unknown) => void, box });
+		});
+		const read = (image: unknown) => ({ win: (image as Img).win, face: T >= appearAt ? { fx: o.fx, fy: o.fy, px: o.px } : null }) as unknown as Uint8ClampedArray;
+		const z = new ZoomFinder(new BoxFinder(model as never, read, () => T), crop);
+		let right = 0, wrong = 0, none = 0, longest = 0, lastRight = appearAt;
+		while (T <= total) {
+			for (let i = pending.length - 1; i >= 0; i--) if (pending[i].at <= T) { pending[i].res(pending[i].box); pending.splice(i, 1); }
+			await flush();
+			const lm = z.detectForVideo(whole as unknown as HTMLCanvasElement, T).faceLandmarks[0];
+			if (T >= appearAt) {
+				let ok = false;
+				if (lm) {
+					const xs = lm.map((p) => p.x * W), ys = lm.map((p) => p.y * H);
+					const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, bw = Math.max(...xs) - Math.min(...xs);
+					ok = Math.hypot(cx - o.fx, cy - o.fy) < 0.25 * o.px && bw > 0.6 * o.px && bw < 1.6 * o.px;
+					if (!ok) wrong++;
+				} else none++;
+				if (ok) { right++; lastRight = T; } else longest = Math.max(longest, T - lastRight);
+			}
+			T += o.every * (0.85 + 0.3 * r());
+		}
+		return { right, wrong, none, longest, zoomed: z.zoomedCalls };
+	}
+
+	it.each([
+		[150, 320, 240, 40, 133],
+		[100, 320, 240, 40, 133],
+		[100, 320, 240, 32, 66],
+		[100, 200, 180, 120, 33],
+		[150, 320, 240, 32, 33],
+	])("a %i px face at (%i,%i), finder run about %i ms, frame about %i ms, after 3 s with no face: the right box, never a window", async (px, fx, fy, runMs, every) => {
+		let R = 0, Wr = 0, N = 0, over1s = 0, zoomed = 0;
+		for (let seed = 1; seed <= 40; seed++) {
+			const s = await sim({ px, fx, fy, runMs, every, seed });
+			R += s.right; Wr += s.wrong; N += s.none; zoomed += s.zoomed;
+			if (s.longest > 1000) over1s++;
+		}
+		expect(zoomed).toBe(0);
+		expect(Wr).toBe(0);
+		expect(over1s).toBe(0);
+		expect(R / (R + Wr + N)).toBeGreaterThan(0.98);
 	});
 });

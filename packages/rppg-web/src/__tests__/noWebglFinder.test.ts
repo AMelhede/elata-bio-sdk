@@ -135,3 +135,24 @@ describe("the face finder by WebGL", () => {
 		await s.dispose();
 	});
 });
+
+// The small-face zoom wraps only a finder that answers for the picture it is handed (zoomFinder.ts, review of candidate G2,
+// blocker 1): the SDK's own landmarker. The no-WebGL box finder answers late (an earlier call's picture), so the zoom stays off
+// for it whatever the option says; an app's own faceMesh object is zoomed only when the app asks.
+describe("the small-face zoom by finder", () => {
+	const zoomOf = () => mockedFaceSource.mock.instances[0].smallFaceZoom;
+	it.each([
+		["no WebGL: the box finder, zoom off", false, {}, false],
+		["no WebGL, smallFaceZoom true: still off (the box finder answers late)", false, { smallFaceZoom: true }, false],
+		["WebGL: the SDK's landmarker, zoom on", true, {}, true],
+		["WebGL, smallFaceZoom false: off", true, { smallFaceZoom: false }, false],
+		["an app's own faceMesh object: off unless asked", true, { faceMesh: { detectForVideo: () => ({ faceLandmarks: [] }) } }, false],
+		["an app's own faceMesh object with smallFaceZoom true: on", true, { faceMesh: { detectForVideo: () => ({ faceLandmarks: [] }) }, smallFaceZoom: true }, true],
+	])("%s", async (_name, webgl, opts, want) => {
+		probe.webgl = webgl as boolean;
+		const s = await make(opts as Record<string, unknown>);
+		expect(mockedFaceSource).toHaveBeenCalledTimes(1);
+		expect(zoomOf()).toBe(want);
+		await s.dispose();
+	});
+});

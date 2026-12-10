@@ -151,6 +151,10 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 		this.finder.enabled = on;
 		if (!on) this.finder.window = null;
 	}
+	/** Finder calls answered from a zoom window since this source was made: 0 means the zoom never engaged (for run records). */
+	public get zoomedCalls(): number {
+		return this.finder.zoomedCalls;
+	}
 
 	constructor(
 		private video: HTMLVideoElement,

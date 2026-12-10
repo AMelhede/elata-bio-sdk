@@ -5,6 +5,7 @@ import type {
 	FrameSourceWithErrors,
 } from "./frameSource";
 import { MediaPipeFaceFrameSource } from "./mediaPipeFaceFrameSource";
+import { smallFaceZoomFor } from "./zoomFinder";
 import { MediaPipeFrameSource } from "./mediaPipeFrameSource";
 import {
 	defaultLastRateStore,
@@ -221,7 +222,9 @@ export type CreateRppgSessionOptions = Omit<
 	/**
 	 * Small-face zoom (zoomFinder.ts), on unless false: after 2 s with no face in the whole frame, every other face finder
 	 * call looks in a half-frame window, so a face too small for the finder (far from a low-resolution camera) is found.
-	 * With the face mesh only. False: every frame goes to the finder whole.
+	 * With the SDK's own face mesh only: never with the no-WebGL box finder (it answers with an earlier frame's picture). A
+	 * `faceMesh` object the app passes in is zoomed only with `true`, and only if it answers for the picture it is handed.
+	 * False: every frame goes to the finder whole.
 	 */
 	smallFaceZoom?: boolean;
 	/** With `passive`, called with each passive reading as it is made. */
@@ -1007,7 +1010,15 @@ export async function createRppgSession(
 			)
 		: new MediaPipeFrameSource(options.video, { fps: sampleRate });
 	if (source instanceof MediaPipeFaceFrameSource) source.landmarkEveryOther = kind.landmarkEveryOther;
-	if (source instanceof MediaPipeFaceFrameSource && options.smallFaceZoom === false) source.smallFaceZoom = false;
+	// The small-face zoom wraps only a finder that answers for the picture it is handed: the SDK's own landmarker. Never the
+	// no-WebGL box finder (it answers with an earlier call's picture, so a whole-frame box would be read as a window's); an
+	// app's own finder only when the app asks (zoomFinder.ts, smallFaceZoomFor).
+	if (source instanceof MediaPipeFaceFrameSource)
+		source.smallFaceZoom = smallFaceZoomFor({
+			option: options.smallFaceZoom,
+			finder: faceMeshResult.finder,
+			appFinder: typeof options.faceMesh === "object" && options.faceMesh != null,
+		});
 	if (options.backgroundFrames === true && source instanceof MediaPipeFaceFrameSource) {
 		source.backgroundFrames = true;
 		if ((options.backgroundEveryMs ?? 0) > 0) {

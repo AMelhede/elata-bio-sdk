@@ -325,6 +325,14 @@ the session, `assets.nowebgl` on `createRppgHost`); with WebGL that folder is ne
 command skips that folder. The box finder gives no landmarks, so the recorded blink score and head position are absent. If it cannot load, `getGuideInput()` carries `noFaceFinder: true` and the advice, and the
 reading's `guidance`, is `no_face_finder` ("Use a different browser to get a reading").
 
+Small-face zoom (`smallFaceZoom`, on unless `false`): after 2 s in which the face finder finds no face in the whole frame,
+every other finder call looks in a half-frame window (the centre, then the four quadrants), so a face too small for the
+finder (about 40 px wide in a 640 px frame, far from a low-resolution camera) is found. A face found in the whole frame
+never sees a window. It runs only around the library's own face landmarker: never with the WebGL-free box finder, which
+answers with an earlier frame's picture; a `faceMesh` object your app passes in is zoomed only with
+`smallFaceZoom: true`, and only if it answers for the picture it is handed in the same call.
+`MediaPipeFaceFrameSource.zoomedCalls` counts the finder calls answered from a window.
+
 `face_landmarker.task` is Google's MediaPipe Face Landmarker, Apache 2.0 per Google's model cards:
 <https://huggingface.co/litert-community/MediaPipe-FaceLandmarker> (byte-identical to Google's
 `storage.googleapis.com/mediapipe-models` file). It runs on the device and sends nothing.

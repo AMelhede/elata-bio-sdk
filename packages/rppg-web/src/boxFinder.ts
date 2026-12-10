@@ -97,6 +97,8 @@ export type PixelReader = (image: unknown) => Uint8ClampedArray | null;
  * BOX_EVERY_MS has passed, and answers with the newest finished result while it is at most BOX_MAX_AGE_MS old.
  */
 export class BoxFinder implements FaceLandmarkerLike {
+	/** Answers with the newest finished run, started by an earlier call's picture: the small-face zoom stays off (zoomFinder.ts). */
+	readonly answersLate = true;
 	private busy = false;
 	private startedAt = Number.NEGATIVE_INFINITY;
 	private last: { box: FaceBox | null; atMs: number } | null = null;
