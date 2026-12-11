@@ -333,6 +333,91 @@ describe('MediaPipeFaceFrameSource edge cases', () => {
     await src.stop(); restore(); jest.useRealTimers();
     expect(reads).toBeGreaterThanOrEqual(9); expect(reads).toBeLessThanOrEqual(11);
   });
+
+  /**
+   * A hand clock for the timer path: performance.now() and setTimeout run on it, and each read (detectForVideo) costs
+   * `workMs` on the clock, as a real read does. Returns the clock time of every read, the pause after each tick, and the
+   * frames the camera presented.
+   */
+  async function timerReads(opts: { fps: number; workMs: number; runMs: number; counted?: boolean; cameraFps?: number }) {
+    let now = 1000;
+    const queue: Array<{ at: number; fn: () => void }> = [];
+    const delays: number[] = [];
+    const perf = jest.spyOn(performance, 'now').mockImplementation(() => now);
+    const realSetTimeout = globalThis.setTimeout;
+    (globalThis as any).setTimeout = (fn: () => void, ms?: number) => {
+      delays.push(ms ?? 0);
+      queue.push({ at: now + (ms ?? 0), fn });
+      return queue.length as any;
+    };
+    const restore = setupCanvasMock(200, 100);
+    const video = new FakeVideo(200, 100) as any;
+    const t0 = now;
+    // The camera presents a frame every 1000 / cameraFps ms, its phase 7 ms off the first tick.
+    const presented = () => Math.max(0, Math.floor((now - t0 - 7) / (1000 / (opts.cameraFps ?? opts.fps))) + 1);
+    if (opts.counted) video.getVideoPlaybackQuality = () => ({ totalVideoFrames: presented() });
+    const reads: number[] = [];
+    const frameOfRead: number[] = [];
+    const landmarker = {
+      detectForVideo: jest.fn(() => {
+        reads.push(now);
+        frameOfRead.push(presented());
+        now += opts.workMs;
+        return { faceLandmarks: [] };
+      }),
+    } as any;
+    const src = new MediaPipeFaceFrameSource(video as HTMLVideoElement, landmarker, opts.fps);
+    try {
+      await src.start();
+      while (queue.length) {
+        queue.sort((a, b) => a.at - b.at);
+        const next = queue.shift()!;
+        if (next.at > t0 + opts.runMs) break;
+        now = Math.max(now, next.at);
+        next.fn();
+      }
+      await src.stop();
+    } finally {
+      (globalThis as any).setTimeout = realSetTimeout;
+      perf.mockRestore();
+      restore();
+    }
+    const gaps = reads.slice(1).map((r, i) => r - reads[i]);
+    const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    return { reads, gaps, median, delays, frameOfRead, presented: presented() };
+  }
+
+  test('the timer fallback reads once per camera period after the work, not a full period after it', async () => {
+    // A 7.5 fps camera and 29 ms of work per read: the read period is the camera's 133 ms. Sleeping a full period after
+    // the work made it 162 ms (7 fps: 172 ms, 5.8 fps), under the pulse check's 6 fps floor, so the check never had a rate.
+    const at75 = await timerReads({ fps: 7.5, workMs: 29, runMs: 10_000 });
+    expect(at75.median).toBeCloseTo(1000 / 7.5, 0);
+    expect(at75.reads.length).toBeGreaterThanOrEqual(74);
+    const at7 = await timerReads({ fps: 7, workMs: 29, runMs: 10_000 });
+    expect(at7.median).toBeCloseTo(1000 / 7, 0);
+    expect(1000 / at7.median).toBeGreaterThanOrEqual(6.9);
+    // Counted frames (getVideoPlaybackQuality): each presented frame is read once, none skipped, none read twice.
+    const counted = await timerReads({ fps: 7.5, workMs: 29, runMs: 10_000, counted: true });
+    expect(new Set(counted.frameOfRead).size).toBe(counted.frameOfRead.length);
+    expect(counted.reads.length).toBeGreaterThanOrEqual(counted.presented - 1);
+  });
+
+  test('the timer fallback never reads faster than the camera period (no frame read twice)', async () => {
+    // The 2026-11-08 failure (frameAdvance.ts): a frame read several times was taken for an encoder's held picture.
+    // With no work the pause is the whole period; with no frame counter every read is still a period apart.
+    for (const workMs of [0, 1, 29, 100]) {
+      const r = await timerReads({ fps: 7.5, workMs, runMs: 5_000 });
+      for (const g of r.gaps) expect(g).toBeGreaterThanOrEqual(1000 / 7.5 - 1e-6);
+      expect(r.reads.length).toBeLessThanOrEqual(Math.floor(5_000 / (1000 / 7.5)) + 1);
+    }
+    // Work longer than the period: the next read comes 4 ms after the work ends, never at once and never a period late.
+    const slow = await timerReads({ fps: 30, workMs: 50, runMs: 2_000 });
+    for (const g of slow.gaps) expect(g).toBeCloseTo(54, 6);
+    for (const d of slow.delays) expect(d).toBeGreaterThanOrEqual(4);
+    // A 30 fps camera read under a 30 Hz timer with a counter: no frame is read twice.
+    const thirty = await timerReads({ fps: 30, workMs: 20, runMs: 3_000, counted: true });
+    expect(new Set(thirty.frameOfRead).size).toBe(thirty.frameOfRead.length);
+  });
 });
 
 describe('MediaPipeFaceFrameSource analysis width', () => {

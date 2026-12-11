@@ -195,8 +195,13 @@ export class MediaPipeFaceFrameSource implements FrameSource {
 				if (!this.running) return;
 				// performance.now(), the clock requestVideoFrameCallback gives: every frame time in the library is on it.
 				// Date.now() here froze the page where the callback is missing (Safari before 15.4, Firefox before 132).
-				if (advanced()) this.detectAndEmit(performance.now(), null);
-				setTimeout(tick, interval);
+				const start = performance.now();
+				if (advanced()) this.detectAndEmit(start, null);
+				// Sleep only what is left of the frame period after the read's own work. A full period after the work made
+				// the read period work + period (172 ms on a 7 fps camera with 29 ms of work: 5.8 fps, under the pulse
+				// check's 6 fps floor). The read period stays max(period, work + 4 ms): never faster than the camera, so a
+				// frame is not read twice even where the browser does not count frames. 4 ms lets the page draw.
+				setTimeout(tick, Math.max(4, interval - (performance.now() - start)));
 			};
 			tick();
 		}

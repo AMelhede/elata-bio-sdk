@@ -68,6 +68,10 @@ No type changes; code that compiled against beta.2 behaves differently.
   count as face time (up to 2 s after the first call), and the forced first number is aimed 1 s before the 30 s mark.
 - The 30 s and 60 s clocks run on wall time while the camera is on and the last analysed frame found a face, so a slow
   device that analyses frames seconds apart still gets a number by 30 s and a new one every 60 s.
+- Browsers without `requestVideoFrameCallback` (Safari before 15.4, Firefox before 132, KaiOS) read the camera once per
+  frame period: the timer now sleeps what is left of the period after a read's own work, not a whole period after it. A
+  7.5 fps camera with about 30 ms of work per read was read under 6 frames a second, too few for the pulse check to prove
+  a rate; it is now read at the camera's rate, and never faster than it.
 - On a starved device (under about 2 frames a second) the screen shows the held number, else the stored rate, else a
   prior of 72, rather than nothing. These numbers can be wrong and carry tier 0.
 - A stored number under 60 s old shows as current with no age label. The age label starts at 60 s for every number.
