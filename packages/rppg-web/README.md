@@ -79,6 +79,26 @@ A session shows a rate from the pulse check only while a window's line stands ab
 
 In `face_mesh` mode, after 1 s with no face `getMetrics()` reports no reading (`bpm: null`, reason `no_face`), and the window restarts when the face returns.
 
+## Accuracy and limits
+
+- The number is an estimate of heart rate from a camera. This package is not a medical device and is not for diagnosis,
+  treatment or any medical decision.
+- Accuracy depends on the light on the face, movement, the camera and its frame rate. A number can be wrong, and a
+  number shown at the lowest level (`level: "low"`, tier 0) is the least sure.
+- Below 6 camera frames a second the pulse check cannot confirm a rate. A number is still shown by the first-number
+  rules (by 30 s of face time), and it can be wrong. In a replay of real recordings at old-device frame rates, 721 of
+  1222 forced first numbers were within 5 bpm of a reference. Across all replays of real faces, 195 of 5363 comparisons
+  with a reference showed about double or half the true rate.
+- A starved camera (on, but under 2 analysed frames a second over the last 5 s): if no number is on screen yet, this
+  session has no reading of tier 1 or more made while frames came at 6 a second or more (at most 5 minutes old), and no
+  stored or earlier reading exists, the screen shows 72 bpm (source `"prior"`, tier 0) after about 20 s of face time
+  (sooner when the session already holds an estimate), so a first number is on screen within 30 s. In that state a rate picked from the frames themselves was right 6 to 24%
+  of lab seconds (14.6% by chance; an earlier version showed 42, right 0 of 7827), while 72 was right 40.7% of lab
+  seconds. As a check on real people, 72 was within 5 bpm of 86 of 294 references (29.3%) in the received
+  recordings that carry one: 23.8 to 26.9% on Windows Chromium, Android Chromium and iPhone WebKit, higher on Mac
+  (Safari 15 of 18, Chromium 8 of 14), and 0 of 1 on Android Firefox and on Windows Firefox, where one reference each
+  is too few to judge.
+
 ## Do not
 
 - show `getMetrics().reading.bpm` yourself. Push it through `PulseDisplay` as above, which decides what the person sees and when.

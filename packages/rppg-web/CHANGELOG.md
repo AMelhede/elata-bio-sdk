@@ -5,7 +5,7 @@ All notable changes to `@elata-biosciences/rppg-web` will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 - unreleased (the date is set on the day it is published)
+## 1.0.0 - 2026-12-12
 
 The base for every comparison below is 1.0.0-beta.2.
 
@@ -70,10 +70,15 @@ No type changes; code that compiled against beta.2 behaves differently.
   device that analyses frames seconds apart still gets a number by 30 s and a new one every 60 s.
 - Browsers without `requestVideoFrameCallback` (Safari before 15.4, Firefox before 132, KaiOS) read the camera once per
   frame period: the timer now sleeps what is left of the period after a read's own work, not a whole period after it. A
-  7.5 fps camera with about 30 ms of work per read was read under 6 frames a second, too few for the pulse check to prove
-  a rate; it is now read at the camera's rate, and never faster than it.
-- On a starved device (under about 2 frames a second) the screen shows the held number, else the stored rate, else a
-  prior of 72, rather than nothing. These numbers can be wrong and carry tier 0.
+  7.5 fps camera with about 30 ms of work per read was read 5.3 to 6.0 times a second, too few for the pulse check to
+  prove a rate; in automated browser tests it is now read about 6.25 to 6.96 times a second, above the 6 the pulse check
+  needs (6.97 to 6.98 where the browser has `requestVideoFrameCallback`). Where the browser does not count a camera
+  stream's frames (real Firefox did not in a test) and the session's `sampleRate` is above the camera's real rate, the
+  same frame can be read more than once.
+- On a starved device (the camera on, under 2 analysed frames a second over the last 5 s) the screen shows, rather than
+  nothing: the newest reading of tier 1 or more that this session made while frames came at 6 a second or more (at most
+  5 minutes old), else the stored or earlier reading, else a prior of 72 (source `"prior"`). These numbers can be wrong
+  and carry tier 0.
 - A stored number under 60 s old shows as current with no age label. The age label starts at 60 s for every number.
 - Small-face zoom, on by default on every kind: after 2 s in which the face finder finds no face in the whole frame,
   every other finder call looks in one half-frame window (the centre, then the four quadrants), so a face too small for
@@ -96,7 +101,12 @@ No type changes; code that compiled against beta.2 behaves differently.
 - Session option `smallFaceZoom` (on unless `false`) and `MediaPipeFaceFrameSource.smallFaceZoom`: `false` sends every
   frame to the face finder whole, as before the small-face zoom. `MediaPipeFaceFrameSource.zoomedCalls` counts the finder
   calls answered from a window (0: the zoom never engaged).
+- `HostSession` (the `./host` entry) takes two optional methods, `cameraState` and `framesFrozenMs`; the host passes
+  them to `PulseDisplay.view` when the session has them. An `RppgSession` has both.
+- The type declarations of `DemoRunner` list a new private member, `arrivals` (the arrival times of analysed frames,
+  used for the camera state). It is internal; do not read it.
 - This changelog ships in the package.
+- README section "Accuracy and limits".
 
 ### Known issues
 
